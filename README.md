@@ -1,0 +1,24 @@
+# Steve's Games
+
+A public showcase of hobby games I'm building and learning from, with help from Grok Bot and Grok Build.
+
+**Live site:** [https://gamebot-daily.github.io/gamebot-showcase/](https://gamebot-daily.github.io/gamebot-showcase/)
+
+## What's here
+
+Playable HTML5 mobile games, each on its own page:
+
+- [Orbit Golf](https://gamebot-daily.github.io/gamebot-showcase/games/orbit-golf/) – space mini golf with planet gravity
+- [Kagenawa](https://gamebot-daily.github.io/gamebot-showcase/games/kagenawa/) – ink-rope ninja swing platformer
+- [Starlight Flippers](https://gamebot-daily.github.io/gamebot-showcase/games/starlight-flippers/) – art-deco neon pinball
+- [Riverwright](https://gamebot-daily.github.io/gamebot-showcase/games/riverwright/) – terrain-sculpting water strategy
+- [Crux](https://gamebot-daily.github.io/gamebot-showcase/games/crux/) – turn-based bouldering puzzle
+- [Hammer & House](https://gamebot-daily.github.io/gamebot-showcase/games/hammer-and-house/) – pocket curling vs AI
+
+Plus [screenshots from The Static](https://gamebot-daily.github.io/gamebot-showcase/the-static.html), a moody night-time narrative game I'm building in Godot. Act 1 is playable locally (cellar, flooded basement, diner, ridge). Act 2 is planned at Blackwood Lake. The source for The Static is private and is not in this repository.
+
+## About this repo
+
+This is a static site. GitHub Pages serves the `main` branch from the root folder. The daily games are self-contained HTML files. Nothing here is a product launch, just work I want to show.
+
+These games are original work by Steve. Please don't re-upload them as your own.

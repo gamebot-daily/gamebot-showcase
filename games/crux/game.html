@@ -1,0 +1,634 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="theme-color" content="#1d2430">
+<title>Crux: Bouldering</title>
+<style>
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+html,body{margin:0;height:100%;overflow:hidden;background:#151a22;color:#f2efe8;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;touch-action:none;overscroll-behavior:none}
+#app{position:fixed;inset:0;max-width:540px;margin:0 auto;overflow:hidden;background:#1d2430}
+#app.shake{animation:shk .35s}
+@keyframes shk{0%,100%{transform:translate(0,0)}20%{transform:translate(-6px,3px)}40%{transform:translate(5px,-3px)}60%{transform:translate(-3px,2px)}80%{transform:translate(2px,-1px)}}
+.scr{position:absolute;inset:0;display:none;flex-direction:column;padding:calc(env(safe-area-inset-top) + 6px) 10px calc(env(safe-area-inset-bottom) + 8px)}
+.scr.on{display:flex}
+button{font:inherit;color:inherit;border:0;cursor:pointer;touch-action:manipulation}
+.btn{background:linear-gradient(#ffb547,#f08a1c);color:#2b1503;font-weight:800;border-radius:14px;padding:12px 16px;font-size:17px;box-shadow:0 4px 0 #9a4f06,0 6px 14px #0008;letter-spacing:.3px}
+.btn:active{transform:translateY(3px);box-shadow:0 1px 0 #9a4f06}
+.btn.sec{background:linear-gradient(#45536a,#323d50);color:#f2efe8;box-shadow:0 4px 0 #1b2230,0 6px 14px #0008}
+.btn[disabled]{opacity:.4}
+.ib{width:40px;height:40px;border-radius:12px;background:#0006;font-size:18px;display:flex;align-items:center;justify-content:center;border:1px solid #fff2;flex:none}
+h1{margin:0;font-size:44px;line-height:1;text-align:center;letter-spacing:2px;color:#ffcf5a;text-shadow:0 4px 0 #7a3d05,0 0 30px #ffa53c55;font-weight:900}
+.sub{text-align:center;font-size:13px;color:#d9d3c4;letter-spacing:3px;text-transform:uppercase;margin-top:4px}
+.goal{background:#0007;border:1px solid #ffcf5a55;border-radius:12px;padding:8px 10px;font-size:14px;line-height:1.35;text-align:center}
+.goal b{color:#ffcf5a}
+#tcv{flex:1;min-height:0;width:100%;border-radius:16px}
+.row{display:flex;gap:8px;align-items:center}
+.col{display:flex;flex-direction:column;gap:8px}
+/* walls */
+#walls .list{flex:1;overflow-y:auto;display:flex;flex-direction:column;gap:10px;padding-bottom:10px;touch-action:pan-y}
+.wall{border-radius:14px;padding:9px 10px;background:#0005;border:1px solid #fff2;position:relative}
+.wall h3{margin:0;font-size:17px;display:flex;justify-content:space-between;align-items:center}
+.wall h3 small{font-size:12px;color:#ffcf5a;font-weight:700}
+.wall .d{font-size:12px;color:#cfc8b8;margin:2px 0 6px}
+.probs{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
+.pb{background:#ffffff14;border:1px solid #fff3;border-radius:10px;padding:6px 4px;text-align:center;font-size:12px;line-height:1.15;min-height:50px}
+.pb b{display:block;font-size:13px}
+.pb .st{color:#ffcf5a;letter-spacing:1px;font-size:12px}
+.pb.lock{opacity:.35}
+.pb.next{border-color:#ffcf5a;box-shadow:0 0 10px #ffcf5a55}
+.wall.lock .probs{filter:grayscale(1);opacity:.4}
+.wall .lk{position:absolute;right:10px;top:34px;font-size:13px;color:#ffcf5a;background:#000a;padding:4px 8px;border-radius:8px}
+/* climb */
+#climb{padding:0}
+#hud{position:absolute;left:0;right:0;top:0;padding:calc(env(safe-area-inset-top) + 5px) 8px 4px;z-index:5;background:linear-gradient(#141a24ee,#141a2400)}
+#hud .t1{display:flex;align-items:center;gap:6px}
+#pname{flex:1;min-width:0;font-weight:800;font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#pname small{font-weight:600;color:#ffcf5a;margin-left:4px}
+#mv{font-size:13px;text-align:right;line-height:1.1;white-space:nowrap}
+#mv b{font-size:16px}
+#gripw{margin-top:5px;position:relative;height:20px;border-radius:10px;background:#000a;border:1px solid #fff3;overflow:hidden}
+#gripf{position:absolute;left:0;top:0;bottom:0;width:100%;background:linear-gradient(90deg,#2fd27a,#9be15d);transition:width .35s,background .3s}
+#gripf.mid{background:linear-gradient(90deg,#f0b429,#f7d154)}#gripf.low{background:linear-gradient(90deg,#e8483b,#f27a4f);animation:pulse .7s infinite}
+@keyframes pulse{50%{opacity:.6}}
+#gripc{position:absolute;top:0;bottom:0;width:0;background:#fff6;transition:left .2s,width .2s}
+#gript{position:absolute;inset:0;display:flex;align-items:center;justify-content:space-between;padding:0 8px;font-size:12px;font-weight:800;text-shadow:0 1px 2px #000}
+#cv{position:absolute;left:0;top:0;width:100%;height:100%;touch-action:none;display:block}
+#bar{position:absolute;left:0;right:0;bottom:0;padding:6px 6px calc(env(safe-area-inset-bottom) + 6px);display:flex;gap:5px;z-index:5;background:linear-gradient(#141a2400,#141a24f0 35%)}
+#bar button{flex:1;min-width:0;background:#2c3646;border:1px solid #fff2;border-radius:12px;padding:6px 2px;font-size:11.5px;font-weight:700;line-height:1.1;display:flex;flex-direction:column;align-items:center;gap:1px;min-height:48px;justify-content:center}
+#bar button i{font-style:normal;font-size:18px}
+#bar button[disabled]{opacity:.35}
+#bar button.hot{background:#3d6b3f;border-color:#8ef08e;box-shadow:0 0 12px #6fe36f88}
+#bar button.glow{animation:glow 1s infinite}
+@keyframes glow{50%{box-shadow:0 0 16px #ffcf5a;border-color:#ffcf5a}}
+#toast{position:absolute;left:10px;right:10px;bottom:72px;z-index:8;text-align:center;pointer-events:none}
+#toast div{display:inline-block;background:#000d;border:1px solid #fff3;border-radius:12px;padding:8px 12px;font-size:14px;line-height:1.3;max-width:100%;transition:opacity .3s}
+#toast div.bad{border-color:#ff7a6a}#toast div.good{border-color:#8ef08e}
+#coach{position:absolute;left:8px;right:8px;top:calc(env(safe-area-inset-top) + 92px);z-index:7;pointer-events:none;display:none}
+#coach.on{display:block}
+#coach div{background:#102a1cf2;border:2px solid #8ef08e;border-radius:14px;padding:9px 12px;font-size:14.5px;line-height:1.3;box-shadow:0 6px 20px #000a}
+#coach b{color:#ffcf5a}
+#coach small{display:block;color:#b9e6c0;margin-top:3px;font-size:12.5px}
+#live{position:absolute;right:8px;top:66px;z-index:4;font-size:11.5px;color:#e8e2d4;background:#0008;border-radius:8px;padding:3px 7px;pointer-events:none;margin-top:calc(env(safe-area-inset-top))}
+/* overlays */
+.ov{position:absolute;inset:0;z-index:20;background:#05080dcc;display:none;align-items:center;justify-content:center;padding:14px}
+.ov.on{display:flex}
+.card{background:linear-gradient(#2a3446,#1f2735);border:1px solid #fff3;border-radius:18px;padding:14px;width:100%;max-width:400px;box-shadow:0 10px 40px #000c;max-height:100%;overflow-y:auto;touch-action:pan-y}
+.card h2{margin:0 0 4px;font-size:22px;text-align:center;color:#ffcf5a}
+.card .g2{text-align:center;font-size:13px;color:#cfc8b8;margin-bottom:8px}
+.card .tip{font-size:13.5px;line-height:1.35;background:#ffffff10;border-radius:10px;padding:8px 10px;margin:8px 0}
+.card .crit{font-size:13px;line-height:1.5;margin:6px 0}
+.stars{font-size:38px;text-align:center;letter-spacing:6px;color:#555}
+.stars span.on{color:#ffcf5a;text-shadow:0 0 14px #ffb547;display:inline-block;animation:pop .5s cubic-bezier(.3,1.8,.5,1) both}
+@keyframes pop{0%{transform:scale(.2)}100%{transform:scale(1)}}
+.stats{display:grid;grid-template-columns:1fr 1fr;gap:5px;margin:8px 0;font-size:13px}
+.stats div{background:#0004;border-radius:8px;padding:6px 8px}
+.stats b{display:block;font-size:17px}
+.btns{display:flex;flex-direction:column;gap:8px;margin-top:10px}
+.btns .row .btn{flex:1}
+#help .body{flex:1;overflow-y:auto;touch-action:pan-y;padding-bottom:10px}
+.ht{display:flex;gap:10px;align-items:center;background:#0005;border-radius:12px;padding:6px 8px;margin-bottom:6px;font-size:13px;line-height:1.3}
+.ht canvas{flex:none;width:56px;height:56px;border-radius:10px;background:#d8cdb6}
+.ht b{color:#ffcf5a}
+.hd{display:flex;align-items:center;gap:8px;margin-bottom:8px}
+.hd h2{margin:0;flex:1;font-size:20px;color:#ffcf5a}
+.sw{display:flex;gap:6px;flex-wrap:wrap;margin:4px 0 10px}
+.sw button{width:44px;height:44px;border-radius:12px;border:2px solid #fff3;position:relative;font-size:10px;font-weight:800;color:#fff;text-shadow:0 1px 2px #000}
+.sw button.sel{border-color:#ffcf5a;box-shadow:0 0 10px #ffcf5a}
+.sw button.lock{opacity:.35}
+#fx{position:absolute;inset:0;pointer-events:none;z-index:30}
+</style></head><body>
+<div id="app">
+ <section id="title" class="scr on">
+  <div class="row" style="justify-content:flex-end"><button class="ib" id="tmute">🔊</button></div>
+  <h1>CRUX</h1><div class="sub">Bouldering</div>
+  <canvas id="tcv"></canvas>
+  <div class="goal" style="margin:8px 0"><b>Goal:</b> Climb to the gold <b>TOP</b> hold and hold it with both hands. If your grip meter empties or a hand slips with no other hand on, you fall.</div>
+  <div class="col">
+   <button class="btn" id="bplay">Climb</button>
+   <div class="row"><button class="btn sec" style="flex:1" id="bhelp">Route tips</button><button class="btn sec" style="flex:1" id="blocker">Locker</button></div>
+  </div>
+  <div id="tstars" style="text-align:center;font-size:13px;color:#cfc8b8;margin-top:6px"></div>
+ </section>
+ <section id="walls" class="scr">
+  <div class="hd"><button class="ib" id="wback">←</button><h2>Walls</h2><div id="wstars" style="color:#ffcf5a;font-weight:800"></div></div>
+  <div class="list" id="wlist"></div>
+ </section>
+ <section id="climb" class="scr">
+  <canvas id="cv"></canvas>
+  <div id="hud"><div class="t1"><button class="ib" id="bpause">❚❚</button><div id="pname"></div><div id="mv"></div></div>
+   <div id="gripw"><div id="gripf"></div><div id="gripc"></div><div id="gript"><span>GRIP</span><span id="gripn">100</span></div></div></div>
+  <div id="live"></div>
+  <div id="toast"></div>
+  <div id="coach"><div id="coachT"></div></div>
+  <div id="bar">
+   <button id="bundo"><i>↶</i>Undo</button>
+   <button id="bhint"><i>💡</i>Hint</button>
+   <button id="bchalk"><i>✋</i><span id="chalkL">Chalk 2</span></button>
+   <button id="brest"><i>🫁</i>Shake out</button>
+   <button id="bretry"><i>⟲</i>Retry</button>
+  </div>
+ </section>
+ <section id="help" class="scr">
+  <div class="hd"><button class="ib" id="hback">←</button><h2>Route tips</h2></div>
+  <div class="body" id="hbody"></div>
+ </section>
+ <section id="locker" class="scr">
+  <div class="hd"><button class="ib" id="lback">←</button><h2>Locker</h2></div>
+  <div class="body" id="lbody" style="flex:1;overflow-y:auto"></div>
+ </section>
+ <div class="ov" id="ovIntro"><div class="card" id="introC"></div></div>
+ <div class="ov" id="ovPause"><div class="card"><h2>Paused</h2>
+  <div class="btns"><button class="btn" id="presume">Resume</button><button class="btn sec" id="prestart">Restart problem</button><button class="btn sec" id="phelp">Route tips</button><button class="btn sec" id="pmute">Sound: on</button><button class="btn sec" id="pwalls">Walls</button></div></div></div>
+ <div class="ov" id="ovRes"><div class="card" id="resC"></div></div>
+ <div class="ov" id="ovFall"><div class="card" id="fallC"></div></div>
+ <canvas id="fx"></canvas>
+</div>
+<script>
+// ===== Crux engine: pure logic + solver (node testable) =====
+(function(root){
+var K={T:15,A:21,L:28,SNAP:8.5,DY:17,GRID:2,W:100};
+var TY={
+ jug:{n:'Jug',tol:130,diff:.6,match:1,foot:1,fq:.9,hand:1,heel:1,catchy:1},
+ edge:{n:'Edge',tol:100,diff:1,match:1,foot:1,fq:.85,hand:1,heel:1,catchy:1},
+ crimp:{n:'Crimp',tol:85,diff:1.45,match:0,foot:1,fq:.75,hand:1},
+ sloper:{n:'Sloper',tol:45,diff:1.5,match:1,foot:1,fq:.55,hand:1},
+ pinch:{n:'Pinch',tol:115,diff:1.15,match:0,foot:1,fq:.6,hand:1,heel:1},
+ side:{n:'Side-pull',tol:72,diff:1.05,match:0,foot:1,fq:.7,hand:1,heel:1},
+ under:{n:'Undercling',tol:72,diff:1.05,match:0,foot:1,fq:.75,hand:1,d:270},
+ pocket:{n:'Pocket',tol:90,diff:1.3,match:0,foot:0,hand:1},
+ chip:{n:'Foot chip',foot:1,fq:.72,hand:0},
+ volume:{n:'Volume',tol:50,diff:1.6,match:1,foot:1,fq:1,hand:1,share:1,heel:1},
+ top:{n:'TOP',tol:150,diff:.5,match:1,foot:0,hand:1,catchy:1}
+};
+var ANG={slab:{n:'Slab',W:.3},vert:{n:'Vertical',W:.5},over:{n:'Overhang',W:.7,heel:1},roof:{n:'Roof',W:.88,heel:1}};
+var LIMB=['left hand','right hand','left foot','right foot'];
+function norm(P){if(P._n)return P;P._n=1;var wi=0,ci=0;P.holds=P.holds.map(function(a,idx){var h=Array.isArray(a)?Object.assign({t:a[0],x:a[1],y:a[2]},a[3]||{}):a;h.id=idx;if(h.d==null)h.d=TY[h.t].d!=null?TY[h.t].d:90;if(h.wet)h.wi=wi++;if(h.cr)h.ci=ci++;return h;});
+ P.period=1;P.holds.forEach(function(h){if(h.rot)P.period=Math.max(P.period,Math.round(360/Math.abs(h.rot)));if(h.mv)P.period=Math.max(P.period,4);});
+ if(P.chalk==null)P.chalk=2;if(!P.ang)P.ang='vert';P.top=P.holds.findIndex(function(h){return h.t==='top';});P._gp=new Map();P._em=new Map();return P;}
+function angAt(P,y){if(P.bands)for(var i=0;i<P.bands.length;i++){var b=P.bands[i];if(y>=b[0]&&y<b[1])return b[2];}return P.ang;}
+function hpos(P,j,ph){var h=P.holds[j];if(h.mv){var k=[0,.5,1,.5][(ph||0)%4];return [h.x+h.mv[0]*k,h.y+h.mv[1]*k];}return [h.x,h.y];}
+function hdir(P,j,ph){var h=P.holds[j];return h.d+(h.rot||0)*(ph||0);}
+function handAng(P,j,sx,sy,ph){var p=hpos(P,j,ph);var vx=sx-p[0],vy=sy-p[1];var l=Math.hypot(vx,vy);if(l<2)return 0;var a=hdir(P,j,ph)*Math.PI/180;var c=(vx*Math.cos(a)+vy*Math.sin(a))/l;return Math.acos(Math.max(-1,Math.min(1,c)))*180/Math.PI;}
+function handQ(P,j,sx,sy,ph){var t=TY[P.holds[j].t];var a=handAng(P,j,sx,sy,ph);return a<=t.tol*.55?2:a<=t.tol?1:0;}
+function reachOK(P,cfg,x,y,ph){var sy=y-K.T,nf=0,nh=0,mh=-1e9,sx=0,A2=K.A*K.A,L2=K.L*K.L;
+ if(x<3||x>97||y>P.h-4)return false;
+ for(var i=0;i<2;i++){var j=cfg[i];if(j<0)continue;var p=hpos(P,j,ph);var dx=p[0]-x,dy=p[1]-sy;if(dx*dx+dy*dy>A2)return false;nh++;if(p[1]>mh)mh=p[1];sx+=p[0];}
+ for(i=2;i<4;i++){j=cfg[i];if(j<0)continue;p=hpos(P,j,ph);dx=p[0]-x;dy=p[1]-y;if(dx*dx+dy*dy>L2)return false;if(p[1]<y-4&&!(ANG[angAt(P,y)].heel&&!P.noheel&&TY[P.holds[j].t].heel))return false;nf++;}
+ if(!nh)return false;
+ if(!nf){if(sy<mh+.55*K.A)return false;if(Math.abs(x-sx/nh)>7)return false;}
+ return true;}
+function handsOK(P,cfg,x,y,ph){var sy=y-K.T;for(var i=0;i<2;i++){if(cfg[i]<0)continue;if(!handQ(P,cfg[i],x,sy,ph))return false;}return true;}
+function good(P,cfg,x,y,ph){return reachOK(P,cfg,x,y,ph)&&handsOK(P,cfg,x,y,ph);}
+function box(P,cfg,ph){var x0=3,x1=97,y0=-60,y1=P.h-4;for(var i=0;i<4;i++){var j=cfg[i];if(j<0)continue;var p=hpos(P,j,ph);var cy=i<2?p[1]+K.T:p[1],r=i<2?K.A:K.L;x0=Math.max(x0,p[0]-r);x1=Math.min(x1,p[0]+r);y0=Math.max(y0,cy-r);y1=Math.min(y1,cy+r);}return [x0,x1,y0,y1];}
+function ckey(cfg,ph,P){return cfg.join(',')+'@'+(ph%P.period);}
+function goodPts(P,cfg,ph,reachOnly){var k=ckey(cfg,ph,P)+(reachOnly?'r':'');var c=P._gp.get(k);if(c)return c;var b=box(P,cfg,ph),G=K.GRID,out=[];
+ if(b[0]<=b[1]&&b[2]<=b[3]&&(cfg[0]>=0||cfg[1]>=0)){for(var x=Math.ceil(b[0]/G)*G;x<=b[1];x+=G)for(var y=Math.ceil(b[2]/G)*G;y<=b[3];y+=G){if(reachOK(P,cfg,x,y,ph)&&(reachOnly||handsOK(P,cfg,x,y,ph)))out.push(x,y);}}
+ if(P._gp.size>300000)P._gp.clear();P._gp.set(k,out);return out;}
+function load(P,cfg,x,y,ph){var an=ANG[angAt(P,y)],fs=0,hs=0,nf=0;for(var i=2;i<4;i++){var j=cfg[i];if(j<0)continue;nf++;var p=hpos(P,j,ph),t=TY[P.holds[j].t];
+  if(p[1]>y-2){var off=Math.abs(p[0]-x);fs+=t.fq*(1-Math.min(.6,Math.max(0,(off-6)/30)))*.62;}else if(an.heel&&!P.noheel&&t.heel)hs+=.3;}
+ if(!nf)return 1;return Math.max(.12,Math.min(1,1-(1-an.W)*Math.min(1,fs)-hs));}
+function holdDiff(P,j,x,y,ph,dried){var h=P.holds[j],t=TY[h.t],d=t.diff;var sy=y-K.T;if(h.t==='sloper'&&ANG[angAt(P,y)].heel)d*=1.4;if(h.wet&&!((dried>>h.wi)&1))d*=1.8;var p=hpos(P,j,ph);var ext=Math.hypot(p[0]-x,p[1]-sy)/K.A;if(ext<.6)d*=1.3;if(handQ(P,j,x,sy,ph)===1)d*=1.35;return d;}
+function cost(P,D,x,y,ph,dried){var s=0,n=0;for(var i=0;i<2;i++){if(D[i]<0)continue;s+=holdDiff(P,D[i],x,y,ph,dried);n++;}if(!n)return Infinity;return 7*(P.pump||1)*load(P,D,x,y,ph)*(s/n)*(n===1?1.25:1);}
+function restful(P,cfg,x,y,ph){if(load(P,cfg,x,y,ph)>.6)return false;var sy=y-K.T;for(var i=0;i<2;i++){var j=cfg[i];if(j<0)continue;var t=P.holds[j].t;if((t==='jug'||t==='top')&&handQ(P,j,x,sy,ph)===2)return true;}return false;}
+function barnBad(P,D,x,y,ph){if(!P.barn)return false;var nh=0,hx=0;for(var i=0;i<2;i++)if(D[i]>=0){nh++;hx=hpos(P,D[i],ph)[0];}if(nh!==1)return false;var xs=[hx],nf=0;for(i=2;i<4;i++)if(D[i]>=0){nf++;xs.push(hpos(P,D[i],ph)[0]);}if(!nf)return false;
+ var allR=xs.every(function(v){return v>x+3;}),allL=xs.every(function(v){return v<x-3;});return allR||allL;}
+function isTop(P,cfg){return P.top>=0&&cfg[0]===P.top&&cfg[1]===P.top;}
+function newState(P){norm(P);var cfg=P.start.slice();var pts=goodPts(P,cfg,0);var best=null,bd=1e9;
+ // start: most relaxed point (lowest load, prefer center)
+ for(var k=0;k<pts.length;k+=2){var c=cost(P,cfg,pts[k],pts[k+1],0,0);if(c<bd){bd=c;best=[pts[k],pts[k+1]];}}
+ return {cfg:cfg,H:best||[50,P.h-30],ph:0,grip:100,chalk:P.chalk,broken:0,dried:0,moves:0,chalkUsed:0,rests:0,fell:0,top:0};}
+function cloneSt(s){return {cfg:s.cfg.slice(),H:s.H.slice(),ph:s.ph,grip:s.grip,chalk:s.chalk,broken:s.broken,dried:s.dried,moves:s.moves,chalkUsed:s.chalkUsed,rests:s.rests,fell:s.fell,top:s.top};}
+function canUse(P,cfg,i,j,broken){if(j<0||j>=P.holds.length||cfg[i]===j)return 'same';var h=P.holds[j],t=TY[h.t];if(h.cr&&((broken>>h.ci)&1))return 'broken';
+ if(i<2&&!t.hand)return 'nohand';if(i>=2&&!t.foot)return 'nofoot';
+ for(var k=0;k<4;k++){if(k===i||cfg[k]!==j)continue;if(k<2&&i<2){if(!t.match)return 'nomatch';}else if(!t.share)return 'taken';}
+ return '';}
+var WHY={same:'',broken:'That hold broke off.',nohand:'Foot chips are for feet only.',nofoot:'Too small for a foot. Feet need chips, edges, jugs or volumes.',
+ nomatch:'You cannot put both hands on this hold (only jugs, edges, slopers and volumes fit two hands).',taken:'Another limb is already on that hold.',hand:'You can not let go of your only hand.',
+ reach:'Too far from here. Move your feet or other hand closer first.',other:'Your other hand would slip if you went there.',barn:'Barn door! With your only hand and your feet all on one side, you would swing off. Get a foot on the other side first.'};
+function whyType(P,j,ph){var h=P.holds[j],d=hdir(P,j,ph)%360;if(d<0)d+=360;
+ if(h.t==='under')return 'Underclings only hold with your shoulders ABOVE them. Get your feet higher, then stand up on it.';
+ if(h.t==='sloper')return 'Slopers only hold with your body almost straight below them.';
+ if(Math.abs(d-90)<=45)return 'This '+TY[h.t].n.toLowerCase()+' only holds with your shoulders below its lip. Move your body under it.';
+ if(Math.abs(d-270)<=45)return 'This hold\'s lip faces up: your shoulders must be above it.';
+ var side=(d<90||d>270)?'right':'left';return 'This hold\'s lip faces '+side+': your body must be to the '+side+' of it.';}
+function whyNot(P,cfg,i,j,ph,broken){var u=canUse(P,cfg,i,j,broken);if(u)return {code:u,msg:WHY[u]};var D=cfg.slice();D[i]=-1;if(D[0]<0&&D[1]<0)return {code:'hand',msg:WHY.hand};
+ var C2=cfg.slice();C2[i]=j;var rp=goodPts(P,C2,ph,true);if(!rp.length)return {code:'reach',msg:WHY.reach};
+ if(i<2){var any=false;for(var k=0;k<rp.length;k+=2)if(handQ(P,j,rp[k],rp[k+1]-K.T,ph)){any=true;break;}if(!any)return {code:'lip',msg:whyType(P,j,ph)};}
+ return {code:'other',msg:WHY.other};}
+// evaluate placing limb i on hold j: candidates [x,y,cost]
+function evalMove(P,st,i,j){var u=canUse(P,st.cfg,i,j,st.broken);if(u)return {ok:0,code:u};var D=st.cfg.slice();D[i]=-1;if(D[0]<0&&D[1]<0)return {ok:0,code:'hand'};
+ var C2=st.cfg.slice();C2[i]=j;var mk=C2.join(',')+'|'+i+'|'+(st.ph%P.period)+'|'+st.dried;var m=P._em.get(mk);if(m)return m;
+ var pts=goodPts(P,C2,st.ph),out=[],barn=0;
+ for(var k=0;k<pts.length;k+=2){var x=pts[k],y=pts[k+1];if(i<2&&barnBad(P,D,x,y,st.ph)){barn++;continue;}out.push(x,y,cost(P,D,x,y,st.ph,st.dried));}
+ if(!pts.length)m={ok:0,code:'nogood'};else if(!out.length)m={ok:0,code:'barn'};else m={ok:1,C2:C2,D:D,c:out};
+ if(P._em.size>200000)P._em.clear();P._em.set(mk,m);return m;}
+function bestCand(m){var mc=1e9,bi=0;for(var k=0;k<m.c.length;k+=3)if(m.c[k+2]<mc){mc=m.c[k+2];bi=k;}return [m.c[bi],m.c[bi+1],mc];}
+function nearCand(m,x,y,w){var bd=1e9,bi=0;w=w==null?0:w;for(var k=0;k<m.c.length;k+=3){var d=Math.hypot(m.c[k]-x,m.c[k+1]-y)+w*m.c[k+2];if(d<bd){bd=d;bi=k;}}return [m.c[bi],m.c[bi+1],m.c[bi+2]];}
+// apply move; returns new state (may have slip info)
+function applyMove(P,st,i,j,x,y,c){var s=cloneSt(st);var old=s.cfg[i];if(old>=0&&P.holds[old].cr)s.broken|=1<<P.holds[old].ci;s.cfg[i]=j;s.H=[x,y];s.grip-=c;s.moves++;s.ph++;s.last=[i,j];
+ if(s.grip<=0){s.grip=0;s.fell='pump';return s;}
+ if(isTop(P,s.cfg)){s.top=1;return s;}
+ if(P.period>1)postPhase(P,s);return s;}
+function postPhase(P,s){if(good(P,s.cfg,s.H[0],s.H[1],s.ph))return;var pts=goodPts(P,s.cfg,s.ph);if(pts.length){var bd=1e9,b=null;for(var k=0;k<pts.length;k+=2){var d=Math.hypot(pts[k]-s.H[0],pts[k+1]-s.H[1]);if(d<bd){bd=d;b=[pts[k],pts[k+1]];}}s.H=b;s.shift=1;return;}
+ // a hand slips: drop the hand that is bad at nearest reach-ok point
+ var rp=goodPts(P,s.cfg,s.ph,true);var drop=-1;for(var i=0;i<2;i++){if(s.cfg[i]<0)continue;var mv=P.holds[s.cfg[i]];if(mv.rot||mv.mv){drop=i;break;}}if(drop<0)drop=s.cfg[0]>=0?0:1;
+ s.cfg[drop]=-1;s.slipped=drop;if(s.cfg[0]<0&&s.cfg[1]<0){s.fell='slip';return;}var p2=goodPts(P,s.cfg,s.ph);if(!p2.length){s.fell='slip';return;}var bd2=1e9,b2=null;for(k=0;k<p2.length;k+=2){d=Math.hypot(p2[k]-s.H[0],p2[k+1]-s.H[1]);if(d<bd2){bd2=d;b2=[p2[k],p2[k+1]];}}s.H=b2;}
+// dyno: from both feet on and a hand on, throw hand i to hold j beyond normal reach
+function evalDyno(P,st,i,j){if(i>1||!P.dyno)return {ok:0};var cfg=st.cfg;if(cfg[2]<0||cfg[3]<0)return {ok:0};if(cfg[0]<0&&cfg[1]<0)return {ok:0};var u=canUse(P,cfg,i,j,st.broken);if(u&&u!=='nomatch')return {ok:0};
+ var pj=hpos(P,j,st.ph),pts=goodPts(P,cfg,st.ph),R=K.A+K.DY,best=null,bd=1e9;
+ for(var k=0;k<pts.length;k+=2){var sx=pts[k],sy=pts[k+1]-K.T;if(pj[1]>sy-4)continue;var d=Math.hypot(pj[0]-sx,pj[1]-sy);if(d<=R&&d<bd){bd=d;best=[pts[k],pts[k+1]];}}
+ if(!best)return {ok:0};var t=TY[P.holds[j].t],cat=!!t.catchy&&!u;return {ok:1,from:best,catch:cat,cost:18*(P.pump||1)*t.diff*(P.holds[j].wet&&!((st.dried>>P.holds[j].wi)&1)?1.8:1)};}
+function applyDyno(P,st,i,j,dy){var s=cloneSt(st);s.moves++;s.ph++;s.dyno=1;for(var k=0;k<4;k++){var o=s.cfg[k];if(o>=0&&P.holds[o].cr)s.broken|=1<<P.holds[o].ci;}
+ if(!dy.catch){s.fell='miss';s.cfg=[-1,-1,-1,-1];return s;}s.cfg=[-1,-1,-1,-1];s.cfg[i]=j;var p=hpos(P,j,st.ph);s.H=[p[0],p[1]+K.T+K.A*.85];s.grip-=dy.cost;if(s.grip<=0){s.grip=0;s.fell='pump';}
+ if(!s.fell&&P.period>1)postPhase(P,s);return s;}
+function restPt(P,st){var pts=goodPts(P,st.cfg,st.ph),bd=1e9,b=null;for(var k=0;k<pts.length;k+=2){if(!restful(P,st.cfg,pts[k],pts[k+1],st.ph))continue;var d=Math.hypot(pts[k]-st.H[0],pts[k+1]-st.H[1]);if(d<bd){bd=d;b=[pts[k],pts[k+1]];}}return b;}
+var REST=30,CHALK=20;
+function applyRest(P,st,pt){var s=cloneSt(st);s.H=pt.slice();s.grip=Math.min(100,s.grip+(P.rest||REST));s.moves++;s.rests++;return s;}
+function applyChalk(P,st){var s=cloneSt(st);if(s.chalk<=0)return s;s.chalk--;s.chalkUsed++;s.grip=Math.min(100,s.grip+CHALK);for(var i=0;i<2;i++){var j=s.cfg[i];if(j>=0&&P.holds[j].wet)s.dried|=1<<P.holds[j].wi;}return s;}
+// ---- POCS projection for live dragging (reach only) ----
+function cons(P,cfg,ph){var c=[],nf=0,nh=0,mh=-1e9,sx=0;for(var i=0;i<4;i++){var j=cfg[i];if(j<0)continue;var p=hpos(P,j,ph);if(i<2){c.push([p[0],p[1]+K.T,K.A]);nh++;mh=Math.max(mh,p[1]);sx+=p[0];}else{c.push([p[0],p[1],K.L]);nf++;}}
+ var g=null;if(!nf&&nh)g=[mh+.55*K.A+K.T,sx/nh];return {d:c,g:g};}
+function project(P,cs,x,y,extra){var d=cs.d.concat(extra?[extra]:[]);for(var it=0;it<60;it++){var mv=0;for(var k=0;k<d.length;k++){var c=d[k],dx=x-c[0],dy=y-c[1],l=Math.hypot(dx,dy);if(l>c[2]){x=c[0]+dx*c[2]/l;y=c[1]+dy*c[2]/l;mv+=l-c[2];}}
+  if(cs.g){if(y<cs.g[0]){mv+=cs.g[0]-y;y=cs.g[0];}var dx2=x-cs.g[1];if(Math.abs(dx2)>7){x=cs.g[1]+Math.sign(dx2)*7;mv+=Math.abs(dx2)-7;}}
+  x=Math.max(3,Math.min(97,x));y=Math.min(P.h-4,y);if(mv<.01)break;}
+ var ok=true;for(k=0;k<d.length;k++){c=d[k];if(Math.hypot(x-c[0],y-c[1])>c[2]+.4)ok=false;}if(cs.g&&(y<cs.g[0]-.4||Math.abs(x-cs.g[1])>7.4))ok=false;return [x,y,ok];}
+// live drag of limb i toward world point (px,py): returns body and limb end
+function dragLimb(P,st,i,px,py){var D=st.cfg.slice();D[i]=-1;var cs=cons(P,D,st.ph),H=st.H;if(!cs.d.length)return {H:H,end:[px,py],ok:true};
+ var off=i<2?K.T:0,r=i<2?K.A:K.L;var ext=[px,py+off,r];var q=project(P,cs,H[0],H[1],ext);var anc,end;
+ if(q[2]){return {H:[q[0],q[1]],end:[px,py],ok:true};}
+ // cannot reach: lean as far as possible
+ var tx=H[0]+(px-H[0])*.9,ty=H[1]+(py+off-H[1]-0)*.9;q=project(P,cs,tx,ty);anc=[q[0],q[1]-off];var dx=px-anc[0],dy=py-anc[1],l=Math.hypot(dx,dy);end=l>r?[anc[0]+dx*r/l,anc[1]+dy*r/l]:[px,py];
+ return {H:[q[0],q[1]],end:end,ok:false};}
+function dragBody(P,st,x,y){var cs=cons(P,st.cfg,st.ph);var q=project(P,cs,x,y);return [q[0],q[1]];}
+// live readout at body point
+function readout(P,st,x,y){x=x==null?st.H[0]:x;y=y==null?st.H[1]:y;var sy=y-K.T,q=[-1,-1],ang=[0,0];for(var i=0;i<2;i++){var j=st.cfg[i];if(j<0)continue;q[i]=handQ(P,j,x,sy,st.ph);ang[i]=handAng(P,j,x,sy,st.ph);}
+ return {q:q,load:load(P,st.cfg,x,y,st.ph),drain:cost(P,st.cfg,x,y,st.ph,st.dried),rest:restful(P,st.cfg,x,y,st.ph),angle:angAt(P,y)};}
+// ---- solver: BFS on moves, grip as resource ----
+function solve(P,st0,opt){norm(P);opt=opt||{};var maxN=opt.max||300000,t0=Date.now(),tl=opt.time||1e9;var nh=P.holds.length;
+ function key(s){return s.cfg.join(',')+'|'+(s.ph%P.period)+'|'+s.broken+'|'+s.dried+'|'+s.chalk;}
+ var best=new Map(),n=0,start={s:st0,p:null,a:null};best.set(key(st0),st0.grip);var layer=[start];
+ function path(node){var a=[];while(node.p){a.unshift(node.a);node=node.p;}return a;}
+ function push(arr,node){var k=key(node.s),b=best.get(k);if(b!=null&&b>=node.s.grip-.5)return;best.set(k,node.s.grip);arr.push(node);}
+ var ban=opt.ban||[],hi=1e9,hiS=null;
+ for(var d=0;d<(opt.depth||45)&&layer.length;d++){var next=[];
+  for(var li=0;li<layer.length;li++){var node=layer[li],s=node.s;if(++n>maxN||Date.now()-t0>tl)return {fail:'limit',n:n};
+   if(!opt.noChalk&&s.chalk>0&&s.grip<=80){push(layer,{s:applyChalk(P,s),p:node,a:{a:'chalk'}});}
+   if(!opt.noRest&&s.grip<=75){var rp=restPt(P,s);if(rp)push(next,{s:applyRest(P,s,rp),p:node,a:{a:'rest',H:rp}});}
+   for(var i=0;i<4;i++){if(opt.noFeet&&i>=2)continue;for(var j=0;j<nh;j++){if(ban.indexOf(j)>=0)continue;var m=evalMove(P,s,i,j);
+     if(m.ok){var bc=bestCand(m);var s2=applyMove(P,s,i,j,bc[0],bc[1],bc[2]);if(s2.fell)continue;if(P.period>1&&s2.slipped!=null)continue;var nd={s:s2,p:node,a:{a:'move',i:i,j:j,H:[bc[0],bc[1]],c:bc[2]}};
+       {var hy=Math.max(s2.cfg[0]>=0?P.holds[s2.cfg[0]].y:1e9,s2.cfg[1]>=0?P.holds[s2.cfg[1]].y:1e9)+(s2.cfg[2]>=0?P.holds[s2.cfg[2]].y:300)*.01;if(hy<hi){hi=hy;hiS=s2;}}if(s2.top){var pa=path(nd);return {plan:pa,moves:s2.moves,grip:s2.grip,chalk:s2.chalkUsed,n:n};}push(next,nd);}
+     else if(i<2&&!opt.noDyno&&(m.code==='nogood')){var dy=evalDyno(P,s,i,j);if(dy.ok&&dy.catch){var s3=applyDyno(P,s,i,j,dy);if(s3.fell||(P.period>1&&s3.slipped!=null))continue;push(next,{s:s3,p:node,a:{a:'dyno',i:i,j:j,H:dy.from,c:dy.cost}});}}}}
+  }
+  layer=next;}
+ return {fail:'none',n:n,hi:hi,hiS:hiS};}
+var api={K:K,TY:TY,ANG:ANG,LIMB:LIMB,norm:norm,angAt:angAt,hpos:hpos,hdir:hdir,handQ:handQ,handAng:handAng,reachOK:reachOK,good:good,goodPts:goodPts,load:load,cost:cost,restful:restful,barnBad:barnBad,isTop:isTop,
+ newState:newState,cloneSt:cloneSt,canUse:canUse,whyNot:whyNot,WHY:WHY,evalMove:evalMove,bestCand:bestCand,nearCand:nearCand,applyMove:applyMove,evalDyno:evalDyno,applyDyno:applyDyno,restPt:restPt,applyRest:applyRest,applyChalk:applyChalk,
+ cons:cons,project:project,dragLimb:dragLimb,dragBody:dragBody,readout:readout,solve:solve,REST:REST,CHALK:CHALK};
+if(typeof module!=='undefined'&&module.exports)module.exports=api;else root.CE=api;
+})(this);
+
+;
+var CRUX_PR=[{"n":"First Moves","g":"V0","w":0,"ang":"slab","h":200,"pump":1,"chalk":2,"tut":1,"tip":"Drag a hand or foot onto a hold and let go. Feet up first, then hands.","holds":[["jug",42,150],["jug",58,150],["chip",42,190],["chip",58,190],["jug",58,130],["chip",58,170],["chip",42,170],["jug",42,120],["top",50,100]],"start":[0,1,2,3],"plan":[["m",0,4],["m",1,4],["m",2,5],["m",3,0],["m",2,1],["m",0,8],["m",1,8]],"min":7,"par":9,"id":0},{"n":"Feet First","g":"V0","w":0,"ang":"slab","h":240,"pump":1.34,"chalk":2,"tip":"Feet on holds below your hips take weight off your hands, so your grip drains slower.","holds":[["jug",42,190],["jug",58,190],["chip",42,230],["chip",58,230],["top",50,90],["jug",57,174],["jug",36,155],["edge",60,136],["jug",35,117],["chip",66,214],["chip",37,163],["chip",70,137]],"start":[0,1,2,3],"plan":[["m",0,5],["m",1,5],["m",2,9],["m",3,0],["m",2,1],["m",0,6],["m",1,7],["m",2,5],["m",3,10],["m",0,8],["m",1,8],["m",2,7],["m",3,11],["m",0,4],["m",1,4]],"min":15,"par":17,"id":1},{"n":"Lip Service","g":"V1","w":0,"ang":"slab","h":240,"pump":1.05,"chalk":2,"tip":"The bright lip shows which way a hold pulls. This side-pull only holds with your body to its left.","holds":[["jug",42,190],["jug",58,190],["chip",42,230],["chip",58,230],["top",56,85],["side",66,130,{"d":180}],["edge",62,174,{"d":68}],["jug",37,160,{"d":87}],["edge",59,145,{"d":94}],["jug",55,109,{"d":64}],["chip",59,214],["chip",41,201],["chip",42,171],["chip",67,157],["chip",42,141]],"start":[0,1,2,3],"plan":[["m",0,1],["m",2,11],["m",3,0],["m",0,7],["m",1,8],["m",0,8],["m",2,7],["m",3,13],["m",0,5],["m",1,9],["m",2,8],["m",3,14],["m",0,4],["m",1,4]],"min":14,"par":16,"id":2},{"n":"Slopes","g":"V1","w":0,"ang":"slab","h":240,"pump":0.9,"chalk":2,"tip":"Slopers only hold with your body almost straight below them. Keep your hips under your hand.","holds":[["jug",42,190],["jug",58,190],["chip",42,230],["chip",58,230],["top",50,90],["sloper",44,174],["edge",56,159],["jug",41,141],["edge",59,122],["jug",34,106],["chip",59,214],["chip",44,165],["chip",59,146],["chip",25,192]],"start":[0,1,2,3],"plan":[["m",0,5],["m",2,10],["m",3,0],["m",1,6],["m",2,1],["m",0,7],["m",1,7],["m",2,6],["m",3,12],["m",0,8],["m",1,9],["m",2,7],["m",0,4],["m",1,4]],"min":14,"par":16,"id":3},{"n":"Side Step","g":"V2","w":0,"ang":"slab","h":240,"pump":1.07,"chalk":2,"tip":"Side-pulls hold when your body is on the side their lip faces. Keep your hips between them.","holds":[["jug",42,190],["jug",58,190],["chip",42,230],["chip",58,230],["top",50,80],["side",40,174,{"d":0}],["edge",62,155],["edge",37,141],["side",60,124,{"d":180}],["side",40,109,{"d":0}],["chip",66,214],["chip",39,201],["chip",36,166],["chip",41,129]],"start":[0,1,2,3],"plan":[["m",0,5],["m",2,11],["m",3,0],["m",1,7],["m",0,7],["m",2,12],["m",3,6],["m",0,8],["m",1,9],["m",2,7],["m",3,13],["m",0,4],["m",1,4]],"min":13,"par":15,"id":4},{"n":"Slab Master","g":"V2","w":0,"ang":"slab","h":260,"pump":0.8,"chalk":2,"tip":"Plan your feet. Every move costs grip, more when your hands do the work.","holds":[["jug",42,210],["jug",58,210],["chip",42,250],["chip",58,250],["top",50,90],["edge",60,194],["side",45,178,{"d":0}],["side",60,158,{"d":180}],["edge",40,144],["edge",66,125],["crimp",38,109],["chip",37,234],["chip",66,183],["chip",40,168],["chip",59,147]],"start":[0,1,2,3],"plan":[["m",0,5],["m",2,11],["m",3,0],["m",1,6],["m",2,1],["m",0,7],["m",2,5],["m",3,12],["m",1,8],["m",2,13],["m",0,9],["m",1,9],["m",3,8],["m",0,10],["m",2,14],["m",1,4],["m",0,4]],"min":17,"par":19,"id":5},{"n":"Stand Up","g":"V2","w":1,"ang":"vert","h":240,"pump":1.04,"chalk":2,"tip":"Underclings hold only when your shoulders are ABOVE them. Get your feet high, then stand up on it.","holds":[["jug",42,190],["jug",58,190],["chip",42,230],["chip",58,230],["top",50,90],["under",50,130],["edge",40,174],["edge",56,155],["jug",36,138],["jug",45,106],["chip",69,214],["chip",38,200],["chip",23,145]],"start":[0,1,2,3],"plan":[["m",0,6],["m",2,11],["m",3,0],["m",1,7],["m",0,8],["m",1,8],["m",2,6],["m",3,7],["m",2,12],["m",0,5],["m",1,9],["m",3,8],["m",0,4],["m",1,4]],"min":14,"par":16,"id":6},{"n":"Pocket Rocket","g":"V3","w":1,"ang":"vert","h":240,"pump":0.8,"chalk":2,"tip":"Pockets fit one hand only, so you can never match on them. Plan which hand goes where.","holds":[["jug",42,190],["jug",58,190],["chip",42,230],["chip",58,230],["top",50,80],["pocket",43,174],["edge",59,158],["edge",34,139],["pocket",61,119],["edge",42,100],["chip",62,214],["chip",38,199],["chip",57,179],["chip",31,159],["chip",65,147],["chip",32,130],["chip",34,187],["chip",20,151]],"start":[0,1,2,3],"plan":[["m",0,5],["m",3,11],["m",2,0],["m",1,6],["m",0,7],["m",1,7],["m",3,6],["m",2,13],["m",0,8],["m",1,9],["m",0,9],["m",2,7],["m",3,15],["m",0,4],["m",1,4]],"min":15,"par":17,"id":7},{"n":"Crimp Line","g":"V3","w":1,"ang":"vert","h":250,"pump":1.67,"chalk":2,"tip":"Crimps drain fast. Stop on the jug with good feet and tap Shake Out to rest.","holds":[["jug",42,200],["jug",58,200],["chip",42,240],["chip",58,240],["top",50,80],["jug",50,150],["edge",59,184],["edge",38,168],["crimp",58,149],["edge",38,129],["edge",61,110],["edge",39,93],["chip",41,224],["chip",65,212],["chip",63,126]],"start":[0,1,2,3],"rest":45,"plan":[["m",0,1],["m",2,12],["m",3,0],["m",0,7],["m",1,7],["m",2,6],["m",0,5],["r"],["m",1,8],["m",3,7],["r"],["m",1,9],["m",0,9],["m",2,5],["m",3,8],["m",0,10],["m",1,11],["m",2,9],["m",3,14],["m",0,4],["m",1,4]],"min":19,"par":21,"id":8},{"n":"Barn Door","g":"V3","w":1,"ang":"vert","h":240,"pump":0.8,"chalk":2,"barn":1,"tip":"With one hand and all your feet on one side, your body swings open like a door. Keep a foot on the other side.","holds":[["jug",42,190],["jug",58,190],["chip",42,230],["chip",58,230],["top",50,80],["side",62,174,{"d":180}],["side",36,156,{"d":0}],["edge",64,138],["edge",44,120],["edge",62,102],["chip",43,214],["chip",42,180],["chip",70,187]],"start":[0,1,2,3],"plan":[["m",0,5],["m",2,10],["m",3,0],["m",1,6],["m",2,11],["m",1,7],["m",0,7],["m",3,6],["m",0,8],["m",1,8],["m",2,7],["m",0,9],["m",1,9],["m",3,8],["m",0,4],["m",1,4]],"min":16,"par":18,"id":9},{"n":"Elevator Doors","g":"V4","w":1,"ang":"vert","h":250,"pump":0.8,"chalk":2,"tip":"Pull side-pulls apart like opening elevator doors, with your body between them.","holds":[["jug",42,200],["jug",58,200],["chip",42,240],["chip",58,240],["top",50,80],["side",65,184,{"d":180}],["side",41,164,{"d":0}],["side",64,150,{"d":180}],["side",43,133,{"d":0}],["side",64,117,{"d":180}],["side",39,101,{"d":0}],["chip",61,224],["chip",38,209],["chip",32,174],["chip",59,160],["chip",36,139]],"start":[0,1,2,3],"plan":[["m",1,5],["m",2,12],["m",3,1],["m",0,6],["m",2,0],["m",1,7],["m",2,5],["m",3,14],["m",0,8],["m",2,6],["m",1,9],["m",2,7],["m",3,15],["m",0,10],["m",2,8],["m",1,4],["m",0,4]],"min":17,"par":19,"id":10},{"n":"Leap of Faith","g":"V4","w":1,"ang":"vert","h":240,"pump":0.8,"chalk":2,"dyno":1,"tip":"Dyno: with both feet on, drag a hand far past its reach to jump. Only jugs and edges can be caught.","holds":[["jug",42,190],["jug",58,190],["chip",42,230],["chip",58,230],["top",50,70],["jug",50,100],["edge",40,174],["edge",59,160],["jug",38,143],["edge",62,92],["chip",62,214]],"start":[0,1,2,3],"plan":[["d",0,7],["m",2,6],["m",1,8],["m",0,8],["m",3,7],["d",0,5],["m",1,9],["m",0,9],["m",2,5],["m",0,4],["m",1,4]],"min":11,"par":13,"id":11},{"n":"Heel Yeah","g":"V4","w":2,"ang":"over","h":240,"pump":1.76,"chalk":2,"tip":"On overhangs, put a foot on a hold at or above your hips. The heel hook takes load off your hands.","holds":[["jug",42,190],["jug",58,190],["chip",42,230],["chip",58,230],["top",50,90],["edge",40,174],["jug",61,158],["jug",38,139],["jug",64,120],["pinch",44,106],["chip",35,214],["chip",68,203]],"start":[0,1,2,3],"plan":[["m",1,0],["m",2,1],["m",3,5],["m",0,6],["m",1,7],["m",0,7],["m",2,6],["m",0,8],["m",1,8],["m",2,7],["m",3,9],["m",0,4],["m",1,4]],"min":13,"par":14,"id":12},{"n":"Choss Pile","g":"V5","w":2,"ang":"over","h":240,"pump":1.02,"chalk":2,"tip":"Cracked holds crumble after you let go of them. Each one can be used once, so choose the limb.","holds":[["jug",42,190],["jug",58,190],["chip",42,230],["chip",58,230],["top",50,85],["pinch",60,174,{"cr":1}],["jug",39,158],["pinch",58,141],["edge",42,124],["jug",61,109,{"cr":1}],["chip",69,214],["chip",69,173]],"start":[0,1,2,3],"plan":[["m",0,1],["m",2,0],["m",3,5],["m",0,6],["m",1,7],["m",2,11],["m",0,8],["m",1,8],["m",2,6],["m",3,7],["m",0,9],["m",1,9],["m",2,8],["m",0,4],["m",1,4]],"min":15,"par":16,"id":13},{"n":"Morning Dew","g":"V5","w":2,"ang":"over","h":240,"pump":1.16,"chalk":2,"tip":"Wet holds drain almost twice as fast. Chalk dries the holds in your hands.","holds":[["jug",42,190],["jug",58,190],["chip",42,230],["chip",58,230],["top",50,85],["edge",41,174],["jug",64,154],["pinch",36,137,{"wet":1}],["edge",55,123],["jug",38,105],["chip",36,214],["chip",63,197]],"start":[0,1,2,3],"plan":[["m",0,5],["m",2,0],["m",3,11],["m",1,6],["m",0,6],["m",2,5],["m",3,7],["m",0,8],["m",1,8],["m",2,6],["m",0,9],["m",1,9],["m",2,8],["m",0,4],["m",1,4]],"min":15,"par":16,"id":14},{"n":"Flake Line","g":"V5","w":2,"ang":"over","h":250,"pump":0.81,"chalk":2,"tip":"Side-pull flakes, some loose. Keep your body on the lip side.","holds":[["jug",42,200],["jug",58,200],["chip",42,240],["chip",58,240],["top",50,85],["edge",65,184],["jug",41,164,{"cr":1}],["jug",64,149],["edge",38,133],["side",55,117,{"d":180}],["jug",34,102,{"cr":1}],["chip",35,224],["chip",68,206],["chip",35,157],["chip",47,133]],"start":[0,1,2,3],"plan":[["m",0,5],["m",2,0],["m",3,12],["m",1,6],["m",0,7],["m",1,7],["m",2,5],["m",3,13],["m",0,8],["m",1,8],["m",2,7],["m",0,9],["m",1,10],["m",2,8],["m",3,14],["m",0,4],["m",1,4]],"min":17,"par":18,"id":15},{"n":"The Prow","g":"V6","w":2,"ang":"over","bands":[[160,250,"vert"]],"h":250,"pump":0.84,"chalk":2,"dyno":1,"tip":"Vertical start, steep finish. Set both feet, then dyno to the jug.","holds":[["jug",42,200],["jug",58,200],["chip",42,240],["chip",58,240],["top",50,70],["jug",48,102],["jug",60,184],["edge",42,165],["jug",60,146],["edge",37,94],["chip",44,224],["chip",31,183],["chip",69,170]],"start":[0,1,2,3],"plan":[["d",0,7],["m",2,0],["m",1,8],["m",0,8],["m",2,7],["m",3,12],["d",0,5],["m",2,8],["m",1,9],["m",0,9],["m",3,5],["d",0,4],["m",1,4]],"min":13,"par":14,"id":16},{"n":"Granite Crux","g":"V6","w":2,"ang":"over","h":260,"pump":0.89,"chalk":2,"tip":"Everything together: heels, wet holds and loose flakes.","holds":[["jug",42,210],["jug",58,210],["chip",42,250],["chip",58,250],["top",50,80],["pinch",40,194,{"wet":1}],["pinch",63,177],["edge",39,158],["jug",56,141],["jug",42,125],["edge",61,110],["pinch",38,94],["chip",65,234],["chip",69,143],["chip",76,156],["chip",28,230]],"start":[0,1,2,3],"plan":[["m",1,0],["m",2,1],["m",3,5],["m",0,6],["m",1,7],["m",0,7],["m",2,6],["m",0,8],["m",1,8],["m",2,7],["m",3,13],["m",0,9],["m",1,10],["m",2,8],["m",0,11],["m",3,9],["m",1,4],["m",0,4]],"min":18,"par":19,"id":17},{"n":"Cave Mouth","g":"V6","w":3,"ang":"roof","bands":[[180,250,"over"]],"h":250,"pump":1.31,"chalk":2,"tip":"Roofs load your hands. Heel hooks are your best friend up here.","holds":[["jug",42,200],["jug",58,200],["chip",42,240],["chip",58,240],["top",50,85],["edge",63,184],["edge",36,170],["edge",61,155],["jug",34,140],["pinch",64,123],["jug",42,108],["chip",68,224],["chip",25,208]],"start":[0,1,2,3],"plan":[["m",0,1],["m",2,0],["m",3,5],["m",0,6],["m",1,7],["m",0,8],["m",1,8],["m",2,7],["m",3,9],["m",0,10],["m",1,10],["m",2,8],["m",0,4],["m",1,4]],"min":14,"par":15,"id":18},{"n":"Spinner","g":"V7","w":3,"ang":"vert","h":240,"pump":0.85,"chalk":2,"tip":"Comp hold: the spinner turns a quarter turn every time you move. Grab it when its lip faces the right way.","holds":[["jug",42,190],["jug",58,190],["chip",42,230],["chip",58,230],["top",50,85],["edge",50,134,{"rot":90}],["jug",39,174],["edge",58,155],["edge",36,105],["chip",38,214],["chip",32,145],["chip",69,130],["chip",73,153]],"start":[0,1,2,3],"plan":[["m",0,1],["m",0,6],["m",2,9],["m",3,0],["m",1,7],["m",0,7],["m",2,6],["m",0,5],["m",1,5],["m",3,7],["m",2,10],["m",2,6],["m",2,10],["m",0,8],["m",3,11],["m",1,4],["m",0,4]],"min":17,"par":18,"id":19},{"n":"Shuttle","g":"V7","w":3,"ang":"vert","h":240,"pump":1.1,"chalk":2,"tip":"Comp hold: the shuttle slides along its rail one step every move. Time your grab.","holds":[["jug",42,190],["jug",58,190],["chip",42,230],["chip",58,230],["top",50,85],["jug",32,134,{"mv":[36,0]}],["edge",37,174],["jug",63,158],["jug",35,108],["chip",33,214],["chip",41,136],["chip",43,164]],"start":[0,1,2,3],"plan":[["m",0,1],["m",0,6],["m",1,6],["m",2,9],["m",3,0],["m",2,1],["m",0,7],["m",1,5],["m",0,5],["m",2,11],["m",3,10],["m",0,8],["m",1,8],["m",2,5],["m",0,4],["m",1,4]],"min":16,"par":17,"id":20},{"n":"Roof Rest","g":"V8","w":3,"ang":"roof","h":260,"pump":2.09,"chalk":2,"tip":"Long roof. You will not make it without a rest on the big jug.","holds":[["jug",42,210],["jug",58,210],["chip",42,250],["chip",58,250],["top",50,80],["jug",50,155],["edge",61,194],["jug",39,178],["jug",56,163],["jug",38,145],["pinch",59,128],["jug",41,114],["jug",57,98],["chip",37,234],["chip",31,174],["chip",16,161],["chip",24,160]],"start":[0,1,2,3],"rest":45,"plan":[["m",0,1],["m",2,0],["m",3,6],["m",0,7],["r"],["m",1,5],["m",0,5],["m",2,8],["m",3,9],["r"],["m",0,10],["m",1,11],["m",0,11],["m",2,10],["m",0,12],["m",1,12],["m",3,11],["m",0,4],["m",1,4]],"min":18,"par":19,"id":21},{"n":"Double Trouble","g":"V8","w":3,"ang":"vert","h":260,"pump":0.93,"chalk":2,"dyno":1,"tip":"Spinner, then a dyno. Read the order.","holds":[["jug",42,210],["jug",58,210],["chip",42,250],["chip",58,250],["top",50,70],["edge",50,160,{"rot":90}],["jug",50,100],["edge",58,194],["edge",36,174],["edge",62,154],["jug",39,103],["edge",56,88],["chip",61,234],["chip",40,221],["chip",66,200]],"start":[0,1,2,3],"plan":[["m",0,1],["m",2,13],["m",3,0],["d",0,5],["m",2,8],["m",3,9],["d",1,10],["m",0,6],["m",1,6],["m",2,10],["m",0,11],["m",1,4],["m",0,4]],"min":13,"par":14,"id":22},{"n":"Crux","g":"V9","w":3,"ang":"roof","bands":[[210,280,"vert"],[140,210,"over"]],"h":280,"pump":0.97,"chalk":2,"tip":"The final boulder. Steepening wall, a shuttle, loose and wet holds.","holds":[["jug",42,230],["jug",58,230],["chip",42,270],["chip",58,270],["top",50,80],["jug",35,140,{"mv":[30,0]}],["jug",64,214],["side",43,200,{"d":0}],["edge",60,186],["jug",44,169,{"wet":1,"cr":1}],["pinch",60,150,{"cr":1}],["edge",41,135,{"wet":1}],["jug",61,121,{"wet":1,"cr":1}],["side",41,105,{"d":0,"cr":1}],["chip",60,254],["chip",49,193]],"start":[0,1,2,3],"plan":[["m",0,6],["m",2,14],["m",3,0],["m",1,7],["m",2,1],["m",0,9],["m",1,9],["m",2,8],["m",3,10],["m",0,5],["m",1,5],["m",2,11],["m",0,12],["m",1,13],["m",3,5],["m",0,4],["m",1,4]],"min":17,"par":18,"id":23}];
+if(typeof module!=="undefined")module.exports=CRUX_PR;
+
+;
+// ===== Crux UI =====
+(function(){
+var $=function(s){return document.querySelector(s);};
+var E=window.CE,K=E.K,TY=E.TY,PR=window.CRUX_PR;
+var WALLS=[
+ {n:'Gym Slab',g:'V0-V2',need:0,bg:['#e9dfcc','#d9ccb3'],panel:'#00000010',desc:'Friendly slab. Learn grabbing, feet and hold lips.'},
+ {n:'Vertical Gym',g:'V2-V4',need:6,bg:['#cdd8e4','#b6c3d2'],panel:'#00000012',desc:'Underclings, pockets, crimps, resting, barn doors and your first dyno.'},
+ {n:'Granite Overhang',g:'V4-V6',need:18,bg:['#9a9890','#7b7972'],panel:'#00000018',desc:'Outdoors. Heel hooks, crumbly flakes and wet holds.',rock:1},
+ {n:'Cave Roof and Comp',g:'V6-V9',need:30,bg:['#5a5f78','#43475c'],panel:'#ffffff0c',desc:'Roofs, spinning and sliding comp holds, the final Crux.'}
+];
+var KEY='crux_v1';
+var SHIRTS=[['#e8483b',0,'Red'],['#2f80ed',4,'Blue'],['#27ae60',12,'Green'],['#9b51e0',24,'Purple'],['#111827',36,'Black'],['#f2c94c',54,'Gold']];
+var CHALKS=[['#ffffff',0,'White'],['#ffb3d9',10,'Pink'],['#9ff5d0',30,'Mint'],['#ffd27a',48,'Amber']];
+var S=load();
+function load(){var d={mute:0,best:{},tutDone:0,shirt:0,chalk:0};try{var j=JSON.parse(localStorage.getItem(KEY));if(j)for(var k in j)d[k]=j[k];}catch(e){}return d;}
+function save(){try{localStorage.setItem(KEY,JSON.stringify(S));}catch(e){}}
+function totalStars(){var t=0;for(var k in S.best)t+=S.best[k].stars||0;return t;}
+function wallStars(w){var t=0;PR.forEach(function(p){if(p.w===w&&S.best[p.id])t+=S.best[p.id].stars;});return t;}
+function wallOpen(w){return totalStars()>=WALLS[w].need;}
+function probOpen(p){if(!wallOpen(p.w))return false;var prev=PR[p.id-1];if(!prev||prev.w!==p.w)return true;return !!S.best[prev.id];}
+// ---------- audio ----------
+var AC=null,master=null;
+function ac(){if(!AC){try{AC=new (window.AudioContext||window.webkitAudioContext)();master=AC.createGain();master.gain.value=.5;master.connect(AC.destination);}catch(e){}}if(AC&&AC.state==='suspended')AC.resume();return AC;}
+function tone(f,d,type,vol,slide,delay){if(S.mute||!ac())return;var t=AC.currentTime+(delay||0);var o=AC.createOscillator(),g=AC.createGain();o.type=type||'sine';o.frequency.setValueAtTime(f,t);if(slide)o.frequency.exponentialRampToValueAtTime(Math.max(20,slide),t+d);g.gain.setValueAtTime(vol||.2,t);g.gain.exponentialRampToValueAtTime(.001,t+d);o.connect(g);g.connect(master);o.start(t);o.stop(t+d+.02);}
+function noise(d,vol,hp,delay,lp){if(S.mute||!ac())return;var t=AC.currentTime+(delay||0);var n=Math.floor(AC.sampleRate*d),b=AC.createBuffer(1,n,AC.sampleRate),a=b.getChannelData(0);for(var i=0;i<n;i++)a[i]=(Math.random()*2-1)*Math.sin(Math.PI*i/n);var s=AC.createBufferSource();s.buffer=b;var f=AC.createBiquadFilter();f.type=lp?'lowpass':'highpass';f.frequency.value=hp||800;var g=AC.createGain();g.gain.value=vol||.2;s.connect(f);f.connect(g);g.connect(master);s.start(t);}
+var SFX={
+ grab:function(){tone(420,.07,'triangle',.16,260);noise(.04,.18,2500);},
+ foot:function(){tone(150,.08,'sine',.18,90);noise(.05,.12,600,0,1);},
+ slip:function(){tone(700,.35,'sawtooth',.06,180);noise(.3,.2,1500);},
+ chalk:function(){noise(.35,.22,2200);noise(.2,.1,5000,.05);},
+ breath:function(){noise(.45,.12,500,0,1);noise(.5,.08,400,.55,1);},
+ top:function(){[523,659,784,1047,1319].forEach(function(f,i){tone(f,.3,'triangle',.17,null,i*.09);});},
+ fall:function(){noise(.4,.35,200,0,1);tone(90,.35,'sine',.3,40);},
+ bounce:function(){tone(110,.15,'sine',.2,70);},
+ click:function(){tone(600,.04,'triangle',.08);},
+ bad:function(){tone(170,.12,'square',.06,140);},
+ dyno:function(){tone(300,.25,'triangle',.14,900);noise(.2,.12,1000);},
+ rest:function(){tone(330,.4,'sine',.1,262);tone(392,.5,'sine',.08,330,.2);},
+ star:function(i){tone(880+i*220,.18,'triangle',.15,null);}
+};
+// ---------- fx overlay (screen space) ----------
+var fcv=$('#fx'),fcx=fcv.getContext('2d'),parts=[];
+function rsF(){var r=$('#app').getBoundingClientRect(),dpr=Math.min(2,window.devicePixelRatio||1);fcv.width=r.width*dpr;fcv.height=r.height*dpr;fcv.style.width=r.width+'px';fcv.style.height=r.height+'px';fcx.setTransform(dpr,0,0,dpr,0,0);}
+function burst(x,y,col,n,sp,g,sz){for(var i=0;i<(n||16);i++){var a=Math.random()*6.28,s=(sp||4)*(.3+Math.random());parts.push({x:x,y:y,vx:Math.cos(a)*s,vy:Math.sin(a)*s-1,l:1,c:col,r:(sz||2)+Math.random()*3,g:g==null?.12:g,d:.02+Math.random()*.01});}}
+function confetti(x,y){var cs=['#ffcf5a','#e8483b','#2f80ed','#27ae60','#ffffff','#9b51e0'];for(var i=0;i<70;i++){var a=-Math.PI/2+(Math.random()-.5)*2.4,s=4+Math.random()*7;parts.push({x:x,y:y,vx:Math.cos(a)*s,vy:Math.sin(a)*s,l:1,c:cs[i%cs.length],r:3+Math.random()*3,g:.18,d:.008,sq:1,rot:Math.random()*6});}}
+function fxLoop(){var r=fcv.width/(Math.min(2,window.devicePixelRatio||1));fcx.clearRect(0,0,r,fcv.height);for(var i=parts.length-1;i>=0;i--){var p=parts[i];p.x+=p.vx;p.y+=p.vy;p.vy+=p.g;p.vx*=.98;p.l-=p.d;if(p.l<=0){parts.splice(i,1);continue;}fcx.globalAlpha=Math.min(1,p.l*1.5);fcx.fillStyle=p.c;if(p.sq){p.rot+=.2;fcx.save();fcx.translate(p.x,p.y);fcx.rotate(p.rot);fcx.fillRect(-p.r,-p.r/2,p.r*2,p.r);fcx.restore();}else{fcx.beginPath();fcx.arc(p.x,p.y,p.r,0,6.28);fcx.fill();}}fcx.globalAlpha=1;requestAnimationFrame(fxLoop);}
+function shake(){var a=$('#app');a.classList.remove('shake');void a.offsetWidth;a.classList.add('shake');try{if(navigator.vibrate&&!S.mute)navigator.vibrate(25);}catch(e){}}
+// ---------- screens ----------
+function show(id){Array.prototype.forEach.call(document.querySelectorAll('.scr'),function(e){e.classList.toggle('on',e.id===id);});cur=id;if(id==='title')titleT=0;}
+var cur='title';
+function ov(id,on){$('#'+id).classList.toggle('on',!!on);}
+var toastT=0;function toast(msg,cls,ms){var t=$('#toast');t.innerHTML='<div class="'+(cls||'')+'">'+msg+'</div>';clearTimeout(toastT);toastT=setTimeout(function(){t.innerHTML='';},ms||2600);}
+// ---------- drawing holds ----------
+var HC={jug:'#2fb36b',edge:'#2f80ed',crimp:'#e8483b',sloper:'#9b51e0',pinch:'#f2994a',side:'#14b8c4',under:'#ec4899',pocket:'#f2c94c',chip:'#8a8f98',volume:'#c08a4e',top:'#ffcf5a'};
+function shade(c,f){var n=parseInt(c.slice(1),16),r=n>>16,g=(n>>8)&255,b=n&255;if(f<0){r*=1+f;g*=1+f;b*=1+f;}else{r+=(255-r)*f;g+=(255-g)*f;b+=(255-b)*f;}return 'rgb('+(r|0)+','+(g|0)+','+(b|0)+')';}
+// draws a hold at origin, scale u (px per world unit), lip toward +x after rotation by dir
+function drawHold(c,t,u,dir,opt){opt=opt||{};var col=HC[t];c.save();c.rotate(dir*Math.PI/180);
+ c.shadowColor='rgba(0,0,0,.35)';c.shadowBlur=u*1.2;c.shadowOffsetY=u*.6;
+ var g;function body(path){c.fillStyle=col;path();c.fill();c.shadowColor='transparent';g=c.createRadialGradient(-u,-u,0,0,0,u*5);g.addColorStop(0,'rgba(255,255,255,.35)');g.addColorStop(1,'rgba(0,0,0,.15)');c.fillStyle=g;path();c.fill();}
+ function lip(r0,a0,a1,w){c.strokeStyle=opt.lipc||'rgba(255,255,255,.95)';c.lineWidth=u*(w||.8);c.lineCap='round';c.beginPath();c.arc(0,0,r0,a0,a1);c.stroke();}
+ if(t==='jug'){body(function(){c.beginPath();c.ellipse(0,0,u*3.6,u*4.3,0,0,6.28);});c.fillStyle='rgba(0,0,0,.45)';c.beginPath();c.ellipse(u*1.4,0,u*1.4,u*2.8,0,0,6.28);c.fill();lip(u*3.4,-1.2,1.2,.7);}
+ else if(t==='top'){c.shadowColor='#ffcf5a';c.shadowBlur=u*4;body(function(){c.beginPath();c.ellipse(0,0,u*4,u*5,0,0,6.28);});c.fillStyle='rgba(120,70,0,.55)';c.beginPath();c.ellipse(u*1.6,0,u*1.5,u*3,0,0,6.28);c.fill();}
+ else if(t==='edge'){body(function(){c.beginPath();c.roundRect?c.roundRect(-u*2,-u*4.6,u*4,u*9.2,u*1.4):c.rect(-u*2,-u*4.6,u*4,u*9.2);});c.strokeStyle='rgba(255,255,255,.95)';c.lineWidth=u*.9;c.lineCap='round';c.beginPath();c.moveTo(u*1.9,-u*3.8);c.lineTo(u*1.9,u*3.8);c.stroke();}
+ else if(t==='crimp'){body(function(){c.beginPath();c.rect(-u*1,-u*3.4,u*2,u*6.8);});c.strokeStyle='rgba(255,255,255,.95)';c.lineWidth=u*.7;c.beginPath();c.moveTo(u*1,-u*3);c.lineTo(u*1,u*3);c.stroke();}
+ else if(t==='sloper'){body(function(){c.beginPath();c.ellipse(-u*.5,0,u*3.6,u*4.6,0,0,6.28);});lip(u*3.4,-.5,.5,.6);}
+ else if(t==='pinch'){body(function(){c.beginPath();c.ellipse(0,0,u*2.2,u*4.6,0,0,6.28);});lip(u*2.4,-.9,.9,.6);c.fillStyle='rgba(0,0,0,.3)';c.fillRect(-u*.3,-u*3.6,u*.6,u*7.2);}
+ else if(t==='side'||t==='under'){body(function(){c.beginPath();c.ellipse(-u*.6,0,u*2.2,u*4.8,0,0,6.28);});c.fillStyle='rgba(0,0,0,.4)';c.beginPath();c.ellipse(u*.8,0,u*.9,u*3.4,0,0,6.28);c.fill();lip(u*2,-1,1,.8);}
+ else if(t==='pocket'){body(function(){c.beginPath();c.arc(0,0,u*3.4,0,6.28);});c.fillStyle='#1a1205';c.beginPath();c.ellipse(u*.5,0,u*1.3,u*1.6,0,0,6.28);c.fill();lip(u*2.9,-.8,.8,.5);}
+ else if(t==='chip'){body(function(){c.beginPath();c.ellipse(0,0,u*1.6,u*2.2,0,0,6.28);});}
+ else if(t==='volume'){body(function(){c.beginPath();c.moveTo(u*5,0);c.lineTo(-u*4,-u*7);c.lineTo(-u*4,u*7);c.closePath();});}
+ // lip arrow (shows where shoulders must be)
+ if(t!=='chip'&&t!=='top'&&t!=='jug'&&!opt.noArrow){c.fillStyle='rgba(255,255,255,.85)';c.beginPath();var ax=t==='crimp'?u*2.2:u*3.2;c.moveTo(ax+u*1.6,0);c.lineTo(ax,-u*1.1);c.lineTo(ax,u*1.1);c.closePath();c.fill();}
+ c.restore();}
+// ---------- game state ----------
+var cv=$('#cv'),cx=cv.getContext('2d'),CW=0,CH=0,DPR=1,U=4,OX=0;
+var P=null,st=null,hist=[],cam=0,camT=0,disp=null,drag=null,slipAt=0,slipHand=-1,tStart=0,tEnd=0,busy=0,fallA=null,topA=null,tut=null,hintsUsed=0,hintShow=null,limbAnim=[null,null,null,null],ghost=null,paused=0,lastBreath=0,dispPh=0;
+function rsC(){var r=cv.getBoundingClientRect();DPR=Math.min(2,window.devicePixelRatio||1);CW=r.width;CH=r.height;cv.width=CW*DPR;cv.height=CH*DPR;U=CW/100;OX=0;}
+function wx(x){return OX+x*U;}function wy(y){return (y-cam)*U;}
+function sxw(px){return (px-OX)/U;}function syw(py){return py/U+cam;}
+function viewH(){return CH/U;}
+function hudH(){return $('#hud').getBoundingClientRect().height/U;}
+function barH(){return $('#bar').getBoundingClientRect().height/U;}
+function camTarget(){var vh=viewH(),top=hudH(),bot=barH();var c=disp.H[1]-top-(vh-top-bot)*.52;var lo=-top-8,hi=P.h+6-vh+bot;return Math.max(lo,Math.min(hi,c));}
+function startProblem(id){P=E.norm(JSON.parse(JSON.stringify(PR[id])));P.id=id;st=E.newState(P);hist=[];disp={H:st.H.slice()};drag=null;slipHand=-1;tStart=0;tEnd=0;busy=0;fallA=null;topA=null;hintsUsed=0;hintShow=null;ghost=null;limbAnim=[null,null,null,null];paused=0;dispPh=0;
+ show('climb');rsC();cam=camTarget();ov('ovRes',0);ov('ovFall',0);ov('ovPause',0);
+ tut=P.tut?{step:0}:null;$('#coach').classList.remove('on');hud();if(tut)setTimeout(tutStep,60);}
+function hud(){var w=WALLS[P.w];$('#pname').innerHTML=P.n+'<small>'+P.g+'</small>';$('#mv').innerHTML='Moves <b>'+st.moves+'</b><br>par '+P.par;
+ var g=Math.max(0,st.grip);var f=$('#gripf');f.style.width=g+'%';f.className=g<30?'low':g<55?'mid':'';$('#gripn').textContent=Math.round(g);
+ $('#chalkL').textContent='Chalk '+st.chalk;$('#bchalk').disabled=st.chalk<=0||!!st.fell||st.top;$('#bundo').disabled=!hist.length;
+ var rp=!st.fell&&!st.top&&E.restPt(P,st);$('#brest').disabled=!rp;$('#brest').classList.toggle('hot',!!rp&&st.grip<85);
+ $('#bhint').disabled=!!st.fell||!!st.top;$('#gripc').style.width='0';if(!drag)liveTxt(st.H);}
+function liveTxt(H){var r=E.readout(P,st,H[0],H[1]);var a=E.ANG[r.angle].n;var s=a+' wall · hands carry <b>'+Math.round(r.load*100)+'%</b>';$('#live').innerHTML=s;return r;}
+// positions of limb endpoints for drawing
+function limbEnds(H,cfg,ph){var e=[],sy=H[1]-K.T;for(var i=0;i<4;i++){var j=cfg[i];if(j>=0){var hp=E.hpos(P,j,ph);var o2=(i===0||i===2)?1:0;var mate=i<2?1-i:5-i;if(cfg[mate]===j)hp=[hp[0]+(o2?-2.4:2.4),hp[1]];e.push(hp);}else if(i<2){e.push([H[0]+(i?6:-6),sy+K.A*.92]);}else e.push([H[0]+(i===3?5:-5),H[1]+K.L*.96]);}return e;}
+function ik(ax,ay,bx,by,l1,l2,pref){var dx=bx-ax,dy=by-ay,d=Math.hypot(dx,dy);if(d>=l1+l2-.01||d<.01)return [ax+dx*l1/(l1+l2),ay+dy*l1/(l1+l2)];var a=Math.acos(Math.max(-1,Math.min(1,(l1*l1+d*d-l2*l2)/(2*l1*d))));var th=Math.atan2(dy,dx);
+ var e1=[ax+l1*Math.cos(th+a),ay+l1*Math.sin(th+a)],e2=[ax+l1*Math.cos(th-a),ay+l1*Math.sin(th-a)];var s1=(e1[0]-ax)*pref[0]+(e1[1]-ay)*pref[1],s2=(e2[0]-ax)*pref[0]+(e2[1]-ay)*pref[1];return s1>s2?e1:e2;}
+function line(c,a,b,w,col){c.strokeStyle=col;c.lineWidth=w;c.beginPath();c.moveTo(a[0],a[1]);c.lineTo(b[0],b[1]);c.stroke();}
+function seg3(c,a,m,b,w,col){c.strokeStyle=col;c.lineWidth=w;c.beginPath();c.moveTo(a[0],a[1]);c.lineTo(m[0],m[1]);c.lineTo(b[0],b[1]);c.stroke();}
+// draw climber in screen space. H body point, ends 4 endpoints, opts {q:[..], u}
+function drawClimber(c,H,ends,o){var u=o.u,T=K.T*u,sh=SHIRTS[S.shirt][0];var hx=H[0],hy=H[1],lean=o.lean||0;var sx=hx+lean,sy=hy-T;
+ var shL=[sx-4.6*u,sy+.8*u],shR=[sx+4.6*u,sy+.8*u],hpL=[hx-3.2*u,hy],hpR=[hx+3.2*u,hy];
+ c.lineCap='round';c.lineJoin='round';var skin='#f1c7a0',pants='#33415c',shoe='#2a2a2a';
+ // legs
+ [[2,hpL,-1],[3,hpR,1]].forEach(function(a){var e=ends[a[0]],k=ik(a[1][0],a[1][1],e[0],e[1],K.L*.52*u,K.L*.52*u,[a[2],-.25]);seg3(c,a[1],k,e,3.6*u,pants);c.fillStyle=shoe;c.beginPath();c.ellipse(e[0]+a[2]*.6*u,e[1]+.3*u,2.1*u,1.3*u,0,0,6.28);c.fill();});
+ // torso
+ c.fillStyle=sh;c.beginPath();c.moveTo(shL[0]-.6*u,shL[1]-.8*u);c.lineTo(shR[0]+.6*u,shR[1]-.8*u);c.lineTo(hpR[0]+.8*u,hpR[1]+.6*u);c.lineTo(hpL[0]-.8*u,hpL[1]+.6*u);c.closePath();c.fill();
+ c.fillStyle='rgba(0,0,0,.18)';c.fillRect(hpL[0]-.8*u,hy-1.2*u,(hpR[0]-hpL[0])+1.6*u,1.8*u);
+ c.fillStyle='#c0392b';c.beginPath();c.ellipse(hx+3.6*u,hy-1.8*u,1.5*u,1.9*u,0,0,6.28);c.fill();c.fillStyle=CHALKS[S.chalk][0];c.fillRect(hx+2.6*u,hy-3.6*u,2*u,.8*u);
+ // head
+ c.fillStyle=skin;c.beginPath();c.arc(sx,sy-3.6*u,3*u,0,6.28);c.fill();c.fillStyle='#4a2f1d';c.beginPath();c.arc(sx,sy-4.1*u,3*u,Math.PI*.95,Math.PI*2.05);c.fill();
+ // arms
+ [[0,shL,-1],[1,shR,1]].forEach(function(a){var e=ends[a[0]],el=ik(a[1][0],a[1][1],e[0],e[1],K.A*.5*u,K.A*.52*u,[a[2],.6]);seg3(c,a[1],el,e,3*u,sh);line(c,el,e,2.6*u,skin);c.fillStyle=skin;c.beginPath();c.arc(e[0],e[1],1.7*u,0,6.28);c.fill();});
+ if(o.q){for(var i=0;i<2;i++){if(o.q[i]<0)continue;var e=ends[i];c.strokeStyle=o.q[i]===2?'#3ee07a':o.q[i]===1?'#f7c948':'#ff4d4d';c.lineWidth=1.1*u;c.beginPath();c.arc(e[0],e[1],4.2*u,0,6.28);c.stroke();}}
+ if(o.handles){c.fillStyle='rgba(255,140,30,.9)';c.strokeStyle='#fff';c.lineWidth=.5*u;c.beginPath();c.arc(hx,hy-2*u,2.2*u,0,6.28);c.fill();c.stroke();}
+}
+function wallBg(c,w,vw,vh){var W=WALLS[w];var g=c.createLinearGradient(0,0,0,vh);g.addColorStop(0,W.bg[0]);g.addColorStop(1,W.bg[1]);c.fillStyle=g;c.fillRect(0,0,vw,vh);}
+function draw(now){var c=cx;c.setTransform(DPR,0,0,DPR,0,0);var vh=CH;wallBg(c,P.w,CW,vh);var W=WALLS[P.w];
+ // panels / bolt grid
+ var step=20;c.strokeStyle=W.panel;c.lineWidth=1;for(var gy=Math.floor(cam/step)*step;gy<cam+viewH()+step;gy+=step){c.beginPath();c.moveTo(0,wy(gy));c.lineTo(CW,wy(gy));c.stroke();}
+ for(var gx=0;gx<=100;gx+=20){c.beginPath();c.moveTo(wx(gx),0);c.lineTo(wx(gx),vh);c.stroke();}
+ c.fillStyle='rgba(0,0,0,.18)';for(gy=Math.floor(cam/10)*10;gy<cam+viewH()+10;gy+=10)for(gx=5;gx<100;gx+=10){c.beginPath();c.arc(wx(gx),wy(gy),.55*U,0,6.28);c.fill();}
+ if(W.rock){c.fillStyle='rgba(0,0,0,.06)';for(var r=0;r<26;r++){var rx=(r*37)%100,ry=(r*53)%P.h;c.beginPath();c.ellipse(wx(rx),wy(ry),9*U,4*U,r,0,6.28);c.fill();}}
+ // angle bands
+ if(P.bands){P.bands.forEach(function(b){c.fillStyle='rgba(0,0,0,.08)';c.fillRect(0,wy(b[0]),CW,(b[1]-b[0])*U);});}
+ // ground + crash pad
+ c.fillStyle='#3a2f2a';c.fillRect(0,wy(P.h),CW,vh);c.fillStyle='#2d6cdf';c.fillRect(wx(8),wy(P.h-3),84*U,5*U);c.fillStyle='#1f4fa8';c.fillRect(wx(8),wy(P.h+1),84*U,1.2*U);c.strokeStyle='rgba(255,255,255,.25)';c.lineWidth=1;c.strokeRect(wx(8),wy(P.h-3),84*U,5*U);
+ // holds
+ var ph=st.ph;dispPh+=(ph-dispPh)*.2;if(Math.abs(ph-dispPh)<.01)dispPh=ph;var tgt=drag&&drag.tj;
+ P.holds.forEach(function(h,j){if(h.cr&&((st.broken>>h.ci)&1)){c.fillStyle='rgba(0,0,0,.18)';c.beginPath();c.arc(wx(h.x),wy(h.y),2*U,0,6.28);c.fill();return;}
+  var p=E.hpos(P,j,ph);if(h.mv){c.strokeStyle='rgba(0,0,0,.35)';c.lineWidth=1.4*U;c.lineCap='round';c.beginPath();c.moveTo(wx(h.x),wy(h.y));c.lineTo(wx(h.x+h.mv[0]),wy(h.y+h.mv[1]));c.stroke();
+    for(var k=0;k<3;k++){c.fillStyle='rgba(255,255,255,.5)';c.beginPath();c.arc(wx(h.x+h.mv[0]*k/2),wy(h.y+h.mv[1]*k/2),.8*U,0,6.28);c.fill();}
+    var nk=[0,.5,1,.5][(ph+1)%4];c.strokeStyle='rgba(255,255,255,.6)';c.setLineDash([U,U]);c.lineWidth=.5*U;c.beginPath();c.arc(wx(h.x+h.mv[0]*nk),wy(h.y+h.mv[1]*nk),4.5*U,0,6.28);c.stroke();c.setLineDash([]);}
+  var dd=h.d+(h.rot||0)*dispPh;
+  if(drag&&drag.valid){var v=drag.valid[j];if(v){c.strokeStyle=v===2?'rgba(255,170,40,.9)':'rgba(80,255,140,.85)';c.lineWidth=.8*U;c.beginPath();c.arc(wx(p[0]),wy(p[1]),6.3*U,0,6.28);c.stroke();}}
+  c.save();c.translate(wx(p[0]),wy(p[1]));drawHold(c,h.t,U,dd,{});c.restore();
+  if(h.wet){c.fillStyle='rgba(120,190,255,.85)';for(k=0;k<3;k++){c.beginPath();c.ellipse(wx(p[0]-2+k*2),wy(p[1]+4.5+k%2),.6*U,1*U,0,0,6.28);c.fill();}if((st.dried>>h.wi)&1){c.fillStyle='rgba(255,255,255,.6)';c.beginPath();c.arc(wx(p[0]),wy(p[1]),2*U,0,6.28);c.fill();}}
+  if(h.cr){c.strokeStyle='rgba(30,20,10,.8)';c.lineWidth=.35*U;c.beginPath();c.moveTo(wx(p[0]-2),wy(p[1]-2.5));c.lineTo(wx(p[0]+.4),wy(p[1]));c.lineTo(wx(p[0]-.6),wy(p[1]+1.2));c.lineTo(wx(p[0]+1.8),wy(p[1]+3));c.stroke();}
+  if(h.rot){c.strokeStyle='rgba(255,255,255,.75)';c.lineWidth=.45*U;c.beginPath();c.arc(wx(p[0]),wy(p[1]),6*U,-.6,1.6);c.stroke();c.fillStyle='rgba(255,255,255,.75)';var ex=wx(p[0]+6*Math.cos(1.6)),ey=wy(p[1]+6*Math.sin(1.6));c.beginPath();c.moveTo(ex-U,ey-U*.2);c.lineTo(ex+U*.8,ey-U*.8);c.lineTo(ex+U*.2,ey+U);c.fill();}
+  if(h.t==='top'){c.fillStyle='#2b1503';c.font='900 '+(2.6*U)+'px sans-serif';c.textAlign='center';c.textBaseline='middle';c.fillText('TOP',wx(p[0]),wy(p[1]-.2));}
+  if(tgt===j){c.strokeStyle=drag.tok?'#fff':'#ff5a5a';c.lineWidth=1*U;c.beginPath();c.arc(wx(p[0]),wy(p[1]),7.5*U,0,6.28);c.stroke();}
+ });
+ // lip cones: where shoulders must be (while dragging a hand toward a hold, or dragging hips)
+ if(drag){var cones=[];if(drag.limb>=0&&drag.limb<2&&drag.tj>=0&&TY[P.holds[drag.tj].t].hand)cones.push(drag.tj);if(drag.body){for(var ci=0;ci<2;ci++)if(st.cfg[ci]>=0)cones.push(st.cfg[ci]);}
+  cones.forEach(function(j){var h=P.holds[j],t=TY[h.t];if(!t.tol||t.tol>=150)return;var p=E.hpos(P,j,ph),a=E.hdir(P,j,ph)*Math.PI/180,R=(K.A+4)*U;[[t.tol,'rgba(247,201,72,.16)'],[t.tol*.55,'rgba(62,224,122,.2)']].forEach(function(z){var w=z[0]*Math.PI/180;c.fillStyle=z[1];c.beginPath();c.moveTo(wx(p[0]),wy(p[1]));c.arc(wx(p[0]),wy(p[1]),R,a-w,a+w);c.closePath();c.fill();});});}
+ // climber
+ var H=disp.H,cfg=st.cfg,ends=limbEnds(H,cfg,ph),q=E.readout(P,st,H[0],H[1]).q;
+ if(drag&&drag.limb>=0){ends[drag.limb]=drag.end;H=drag.H;}
+ for(var i=0;i<4;i++){var la=limbAnim[i];if(la){var t=Math.min(1,(now-la.t0)/140);if(t>=1)limbAnim[i]=null;else{ends[i]=[la.from[0]+(ends[i][0]-la.from[0])*t,la.from[1]+(ends[i][1]-la.from[1])*t];}}}
+ var fallOff=0,rotA=0;if(fallA){var ft=(now-fallA.t0)/1000;var y=fallA.y0+120*ft*ft;var floor=P.h-K.L*.75;if(y>floor){var bt=ft-fallA.hitT;if(!fallA.hitT){fallA.hitT=ft;SFX.fall();shake();burst(wx(H[0]),wy(P.h-3),'#ffffff',14,3);}var amp=6*Math.exp(-bt*4);y=floor-Math.abs(Math.sin(bt*9))*amp;}fallOff=y-H[1];
+  ends=ends.map(function(e,k){return k<2?[H[0]+(k?9:-9),H[1]-K.T-6+fallOff]:[H[0]+(k===3?7:-7),H[1]+K.L*.8+fallOff];});H=[H[0],H[1]+fallOff];}
+ var sE=ends.map(function(e){return [wx(e[0]),wy(e[1])];});
+ drawClimber(c,[wx(H[0]),wy(H[1])],sE,{u:U,q:fallA?null:(drag&&drag.q?drag.q:q),handles:!fallA&&!st.top});
+ // slip warning
+ if(slipHand>=0&&!fallA){var e=sE[slipHand];var k2=(now/60|0)%2;c.fillStyle=k2?'#ff4d4d':'#fff';c.font='800 '+(3*U)+'px sans-serif';c.textAlign='center';c.fillText('SLIPPING!',e[0],e[1]-6*U);}
+ // drag preview text and dyno arc
+ if(drag&&drag.limb>=0&&drag.label){var e2=[wx(drag.px),wy(drag.py)];c.font='800 '+(3.2*U)+'px sans-serif';c.textAlign='center';var tw=c.measureText(drag.label).width+12;c.fillStyle='rgba(0,0,0,.75)';c.fillRect(e2[0]-tw/2,e2[1]-16*U,tw,5*U);c.fillStyle=drag.tok?'#9effb5':'#ff8a7a';c.textBaseline='middle';c.fillText(drag.label,e2[0],e2[1]-13.5*U);}
+ if(drag&&drag.dyno){var a=sE[drag.limb===0?0:1],sxx=wx(H[0]),syy=wy(H[1]-K.T),tx=wx(drag.dyp[0]),ty=wy(drag.dyp[1]);c.strokeStyle=drag.dyno.catch?'rgba(255,190,60,.95)':'rgba(255,80,80,.9)';c.setLineDash([U*1.5,U*1.2]);c.lineWidth=.8*U;c.beginPath();c.moveTo(sxx,syy);c.quadraticCurveTo((sxx+tx)/2,Math.min(syy,ty)-14*U,tx,ty);c.stroke();c.setLineDash([]);}
+ // ghost hand (tutorial / hint)
+ if(ghost){var gt=((now-ghost.t0)%1600)/1600;var ee=gt<.15?0:gt>.75?1:(gt-.15)/.6;ee=ee*ee*(3-2*ee);var gxp=ghost.a[0]+(ghost.b[0]-ghost.a[0])*ee,gyp=ghost.a[1]+(ghost.b[1]-ghost.a[1])*ee;c.globalAlpha=gt>.85?(1-gt)/.15:1;
+  c.strokeStyle='rgba(255,255,255,.5)';c.setLineDash([U,U]);c.lineWidth=.5*U;c.beginPath();c.moveTo(wx(ghost.a[0]),wy(ghost.a[1]));c.lineTo(wx(ghost.b[0]),wy(ghost.b[1]));c.stroke();c.setLineDash([]);
+  c.font=(7*U)+'px sans-serif';c.textAlign='center';c.textBaseline='middle';c.fillText('👆',wx(gxp)+U,wy(gyp)+4*U);c.globalAlpha=1;
+  c.strokeStyle='rgba(255,230,120,'+(.5+.5*Math.sin(now/150))+')';c.lineWidth=.9*U;c.beginPath();c.arc(wx(ghost.b[0]),wy(ghost.b[1]),7*U,0,6.28);c.stroke();}
+ // wall angle profile icon
+ var an=E.angAt(P,H[1]),px0=CW-34,py0=wy(H[1])-60;py0=Math.max(hudH()*U+40,Math.min(CH-barH()*U-50,py0));
+}
+// ---------- input ----------
+var ptr=null;
+function handlePos(){var H=disp.H,ends=limbEnds(H,st.cfg,st.ph),o=[];for(var i=0;i<4;i++)o.push([wx(ends[i][0]),wy(ends[i][1]),i]);o.push([wx(H[0]),wy(H[1]-2),4]);return o;}
+function pick(x,y){var hs=handlePos(),best=-1,bd=1e9,R=Math.max(34,8*U);if(tut){var s=TUT[tut.step];var want=s?(s.body?4:s.m[0]):-1;if(want>=0&&Math.hypot(hs[want][0]-x,hs[want][1]-y)<R)return want;}
+ if(Math.hypot(hs[4][0]-x,hs[4][1]-y)<Math.max(16,3.6*U))return 4;for(var k=0;k<hs.length;k++){var d=Math.hypot(hs[k][0]-x,hs[k][1]-y)-(k===4?6:0);if(d<bd){bd=d;best=k;}}return bd<R?best:-1;}
+function canAct(){return cur==='climb'&&!paused&&!fallA&&!st.top&&!st.fell&&!busy;}
+function localXY(e){var r=cv.getBoundingClientRect();return [e.clientX-r.left,e.clientY-r.top];}
+cv.addEventListener('pointerdown',function(e){e.preventDefault();ac();if(!canAct()||ptr!=null)return;var p=localXY(e);var k=pick(p[0],p[1]);if(k<0)return;ptr=e.pointerId;try{cv.setPointerCapture(e.pointerId);}catch(_){}
+ if(tut&&!tutAllow(k)){ptr=null;tutNudge();return;}
+ if(!tStart)tStart=performance.now();
+ if(k===4){drag={limb:-1,body:1,H:disp.H.slice(),q:null};}
+ else{drag={limb:k,H:disp.H.slice(),end:limbEnds(disp.H,st.cfg,st.ph)[k],px:0,py:0,valid:validMap(k)};}
+ slipHand=-1;slipAt=0;dragMove(p);});
+cv.addEventListener('pointermove',function(e){if(e.pointerId!==ptr||!drag)return;e.preventDefault();dragMove(localXY(e));});
+function endPtr(e){if(e.pointerId!==ptr)return;ptr=null;if(!drag)return;var d=drag;drag=null;dragEnd(d);}
+cv.addEventListener('pointerup',endPtr);cv.addEventListener('pointercancel',endPtr);
+function validMap(i){var m={};for(var j=0;j<P.holds.length;j++){var r=E.evalMove(P,st,i,j);if(r.ok)m[j]=1;else if(i<2&&r.code==='nogood'){var dy=E.evalDyno(P,st,i,j);if(dy.ok&&dy.catch)m[j]=2;}}return m;}
+function nearHold(x,y,valid){var best=-1,bd=1e9,bv=-1,bvd=1e9;for(var j=0;j<P.holds.length;j++){var h=P.holds[j];if(h.cr&&((st.broken>>h.ci)&1))continue;var p=E.hpos(P,j,st.ph),d=Math.hypot(p[0]-x,p[1]-y);if(d<bd){bd=d;best=j;}if(valid&&valid[j]&&d<bvd){bvd=d;bv=j;}}
+ if(bv>=0&&bvd<K.SNAP*1.35)return bv;return bd<K.SNAP?best:-1;}
+function dragMove(p){var d=drag;var x=sxw(p[0]),y=syw(p[1]);
+ if(d.body){d.H=E.dragBody(P,st,x,y);disp.H=d.H.slice();var r=liveTxt(d.H);d.q=r.q;return;}
+ var i=d.limb;d.px=x;d.py=y;var j=nearHold(x,y,d.valid);d.tj=j;d.dyno=null;d.label='';d.tok=0;d.q=null;
+ var tx=x,ty=y;if(j>=0){var hp=E.hpos(P,j,st.ph);tx=hp[0];ty=hp[1];}
+ var r=E.dragLimb(P,st,i,tx,ty);d.H=r.H;d.end=r.end;
+ if(j>=0){if(j===st.cfg[i]){d.label='';}else{var m=E.evalMove(P,st,i,j);if(m.ok){var c=E.nearCand(m,r.H[0],r.H[1],SETW);d.tok=1;d.H=[c[0],c[1]];d.end=[tx,ty];var cfg2=st.cfg.slice();cfg2[i]=j;var tmp={cfg:cfg2,ph:st.ph,dried:st.dried,H:d.H};var rq=E.readout(P,tmp,c[0],c[1]);d.q=rq.q;
+    d.label=(i<2?TY[P.holds[j].t].n+' · '+(rq.q[i]===2?'solid':'OK')+' · -'+Math.max(1,Math.round(c[2]))+' grip':TY[P.holds[j].t].n+' · -'+Math.max(1,Math.round(c[2]))+' grip');}
+   else{var dy=i<2?E.evalDyno(P,st,i,j):null;if(dy&&dy.ok){d.dyno=dy;d.dyp=E.hpos(P,j,st.ph);d.tok=dy.catch?1:0;d.label=dy.catch?'DYNO! -'+Math.round(dy.cost)+' grip':'DYNO: can\'t catch a '+TY[P.holds[j].t].n.toLowerCase();d.H=dy.from;d.end=r.end;}
+    else{var w=E.whyNot(P,st.cfg,i,j,st.ph,st.broken);d.label=w.code==='reach'?'Too far':w.code==='lip'?'Wrong side of the lip':w.code==='other'?'Other hand slips':w.code==='barn'||m.code==='barn'?'Barn door!':'Can\'t use';if(m.code==='barn')d.label='Barn door!';}}}}
+ disp.H=d.H.slice();}
+var SETW=1.2;
+function pushHist(){hist.push(E.cloneSt(st));if(hist.length>200)hist.shift();}
+function dragEnd(d){if(d.body){st.H=d.H.slice();var r=E.readout(P,st);var bad=-1;for(var i=0;i<2;i++)if(r.q[i]===0)bad=i;if(bad>=0&&tut){toast('Careful: that hand would slip here. Move your hips back.','bad',2000);var pts=E.goodPts(P,st.cfg,st.ph),bd=1e9,b=st.H;for(var k=0;k<pts.length;k+=2){var dd=Math.hypot(pts[k]-st.H[0],pts[k+1]-st.H[1]);if(dd<bd){bd=dd;b=[pts[k],pts[k+1]];}}st.H=b.slice();}else if(bad>=0){slipHand=bad;slipAt=performance.now()+1500;toast('That hand is slipping! Move your body back to the side its lip faces.','bad',1800);SFX.bad();}
+  if(tut)tutCheck({body:1});hud();return;}
+ var i=d.limb,j=d.tj;var from=d.end.slice();
+ if(j<0||j===st.cfg[i]){disp.H=st.H.slice();limbAnim[i]={from:from,t0:performance.now()};return;}
+ var m=E.evalMove(P,st,i,j);
+ if(m.ok){if(tut&&!tutAllowMove(i,j)){disp.H=st.H.slice();limbAnim[i]={from:from,t0:performance.now()};tutNudge();return;}
+  var c=E.nearCand(m,d.H[0],d.H[1],SETW);pushHist();var s2=E.applyMove(P,st,i,j,c[0],c[1],c[2]);afterMove(s2,i,j,from);return;}
+ if(i<2){var dy=E.evalDyno(P,st,i,j);if(dy.ok&&!tut){pushHist();var s3=E.applyDyno(P,st,i,j,dy);SFX.dyno();var hp=E.hpos(P,j,st.ph);if(!dy.catch){st=s3;disp.H=dy.from.slice();startFall('miss');return;}
+   disp.H=dy.from.slice();afterMove(s3,i,j,from,1);return;}}
+ // invalid: return limb, explain
+ disp.H=st.H.slice();limbAnim[i]={from:from,t0:performance.now()};var w=m.code==='barn'?{msg:E.WHY.barn}:E.whyNot(P,st.cfg,i,j,st.ph,st.broken);if(m.code==='barn'){shake();st.grip=Math.max(1,st.grip-4);SFX.slip();}else SFX.bad();toast(w.msg,'bad',3200);hud();}
+function afterMove(s2,i,j,from,dyno){var prevGrip=st.grip;st=s2;limbAnim[i]={from:from,t0:performance.now()};var hp=E.hpos(P,j,st.ph-1);var sx=wx(hp[0]),sy=wy(hp[1]);var r=$('#cv').getBoundingClientRect(),ar=$('#app').getBoundingClientRect();
+ burst(sx+r.left-ar.left,sy+r.top-ar.top,CHALKS[S.chalk][0],i<2?10:5,i<2?2.2:1.4,.02,1.5);if(i<2)SFX.grab();else SFX.foot();
+ var hh=P.holds[j];if(st.slipped!=null){SFX.slip();shake();toast('The comp hold turned and your '+E.LIMB[st.slipped]+' slipped off!','bad',2600);}
+ if(st.fell){hud();startFall(st.fell);return;}
+ if(st.top){tEnd=performance.now();hud();topOut();return;}
+ if(dyno)toast('Caught it! Now get your feet back on.','good',2200);
+ else if(hh.cr)toast('Cracked hold: it will crumble when you let go of it.','',2200);
+ if(st.grip<30&&performance.now()-lastBreath>2500){lastBreath=performance.now();SFX.breath();}
+ if(st.shift)st.shift=0;
+ hud();if(tut)tutCheck({i:i,j:j});}
+function startFall(why){busy=1;slipHand=-1;st.fell=why||st.fell||'slip';fallA={t0:performance.now(),y0:disp.H[1]};drag=null;ghost=null;$('#coach').classList.remove('on');setTimeout(function(){busy=0;showFall();},1500);SFX.slip();}
+var FALLWHY={pump:'Pumped out! Your grip meter emptied. Use your feet so your hands carry less, rest on jugs and use chalk.',slip:'Your last hand slipped off. Keep your shoulders on the side each hold\'s lip faces.',miss:'Missed the dyno! Only jugs, edges and the TOP can be caught in a jump.'};
+function showFall(){var c=$('#fallC');c.innerHTML='<h2>You fell</h2><div class="tip">'+(FALLWHY[st.fell]||FALLWHY.slip)+'</div><div class="btns"><button class="btn" id="fundo">Undo last move</button><button class="btn sec" id="fretry">Start over</button><button class="btn sec" id="fwalls">Walls</button></div>';ov('ovFall',1);
+ $('#fundo').onclick=function(){SFX.click();ov('ovFall',0);undo();};$('#fretry').onclick=function(){SFX.click();startProblem(P.id);};$('#fwalls').onclick=function(){SFX.click();ov('ovFall',0);openWalls();};if(!hist.length)$('#fundo').style.display='none';}
+function undo(){if(!hist.length)return;st=hist.pop();fallA=null;slipHand=-1;disp.H=st.H.slice();ghost=null;SFX.click();hud();if(tut)tutStep();}
+function topOut(){busy=1;var hp=E.hpos(P,P.top,st.ph);var r=$('#cv').getBoundingClientRect(),ar=$('#app').getBoundingClientRect();confetti(wx(hp[0])+r.left-ar.left,wy(hp[1])+r.top-ar.top);SFX.top();toast('TOPPED OUT!','good',1500);$('#coach').classList.remove('on');ghost=null;
+ var stars=1+(st.moves<=P.par?1:0)+(st.chalkUsed===0?1:0);var time=Math.max(1,Math.round((tEnd-(tStart||tEnd))/1000));var b=S.best[P.id];var first=!b;
+ if(!b)b=S.best[P.id]={stars:0,moves:999,time:9999,grip:0};var nb=st.moves<b.moves;b.stars=Math.max(b.stars,stars);b.moves=Math.min(b.moves,st.moves);b.time=Math.min(b.time,time);b.grip=Math.max(b.grip,Math.round(st.grip));if(P.tut)S.tutDone=1;save();
+ setTimeout(function(){busy=0;showRes(stars,time,first,nb);},1300);}
+function showRes(stars,time,first,nb){var nx=PR[P.id+1];var nOpen=nx&&probOpen(nx);var c=$('#resC');
+ c.innerHTML='<h2>Topped out!</h2><div class="g2">'+P.n+' · '+P.g+'</div><div class="stars" id="rstars"><span>★</span><span>★</span><span>★</span></div>'+
+ '<div class="crit">'+(1?'✔':'')+' Top out<br>'+(st.moves<=P.par?'✔':'✘')+' Moves within par ('+st.moves+' / '+P.par+')<br>'+(st.chalkUsed===0?'✔':'✘')+' No chalk used</div>'+
+ '<div class="stats"><div>Moves<b>'+st.moves+'</b></div><div>Time<b>'+fmtT(time)+'</b></div><div>Grip left<b>'+Math.round(st.grip)+'%</b></div><div>Chalk used<b>'+st.chalkUsed+'</b></div><div>Rests<b>'+st.rests+'</b></div><div>Best<b>'+S.best[P.id].stars+'★ · '+S.best[P.id].moves+' moves</b></div></div>'+
+ '<div class="btns">'+(nx?'<button class="btn" id="rnext"'+(nOpen?'':' disabled')+'>'+(nOpen?'Next problem':(nx.w!==P.w?'Next wall needs '+WALLS[nx.w].need+'★':'Next'))+'</button>':'<div class="tip" style="text-align:center">You climbed the final Crux! Go back for 3 stars everywhere.</div>')+'<div class="row"><button class="btn sec" id="rretry">Retry</button><button class="btn sec" id="rwalls">Walls</button></div></div>';
+ ov('ovRes',1);var sp=document.querySelectorAll('#rstars span');for(var i=0;i<stars;i++)(function(i){setTimeout(function(){sp[i].classList.add('on');SFX.star(i);},250+i*280);})(i);
+ if(nx&&$('#rnext'))$('#rnext').onclick=function(){SFX.click();ov('ovRes',0);intro(nx.id);};$('#rretry').onclick=function(){SFX.click();ov('ovRes',0);startProblem(P.id);};$('#rwalls').onclick=function(){SFX.click();ov('ovRes',0);openWalls();};}
+function fmtT(s){return Math.floor(s/60)+':'+('0'+s%60).slice(-2);}
+// buttons
+$('#bundo').onclick=function(){if(cur!=='climb'||busy||st.top)return;undo();};
+$('#bretry').onclick=function(){if(busy)return;SFX.click();startProblem(P.id);};
+$('#bchalk').onclick=function(){if(!canAct()||st.chalk<=0)return;if(tut){toast('Save your chalk: this one is easy.','',1600);return;}pushHist();st=E.applyChalk(P,st);SFX.chalk();var ends=limbEnds(disp.H,st.cfg,st.ph),r=cv.getBoundingClientRect(),ar=$('#app').getBoundingClientRect();for(var i=0;i<2;i++)burst(wx(ends[i][0])+r.left-ar.left,wy(ends[i][1])+r.top-ar.top,CHALKS[S.chalk][0],22,2.6,-.02,2.5);toast('Chalked up: +'+E.CHALK+' grip'+(P.holds.some(function(h){return h.wet;})?', wet holds in your hands are dry now':'')+'.','good');hud();};
+$('#brest').onclick=function(){if(!canAct())return;var rp=E.restPt(P,st);if(!rp){toast('Rest needs a hand on a jug with good feet under you.','',2200);return;}pushHist();st=E.applyRest(P,st,rp);disp.H=disp.H;SFX.rest();toast('Shook out: +'+(P.rest||E.REST)+' grip (costs 1 move).','good');hud();if(tut)tutCheck({rest:1});};
+function stKey(s){return s.cfg.join(',')+'|'+(s.ph%P.period)+'|'+s.broken;}
+function planHint(){var pl=PR[P.id].plan;if(!pl)return null;var s=E.newState(E.norm(JSON.parse(JSON.stringify(PR[P.id])))),Q=E.norm(JSON.parse(JSON.stringify(PR[P.id]))),k0=stKey(st);
+ for(var k=0;k<pl.length;k++){var a=pl[k];if(stKey(s)===k0&&s.grip<=st.grip+8)return a[0]==='m'?{a:'move',i:a[1],j:a[2]}:a[0]==='d'?{a:'dyno',i:a[1],j:a[2]}:a[0]==='r'?{a:'rest'}:{a:'chalk'};
+  if(a[0]==='r'){var rp=E.restPt(Q,s);if(!rp)return null;s=E.applyRest(Q,s,rp);}else if(a[0]==='c')s=E.applyChalk(Q,s);else if(a[0]==='d'){var d=E.evalDyno(Q,s,a[1],a[2]);if(!d.ok)return null;s=E.applyDyno(Q,s,a[1],a[2],d);}else{var m=E.evalMove(Q,s,a[1],a[2]);if(!m.ok)return null;var b=E.bestCand(m);s=E.applyMove(Q,s,a[1],a[2],b[0],b[1],b[2]);}}return null;}
+$('#bhint').onclick=function(){if(!canAct())return;SFX.click();if(tut){tutStep();return;}var ph=planHint();if(ph){hintsUsed++;showHint(ph);return;}toast('Reading the route...','',900);setTimeout(function(){var r=E.solve(P,E.cloneSt(st),{time:2500,max:150000});if(!r.plan){toast(r.fail==='limit'?'This spot is hard to read. Undo a few moves and ask again.':'No route from here with your grip. Try Undo.','bad',2800);return;}hintsUsed++;showHint(r.plan[0]);},30);};
+function showHint(a){if(a.a==='chalk'){toast('Hint: tap Chalk now.','good',2600);$('#bchalk').classList.add('glow');setTimeout(function(){$('#bchalk').classList.remove('glow');},2600);return;}
+ if(a.a==='rest'){toast('Hint: tap Shake out to rest here.','good',2600);$('#brest').classList.add('glow');setTimeout(function(){$('#brest').classList.remove('glow');},2600);return;}
+ var ends=limbEnds(disp.H,st.cfg,st.ph);ghost={a:ends[a.i],b:E.hpos(P,a.j,st.ph),t0:performance.now(),hint:1};toast('Hint: '+(a.a==='dyno'?'DYNO ':'')+'move your '+E.LIMB[a.i]+' to the '+TY[P.holds[a.j].t].n.toLowerCase()+'.','good',3000);setTimeout(function(){if(ghost&&ghost.hint)ghost=null;},3400);}
+$('#bpause').onclick=function(){if(cur!=='climb'||busy)return;SFX.click();paused=1;$('#pmute').textContent='Sound: '+(S.mute?'off':'on');ov('ovPause',1);};
+$('#presume').onclick=function(){SFX.click();paused=0;ov('ovPause',0);};
+$('#prestart').onclick=function(){SFX.click();ov('ovPause',0);startProblem(P.id);};
+$('#phelp').onclick=function(){SFX.click();ov('ovPause',0);helpFrom='climb';openHelp();};
+$('#pmute').onclick=function(){S.mute=S.mute?0:1;save();$('#pmute').textContent='Sound: '+(S.mute?'off':'on');muteIcon();};
+$('#pwalls').onclick=function(){SFX.click();ov('ovPause',0);paused=0;openWalls();};
+// ---------- tutorial (problem 1) ----------
+var TUT=[
+ {t:'Drag your <b>right foot</b> up to the glowing chip and let go.',s:'Feet on holds below your hips take weight off your hands, so your grip drains slower.',m:[3,5]},
+ {t:'Now drag your <b>left foot</b> up to the other chip.',s:'Watch the GRIP bar: each move costs a little grip. Good feet make it cost less.',m:[2,6]},
+ {t:'Reach your <b>right hand</b> up to the green jug.',s:'If a hold is too far, your body leans to help. Glowing rings show holds you can reach.',m:[1,4]},
+ {t:'Drag your <b>hips</b> (the orange dot) a little to the left and back.',s:'The ring on each hand shows grip quality: green solid, yellow OK, red slipping. Every hold has a white lip: keep your shoulders on the side the lip faces.',body:1},
+ {t:'Bring your <b>left hand</b> up to the next jug.',s:'Released away from a hold? The limb just goes back. Mistakes are free.',m:[0,7]},
+ {t:'Step your <b>right foot</b> onto the jug your hand just left.',s:'Hand holds make great footholds once your hands move on.',m:[3,1]},
+ {t:'Now your <b>left foot</b> onto the other start jug.',s:'High feet push your hips up so your hands can reach higher.',m:[2,0]},
+ {t:'Reach your <b>right hand</b> to the gold <b>TOP</b> hold.',s:'',m:[1,8]},
+ {t:'Match: put your <b>left hand</b> on TOP too. Both hands on TOP wins!',s:'',m:[0,8]}
+];
+function tutStep(){if(!tut)return;var s=TUT[tut.step];if(!s){$('#coach').classList.remove('on');ghost=null;return;}$('#coachT').innerHTML='<span style="color:#8ef08e;font-weight:800">Step '+(tut.step+1)+'/'+TUT.length+'</span> '+s.t+(s.s?'<small>'+s.s+'</small>':'');$('#coach').classList.add('on');
+ var ends=limbEnds(disp.H,st.cfg,st.ph);if(s.body){ghost={a:[disp.H[0],disp.H[1]-2],b:[disp.H[0]-7,disp.H[1]],t0:performance.now()};}else ghost={a:ends[s.m[0]],b:E.hpos(P,s.m[1],st.ph),t0:performance.now()};}
+function tutAllow(k){var s=TUT[tut.step];if(!s)return true;if(s.body)return k===4;return k===s.m[0];}
+function tutAllowMove(i,j){var s=TUT[tut.step];if(!s)return true;return s.m&&s.m[0]===i&&s.m[1]===j;}
+function tutNudge(){var s=TUT[tut.step];if(!s)return;SFX.bad();toast(s.body?'Almost! Drag the orange dot on your hips.':'Not that one yet. Follow the ghost hand: '+E.LIMB[s.m[0]]+' to the glowing hold.','',2200);tutStep();}
+function tutCheck(ev){var s=TUT[tut.step];if(!s)return;var ok=s.body?ev.body:(ev.i===s.m[0]&&ev.j===s.m[1]);if(ok){tut.step++;tutStep();}}
+// ---------- loop ----------
+function frame(now){requestAnimationFrame(frame);if(cur==='title'){drawTitle(now);return;}if(cur!=='climb'||!P)return;
+ if(!drag&&!fallA){disp.H[0]+=(st.H[0]-disp.H[0])*.25;disp.H[1]+=(st.H[1]-disp.H[1])*.25;}
+ if(!drag){var ct=camTarget();cam+=(ct-cam)*.08;}
+ if(slipHand>=0&&!paused&&!drag&&performance.now()>slipAt){var r=E.readout(P,st);if(r.q[slipHand]===0){pushHist();var s2=E.cloneSt(st);s2.cfg[slipHand]=-1;st=s2;SFX.slip();shake();var hn=slipHand;slipHand=-1;if(st.cfg[0]<0&&st.cfg[1]<0){startFall('slip');}else{var pts=E.goodPts(P,st.cfg,st.ph);if(!pts.length){startFall('slip');}else{var bd=1e9,b=null;for(var k=0;k<pts.length;k+=2){var dd=Math.hypot(pts[k]-st.H[0],pts[k+1]-st.H[1]);if(dd<bd){bd=dd;b=[pts[k],pts[k+1]];}}st.H=b;toast('Your '+E.LIMB[hn]+' slipped off. Drag it back onto a hold.','bad',2600);}}hud();}else slipHand=-1;}
+ if(slipHand>=0&&drag)slipHand=slipHand;
+ draw(now);}
+// ---------- title ----------
+var tcv=$('#tcv'),tcx=tcv.getContext('2d'),titleT=0;
+function drawTitle(now){var r=tcv.getBoundingClientRect();if(!r.width)return;var dpr=Math.min(2,window.devicePixelRatio||1);if(tcv.width!==Math.round(r.width*dpr)||tcv.height!==Math.round(r.height*dpr)){tcv.width=r.width*dpr;tcv.height=r.height*dpr;}
+ var c=tcx;c.setTransform(dpr,0,0,dpr,0,0);var w=r.width,h=r.height,u=Math.min(w/70,h/80);var g=c.createLinearGradient(0,0,0,h);g.addColorStop(0,'#cdd8e4');g.addColorStop(1,'#9fb0c4');c.fillStyle=g;c.fillRect(0,0,w,h);
+ c.fillStyle='rgba(0,0,0,.12)';for(var y=8;y<h;y+=10*u)for(var x=8;x<w;x+=10*u){c.beginPath();c.arc(x,y,.5*u,0,6.28);c.fill();}
+ var t=now/1000,cxp=w/2,base=h*.55;var HS=[['jug',-9,-30,90],['crimp',10,-36,90],['side',-16,-12,0],['edge',13,-6,90],['chip',-7,14,90],['chip',8,20,90],['sloper',-22,-44,90],['pocket',20,-48,90],['under',2,-50,270],['volume',-24,16,0],['top',0,-66,90],['pinch',24,6,90]];
+ HS.forEach(function(a){c.save();c.translate(cxp+a[1]*u,base+a[2]*u);drawHold(c,a[0],u,a[3],{});c.restore();});
+ var sway=Math.sin(t*1.3)*1.5,br=Math.sin(t*2.6)*.6;var chalkT=(t%5);var H=[cxp+(sway-1)*u,base+(4+br)*u];
+ var ends=[[cxp-9*u,base-30*u],[cxp+10*u,base-36*u],[cxp-7*u,base+14*u],[cxp+8*u,base+20*u]];
+ if(chalkT>3.2&&chalkT<4.4){var k=Math.sin((chalkT-3.2)/1.2*Math.PI);ends[1]=[cxp+10*u+(H[0]+3.6*u-(cxp+10*u))*k,base-36*u+(H[1]-2*u-(base-36*u))*k];if(Math.random()<.3)parts.push({x:ends[1][0]+tcv.getBoundingClientRect().left-$('#app').getBoundingClientRect().left,y:ends[1][1]+tcv.getBoundingClientRect().top-$('#app').getBoundingClientRect().top,vx:(Math.random()-.5)*1.5,vy:-Math.random(),l:1,c:CHALKS[S.chalk][0],r:2+Math.random()*2,g:-.01,d:.02});}
+ drawClimber(c,H,ends,{u:u,q:[2,chalkT>3.2&&chalkT<4.4?-1:2,-1,-1]});}
+function muteIcon(){$('#tmute').textContent=S.mute?'🔇':'🔊';}
+$('#tmute').onclick=function(){S.mute=S.mute?0:1;save();muteIcon();ac();SFX.click();};
+$('#bplay').onclick=function(){ac();SFX.click();if(!S.tutDone&&!S.best[0]){intro(0);return;}openWalls();};
+$('#bhelp').onclick=function(){SFX.click();helpFrom='title';openHelp();};
+$('#blocker').onclick=function(){SFX.click();openLocker();};
+function titleStars(){$('#tstars').textContent=totalStars()+' / '+(PR.length*3)+' ★ collected';}
+// ---------- walls ----------
+function openWalls(){show('walls');var t=totalStars();$('#wstars').textContent=t+'★';var h='';var nextId=-1;PR.forEach(function(p){if(nextId<0&&probOpen(p)&&!S.best[p.id])nextId=p.id;});
+ WALLS.forEach(function(W,wi){var open=wallOpen(wi);h+='<div class="wall'+(open?'':' lock')+'" style="background:linear-gradient(135deg,'+W.bg[0]+'33,#0005)"><h3>'+W.n+'<small>'+W.g+' · '+wallStars(wi)+'/18★</small></h3><div class="d">'+W.desc+'</div>'+(open?'':'<div class="lk">🔒 '+W.need+'★ needed</div>')+'<div class="probs">';
+  PR.forEach(function(p){if(p.w!==wi)return;var b=S.best[p.id],o=probOpen(p);h+='<button class="pb'+(o?'':' lock')+(p.id===nextId?' next':'')+'" data-p="'+p.id+'"'+(o?'':' disabled')+'><b>'+p.n+'</b>'+p.g+'<div class="st">'+(b?'★★★'.slice(0,b.stars)+'☆☆☆'.slice(0,3-b.stars):o?'☆☆☆':'🔒')+'</div></button>';});h+='</div></div>';});
+ $('#wlist').innerHTML=h;Array.prototype.forEach.call(document.querySelectorAll('.pb'),function(b){b.onclick=function(){if(b.disabled)return;SFX.click();intro(+b.dataset.p);};});
+ if(nextId>=0){var el=document.querySelector('.pb[data-p="'+nextId+'"]');if(el&&el.scrollIntoView)el.scrollIntoView({block:'center'});}}
+$('#wback').onclick=function(){SFX.click();show('title');titleStars();};
+var NEWT={0:['jug','edge','chip'],1:['jug','edge'],2:['side','edge'],3:['sloper'],4:['side'],5:['crimp'],6:['under'],7:['pocket'],8:['crimp','jug'],9:['side'],10:['side'],11:['jug'],12:['jug','pinch']};
+function intro(id){var p=PR[id];var W=WALLS[p.w];var b=S.best[id];var types={};p.holds.forEach(function(h){types[h[0]]=1;});var feats=[];if(p.barn)feats.push('Barn doors are ON');if(p.dyno)feats.push('Dynos allowed');if(p.holds.some(function(h){return h[3]&&h[3].wet;}))feats.push('Wet holds');if(p.holds.some(function(h){return h[3]&&h[3].cr;}))feats.push('Crumbly holds');if(p.holds.some(function(h){return h[3]&&h[3].rot;}))feats.push('Spinning hold');if(p.holds.some(function(h){return h[3]&&h[3].mv;}))feats.push('Sliding hold');
+ var ang=E.ANG[p.ang].n+(p.bands?' (changes as you climb)':'');
+ var c=$('#introC');c.innerHTML='<h2>'+p.n+'</h2><div class="g2">'+W.n+' · '+p.g+' · '+ang+'</div><div class="goal"><b>Goal:</b> Climb to the gold <b>TOP</b> hold and hold it with both hands. If your grip meter empties or a hand slips with no other hand on, you fall.</div>'+
+ '<div class="tip">💡 '+p.tip+'</div>'+(feats.length?'<div class="crit" style="text-align:center;color:#ffcf5a">'+feats.join(' · ')+'</div>':'')+'<div class="crit">★ Top out<br>★ Within par: '+p.par+' moves<br>★ No chalk used</div>'+(b?'<div class="crit" style="color:#cfc8b8">Best: '+b.stars+'★, '+b.moves+' moves</div>':'')+
+ '<div class="btns"><button class="btn" id="istart">'+(p.tut?'Start tutorial':'Climb')+'</button><button class="btn sec" id="iback">Back</button></div>';ov('ovIntro',1);
+ $('#istart').onclick=function(){SFX.click();ov('ovIntro',0);startProblem(id);};$('#iback').onclick=function(){SFX.click();ov('ovIntro',0);if(cur!=='walls')openWalls();};}
+// ---------- help ----------
+var helpFrom='title';
+var HELP=[['jug',90,'Jug','Big and friendly. Holds from almost any direction. Rest on it.'],['edge',90,'Edge','Holds while your shoulders are below or level with it (pull down).'],['crimp',90,'Crimp','Tiny edge. Same as an edge but drains much faster.'],['sloper',90,'Sloper','Only holds with your body almost straight below it. Worse on steep walls.'],['pinch',90,'Pinch','Squeeze it. Fine from the sides too.'],['side',180,'Side-pull','The lip faces sideways. Your body must be on the side the lip faces.'],['under',270,'Undercling','The lip faces up. Holds only when your shoulders are ABOVE it: get your feet high and stand up.'],['pocket',90,'Pocket','One hand only, you can not match on it. No feet.'],['chip',90,'Foot chip','Feet only.'],['volume',0,'Volume','Big shape. Great for feet, poor for hands.'],['top',90,'TOP','Finish: both hands on it.']];
+function openHelp(){show('help');var h='<div class="goal" style="margin-bottom:8px"><b>Goal:</b> Climb to the gold <b>TOP</b> hold and hold it with both hands. If your grip meter empties or a hand slips with no other hand on, you fall.</div>';
+ h+='<div class="tip ht" style="display:block"><b>How to climb.</b> Drag a hand or foot onto a hold and let go. Drag the orange hip dot to shift your body. Rings on your hands: <span style="color:#3ee07a">green</span> solid, <span style="color:#f7c948">yellow</span> OK (drains more), <span style="color:#ff4d4d">red</span> slipping.</div>';
+ h+='<div class="tip ht" style="display:block"><b>The lip rule.</b> Every hold has a bright lip and a little arrow. Keep your shoulders on the side the arrow points to. While you drag, a green and yellow fan shows exactly where your shoulders can be for that hold.</div>';
+ HELP.forEach(function(a,i){h+='<div class="ht"><canvas data-h="'+i+'" width="112" height="112"></canvas><div><b>'+a[2]+'</b><br>'+a[3]+'</div></div>';});
+ h+='<div class="tip ht" style="display:block"><b>Grip.</b> Every move costs grip. Cost = how much weight your hands carry x how hard the holds are. Feet below your hips take weight off your hands. Steep walls (overhang, roof) put more on your hands. Bent arms cost more than straight arms, so hang low when you can.</div>';
+ h+='<div class="tip ht" style="display:block"><b>Shake out.</b> With a hand on a jug and good feet, tap Shake out: +'+E.REST+' grip, costs 1 move. <b>Chalk</b>: +'+E.CHALK+' grip, no move, limited, dries wet holds in your hands.</div>';
+ h+='<div class="tip ht" style="display:block"><b>Advanced.</b> <b>Barn door</b>: with one hand on and all feet on the same side, you swing off. <b>Dyno</b>: with both feet on, drag a hand far past reach and let go on a jug or edge to jump. <b>Heel hook</b>: on overhangs a foot can go above your hips on jugs, edges, pinches and side-pulls and takes load off your hands. <b>Cracked</b> holds crumble once you let go. <b>Wet</b> holds drain almost double until chalked. <b>Comp holds</b> spin a quarter turn or slide one step every move.</div>';
+ h+='<div class="tip ht" style="display:block"><b>Forgiving.</b> Undo is unlimited and even works after a fall. Hint shows the next solver move. Stars: top out, finish within par moves, use no chalk.</div>';
+ $('#hbody').innerHTML=h;Array.prototype.forEach.call(document.querySelectorAll('#hbody canvas'),function(cvv){var a=HELP[+cvv.dataset.h],c=cvv.getContext('2d');c.translate(56,56);drawHold(c,a[0],a[0]==='volume'?6:9.5,a[1],{});if(a[0]!=='chip'&&a[0]!=='top'){c.strokeStyle='#ffcf5a';c.lineWidth=4;c.setLineDash([5,4]);var rad=a[1]*Math.PI/180;c.beginPath();c.moveTo(Math.cos(rad)*42,Math.sin(rad)*42);c.lineTo(Math.cos(rad)*55,Math.sin(rad)*55);c.stroke();}});}
+$('#hback').onclick=function(){SFX.click();if(helpFrom==='climb'&&P){show('climb');paused=1;ov('ovPause',1);}else{show('title');titleStars();}};
+// ---------- locker ----------
+function openLocker(){show('locker');var t=totalStars();var h='<div class="tip">Earn stars to unlock shirts and chalk. You have <b>'+t+'★</b>.</div><div style="font-weight:800;margin-top:8px">Shirt</div><div class="sw">';
+ SHIRTS.forEach(function(s,i){var lk=t<s[1];h+='<button data-s="'+i+'" class="'+(S.shirt===i?'sel':'')+(lk?' lock':'')+'" style="background:'+s[0]+'">'+(lk?s[1]+'★':'')+'</button>';});h+='</div><div style="font-weight:800">Chalk</div><div class="sw">';
+ CHALKS.forEach(function(s,i){var lk=t<s[1];h+='<button data-c="'+i+'" class="'+(S.chalk===i?'sel':'')+(lk?' lock':'')+'" style="background:'+s[0]+';color:#333;text-shadow:none">'+(lk?s[1]+'★':'')+'</button>';});h+='</div>';
+ $('#lbody').innerHTML=h;Array.prototype.forEach.call(document.querySelectorAll('#lbody .sw button'),function(b){b.onclick=function(){if(b.classList.contains('lock')){toast2('Need more stars');return;}if(b.dataset.s!=null)S.shirt=+b.dataset.s;else S.chalk=+b.dataset.c;save();SFX.click();openLocker();};});}
+function toast2(m){SFX.bad();}
+$('#lback').onclick=function(){SFX.click();show('title');titleStars();};
+// ---------- init ----------
+function resize(){rsF();if(cur==='climb'){rsC();}}
+addEventListener('resize',resize);
+document.addEventListener('visibilitychange',function(){if(document.hidden&&cur==='climb'&&!busy&&!st.top&&!st.fell){paused=1;ov('ovPause',1);}});
+muteIcon();titleStars();rsF();requestAnimationFrame(fxLoop);requestAnimationFrame(frame);
+window.CRUX={get st(){return st;},get P(){return P;},get cur(){return cur;},get busy(){return busy;},get drag(){return drag;},get tut(){return tut;},get cam(){return cam;},get disp(){return disp;},get fallA(){return fallA;},get slip(){return slipHand;},
+ w2s:function(x,y){var r=cv.getBoundingClientRect();return [r.left+wx(x),r.top+wy(y)];},limbEnds:function(){return limbEnds(disp.H,st.cfg,st.ph);},S:S,PR:PR,E:E,start:startProblem,intro:intro,camSettle:function(){cam=camTarget();},hintsUsed:function(){return hintsUsed;}};
+})();
+
+</script>
+</body></html>

@@ -1,0 +1,723 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#16231f">
+<title>Riverwright: Shape the Valley</title>
+<style>
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+html,body{margin:0;height:100%;overflow:hidden;background:#16231f;font-family:-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;color:#f3ecd8;touch-action:none;overscroll-behavior:none}
+canvas{position:fixed;left:0;top:0;display:block;touch-action:none}
+.hide{display:none!important}
+#hud{position:fixed;left:0;right:0;top:0;padding:calc(env(safe-area-inset-top) + 6px) 10px 0;display:flex;align-items:center;gap:8px;pointer-events:none}
+#hud .box{background:rgba(14,24,21,.78);border:1px solid rgba(255,240,200,.14);border-radius:14px;padding:6px 10px;pointer-events:auto}
+#hInfo{flex:1;min-width:0}
+#hName{font-size:12px;opacity:.75;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#hGoal{font-size:15px;font-weight:700}
+#hTimeBar{height:5px;border-radius:3px;background:rgba(255,255,255,.12);margin-top:4px;overflow:hidden}
+#hTimeFill{height:100%;background:linear-gradient(90deg,#f3c35b,#8fd17a);width:100%}
+#hLives{font-size:13px;font-weight:700;text-align:center;min-width:54px}
+.ibtn{width:44px;height:44px;border-radius:14px;border:1px solid rgba(255,240,200,.18);background:rgba(14,24,21,.8);color:#f3ecd8;font-size:18px;font-weight:800;display:flex;align-items:center;justify-content:center;pointer-events:auto}
+#bar{position:fixed;left:0;right:0;bottom:0;padding:6px 10px calc(env(safe-area-inset-bottom) + 8px);display:flex;align-items:center;gap:8px}
+.tool{flex:1;height:58px;border-radius:16px;border:2px solid rgba(255,240,200,.16);background:rgba(14,24,21,.85);color:#f3ecd8;font-size:16px;font-weight:800;display:flex;flex-direction:column;align-items:center;justify-content:center;line-height:1.1}
+.tool small{font-size:10.5px;font-weight:600;opacity:.75}
+.tool.on{border-color:#f3c35b;background:linear-gradient(#4a3a1d,#2b2414);box-shadow:0 0 14px rgba(243,195,91,.35)}
+#tRaise.on{border-color:#8fd17a;background:linear-gradient(#2e4a22,#1b2b16);box-shadow:0 0 14px rgba(143,209,122,.35)}
+#bucket{width:64px;height:58px;border-radius:16px;background:rgba(14,24,21,.85);border:2px solid rgba(255,240,200,.16);position:relative;overflow:hidden;display:flex;align-items:flex-end;justify-content:center}
+#bFill{position:absolute;left:0;right:0;bottom:0;background:linear-gradient(#b0814e,#7a5432);height:0}
+#bTxt{position:relative;font-size:10.5px;font-weight:800;padding-bottom:5px;text-shadow:0 1px 2px #000;text-align:center;line-height:1.15}
+#bucket.full{border-color:#ff8a5b;animation:pulse .6s infinite alternate}
+@keyframes pulse{to{box-shadow:0 0 14px #ff8a5b}}
+.scr{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;padding:calc(env(safe-area-inset-top) + 14px) 14px calc(env(safe-area-inset-bottom) + 14px);background:rgba(10,18,16,.55);backdrop-filter:blur(3px);-webkit-backdrop-filter:blur(3px)}
+.card{width:100%;max-width:400px;max-height:100%;overflow-y:auto;background:linear-gradient(#22332d,#17241f);border:1px solid rgba(255,240,200,.18);border-radius:22px;padding:18px 18px 16px;box-shadow:0 18px 50px rgba(0,0,0,.5);text-align:center;touch-action:pan-y}
+h1{margin:4px 0 2px;font-size:34px;letter-spacing:.5px;color:#f7e3a6;text-shadow:0 2px 0 #6b4b22}
+h2{margin:2px 0 8px;font-size:22px;color:#f7e3a6}
+p{margin:6px 0;font-size:14.5px;line-height:1.4}
+.sub{opacity:.8;font-size:13px}
+.btn{display:block;width:100%;margin:8px 0 0;padding:13px;border-radius:15px;border:0;font-size:17px;font-weight:800;color:#1b1608;background:linear-gradient(#f7d27a,#d9a443);box-shadow:0 4px 0 #8a6424}
+.btn:active{transform:translateY(2px);box-shadow:0 2px 0 #8a6424}
+.btn.alt{color:#f3ecd8;background:linear-gradient(#3b5248,#2a3c35);box-shadow:0 4px 0 #18241f}
+.btn.dis{opacity:.45}
+.row{display:flex;gap:8px}.row .btn{flex:1}
+.goal{background:rgba(0,0,0,.25);border-radius:14px;padding:10px 12px;margin:10px 0;text-align:left;font-size:14px;line-height:1.45}
+.goal b{color:#f7e3a6}
+.stars{font-size:30px;letter-spacing:4px;margin:4px 0}
+.st-on{color:#f7c948;text-shadow:0 0 10px rgba(247,201,72,.6)}.st-off{color:rgba(255,255,255,.18)}
+.reg{margin:12px 0 4px;text-align:left;font-weight:800;color:#f7e3a6;font-size:15px}
+.reg span{font-weight:600;opacity:.7;font-size:12px}
+.lvgrid{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+.lv{aspect-ratio:1;border-radius:14px;background:linear-gradient(#3b5248,#2a3c35);border:1px solid rgba(255,240,200,.18);display:flex;flex-direction:column;align-items:center;justify-content:center;font-weight:800;font-size:19px;color:#f3ecd8}
+.lv small{font-size:11px;color:#f7c948;letter-spacing:1px}
+.lv.lock{opacity:.35}
+.lv.done{background:linear-gradient(#4f6a3a,#33482a)}
+.up{display:flex;align-items:center;gap:10px;text-align:left;background:rgba(0,0,0,.22);border-radius:14px;padding:10px;margin:8px 0}
+.up div{flex:1;font-size:13px;line-height:1.35}.up b{font-size:15px;color:#f7e3a6}
+.up button{width:96px;padding:10px 4px;border-radius:12px;border:0;font-weight:800;font-size:14px;background:linear-gradient(#f7d27a,#d9a443);color:#1b1608}
+.up button.dis{opacity:.4}
+.pips{letter-spacing:2px;color:#8fd17a}
+.stat{display:flex;justify-content:space-between;font-size:14px;padding:4px 2px;border-bottom:1px solid rgba(255,255,255,.07)}
+#tut{position:fixed;left:12px;right:12px;top:calc(env(safe-area-inset-top) + 66px);display:flex;justify-content:center;pointer-events:none}
+#tutBox{max-width:400px;background:rgba(250,243,222,.96);color:#2a2414;border-radius:16px;padding:10px 14px;font-size:14.5px;line-height:1.38;font-weight:600;box-shadow:0 8px 24px rgba(0,0,0,.4);pointer-events:auto}
+#tutBox b{color:#7a4c10}
+#tutBox .tb{display:inline-block;margin-top:6px;padding:6px 14px;border-radius:10px;background:#2a3c35;color:#f3ecd8;font-weight:800;border:0;font-size:13px}
+#toast{position:fixed;left:50%;top:30%;transform:translate(-50%,-50%);font-size:22px;font-weight:900;color:#fff4cf;text-shadow:0 2px 6px #000,0 0 18px rgba(247,201,72,.5);pointer-events:none;opacity:0;transition:opacity .25s;text-align:center;white-space:nowrap}
+.pal{display:flex;gap:8px;justify-content:center;margin-top:6px}
+.pal button{flex:1;padding:9px 4px;border-radius:12px;border:2px solid transparent;font-weight:800;font-size:12.5px;color:#f3ecd8;background:#2a3c35}
+.pal button.on{border-color:#f7c948}.pal button.dis{opacity:.4}
+.legend{text-align:left;font-size:13.5px;line-height:1.45;margin:6px 0}
+.legend div{margin:5px 0}
+.sw{display:inline-block;width:14px;height:14px;border-radius:4px;vertical-align:-2px;margin-right:6px}
+</style></head><body>
+<canvas id="c"></canvas>
+<div id="hud" class="hide">
+ <div class="box" id="hInfo"><div id="hName">Level</div><div id="hGoal">Harvests 0/3</div><div id="hTimeBar"><div id="hTimeFill"></div></div></div>
+ <div class="box" id="hLives">0:00</div>
+ <button class="ibtn" id="hSpeed">1x</button>
+ <button class="ibtn" id="hPause">II</button>
+</div>
+<div id="bar" class="hide">
+ <button class="tool on" id="tDig">Dig<small>take earth</small></button>
+ <div id="bucket"><div id="bFill"></div><div id="bTxt">Earth<br>0%</div></div>
+ <button class="tool" id="tRaise">Raise<small>pile earth</small></button>
+</div>
+<div id="tut" class="hide"><div id="tutBox"></div></div>
+<div id="toast"></div>
+
+<div class="scr" id="title"><div class="card">
+ <div class="sub">a hands-in-the-dirt water strategy game</div>
+ <h1>Riverwright</h1>
+ <p><b>Dig and pile earth to steer flowing water to your crops, and keep it away from your villages.</b></p>
+ <p class="sub">Later valleys add lava you can cool into stone, monsoon rains, and rising tides.</p>
+ <button class="btn" id="bPlay">Play</button>
+ <div class="row"><button class="btn alt" id="bLevels">Valleys</button><button class="btn alt" id="bShop">Workshop</button></div>
+ <div class="row"><button class="btn alt" id="bEndless">Endless</button><button class="btn alt" id="bHelp">How to play</button></div>
+ <div class="row"><button class="btn alt" id="bMute">Sound: on</button></div>
+ <p class="sub" id="tStats" style="margin-top:10px"></p>
+</div></div>
+
+<div class="scr hide" id="levels"><div class="card">
+ <h2>Valleys</h2><div class="sub" id="lvStars"></div>
+ <div id="lvList"></div>
+ <button class="btn alt" id="lvBack">Back</button>
+</div></div>
+
+<div class="scr hide" id="shop"><div class="card">
+ <h2>Workshop</h2><div class="sub">Harvests earn coins. Upgrades apply to every valley.</div>
+ <p><b id="coinTxt">0 coins</b></p>
+ <div id="upList"></div>
+ <div class="reg">Map style <span>unlocked by stars</span></div>
+ <div class="pal" id="palList"></div>
+ <button class="btn alt" id="shBack">Back</button>
+</div></div>
+
+<div class="scr hide" id="help"><div class="card">
+ <h2>How to play</h2>
+ <div class="legend">
+ <div><b>Your goal:</b> each valley asks you to bring in a number of harvests before the season timer runs out, without losing a village.</div>
+ <div><b>Water flows downhill</b> and pools in low spots, just like real water. You cannot move water directly. You change the ground it runs over.</div>
+ <div><b>Dig</b> (drag on the map) lowers the ground and puts the earth in your bucket. Dig channels to lead water somewhere.</div>
+ <div><b>Raise</b> (drag) spends earth from the bucket to build banks, dams and walls. Earth is limited: you only have what you dig.</div>
+ <div><span class="sw" style="background:#6fae4a"></span><b>Fields</b> grow while water touches their edge. A ring shows progress. If water covers the field itself, the crop drowns and starts over.</div>
+ <div><span class="sw" style="background:#d9a05a"></span><b>Villages</b> take damage while water or lava sits on them. Lose one and the valley fails.</div>
+ <div><span class="sw" style="background:#9b9a92"></span><b>Grey stone</b> cannot be dug, but you can pile earth on top.</div>
+ <div><span class="sw" style="background:#ff7a22"></span><b>Lava</b> creeps slowly. When water touches lava it hisses into black stone, which you can use as a natural dam. Black stone is slow to dig.</div>
+ <div><b>Rain</b> fills every low spot at once. <b>Tides</b> push the sea inland and back out.</div>
+ <div><b>Stars:</b> one for finishing, one for never drowning a crop or hurting a village, one for finishing with plenty of season left.</div>
+ </div>
+ <button class="btn alt" id="hpBack">Back</button>
+</div></div>
+
+<div class="scr hide" id="intro"><div class="card">
+ <div class="sub" id="inReg"></div><h2 id="inName"></h2>
+ <div class="goal" id="inGoal"></div>
+ <p id="inNote"></p>
+ <button class="btn" id="inGo">Start</button>
+ <button class="btn alt" id="inBack">Back</button>
+</div></div>
+
+<div class="scr hide" id="pause"><div class="card">
+ <h2>Paused</h2>
+ <div class="goal" id="paGoal"></div>
+ <button class="btn" id="paResume">Resume</button>
+ <div class="row"><button class="btn alt" id="paRestart">Restart</button><button class="btn alt" id="paMap">Quit</button></div>
+ <div class="row"><button class="btn alt" id="paMute">Sound: on</button><button class="btn alt" id="paHelp">Help</button></div>
+</div></div>
+
+<div class="scr hide" id="result"><div class="card">
+ <h2 id="rTitle">Harvest home!</h2>
+ <div class="stars" id="rStars"></div>
+ <p id="rWhy" class="sub"></p>
+ <div id="rStats"></div>
+ <button class="btn" id="rNext">Next valley</button>
+ <div class="row"><button class="btn alt" id="rRetry">Retry</button><button class="btn alt" id="rMap">Valleys</button></div>
+</div></div>
+
+<script>
+"use strict";
+// ================= utilities
+const $=s=>document.getElementById(s);
+const clamp=(v,a,b)=>v<a?a:v>b?b:v;
+const lerp=(a,b,t)=>a+(b-a)*t;
+function mulberry(a){return function(){a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296;}}
+function makeNoise(seed){const r=mulberry(seed),S=64,g=new Float32Array(S*S);for(let i=0;i<S*S;i++)g[i]=r();
+ return (x,y)=>{const xi=Math.floor(x),yi=Math.floor(y);let fx=x-xi,fy=y-yi;fx=fx*fx*(3-2*fx);fy=fy*fy*(3-2*fy);
+  const a=((xi%S)+S)%S,b=((yi%S)+S)%S,a1=(a+1)%S,b1=(b+1)%S;
+  return lerp(lerp(g[b*S+a],g[b*S+a1],fx),lerp(g[b1*S+a],g[b1*S+a1],fx),fy);};}
+
+// ================= save
+const SKEY='riverwright_v1';
+let SV={stars:{},best:{},coins:0,up:[0,0,0],mute:false,pal:0,endBest:0,tut:false,plays:0};
+try{const d=JSON.parse(localStorage.getItem(SKEY)||'null');if(d)SV=Object.assign(SV,d);}catch(e){}
+function save(){try{localStorage.setItem(SKEY,JSON.stringify(SV));}catch(e){}}
+function totalStars(){let s=0;for(const k in SV.stars)s+=SV.stars[k];return s;}
+
+// ================= audio
+const AU={ctx:null,master:null,amb:null,ambG:null,lavG:null,
+ init(){if(this.ctx)return;try{const C=window.AudioContext||window.webkitAudioContext;this.ctx=new C();}catch(e){return;}
+  const c=this.ctx;this.master=c.createGain();this.master.gain.value=SV.mute?0:0.8;this.master.connect(c.destination);
+  const len=c.sampleRate*2,buf=c.createBuffer(1,len,c.sampleRate),d=buf.getChannelData(0);let last=0;
+  for(let i=0;i<len;i++){const wv=Math.random()*2-1;last=last*0.97+wv*0.03;d[i]=last*6;}
+  this.nbuf=buf;
+  const wbuf=c.createBuffer(1,len,c.sampleRate),wd=wbuf.getChannelData(0);for(let i=0;i<len;i++)wd[i]=Math.random()*2-1;this.wbuf=wbuf;
+  const s=c.createBufferSource();s.buffer=buf;s.loop=true;const f=c.createBiquadFilter();f.type='bandpass';f.frequency.value=700;f.Q.value=0.6;
+  this.ambG=c.createGain();this.ambG.gain.value=0;s.connect(f);f.connect(this.ambG);this.ambG.connect(this.master);s.start();
+  const s2=c.createBufferSource();s2.buffer=buf;s2.loop=true;const f2=c.createBiquadFilter();f2.type='lowpass';f2.frequency.value=160;
+  this.lavG=c.createGain();this.lavG.gain.value=0;s2.connect(f2);f2.connect(this.lavG);this.lavG.connect(this.master);s2.start();
+ },
+ resume(){this.init();if(this.ctx&&this.ctx.state==='suspended')this.ctx.resume();},
+ setMute(m){SV.mute=m;save();if(this.master)this.master.gain.value=m?0:0.8;},
+ tone(f,d,type='sine',v=0.15,slide=0,delay=0){const c=this.ctx;if(!c||SV.mute)return;const t=c.currentTime+delay;const o=c.createOscillator(),g=c.createGain();o.type=type;o.frequency.setValueAtTime(f,t);if(slide)o.frequency.exponentialRampToValueAtTime(Math.max(30,f*slide),t+d);
+  g.gain.setValueAtTime(0.0001,t);g.gain.exponentialRampToValueAtTime(v,t+0.012);g.gain.exponentialRampToValueAtTime(0.0001,t+d);o.connect(g);g.connect(this.master);o.start(t);o.stop(t+d+0.05);},
+ noise(d,v=0.2,freq=1200,type='bandpass',delay=0,white=true){const c=this.ctx;if(!c||SV.mute)return;const t=c.currentTime+delay;const s=c.createBufferSource();s.buffer=white?this.wbuf:this.nbuf;const f=c.createBiquadFilter();f.type=type;f.frequency.value=freq;f.Q.value=1;
+  const g=c.createGain();g.gain.setValueAtTime(v,t);g.gain.exponentialRampToValueAtTime(0.0001,t+d);s.connect(f);f.connect(g);g.connect(this.master);s.start(t,Math.random());s.stop(t+d+0.05);},
+ dig(){this.noise(0.09,0.09,500+Math.random()*400,'lowpass');},
+ raise(){this.noise(0.08,0.08,250+Math.random()*150,'lowpass');this.tone(90+Math.random()*30,0.08,'sine',0.05);},
+ harvest(){const n=[523,659,784,1047];n.forEach((f,i)=>this.tone(f,0.25,'triangle',0.11,0,i*0.06));},
+ drown(){this.tone(420,0.35,'sine',0.1,0.5);this.noise(0.3,0.06,900);},
+ hurt(){this.tone(180,0.25,'square',0.05,0.6);},
+ steam(){this.noise(0.4,0.07,3000,'highpass');},
+ lost(){[330,262,196].forEach((f,i)=>this.tone(f,0.4,'sawtooth',0.06,0.8,i*0.15));},
+ win(){[392,523,659,784,1047].forEach((f,i)=>this.tone(f,0.35,'triangle',0.12,0,i*0.09));},
+ click(){this.tone(660,0.05,'square',0.03);},
+ rumble(){this.noise(1.0,0.25,120,'lowpass',0,false);this.tone(55,0.9,'sine',0.12,0.7);},
+ thunder(){this.noise(1.6,0.35,200,'lowpass',0,false);},
+ full(){this.tone(220,0.12,'square',0.04);},
+ amb(flow,lava){if(!this.ctx)return;const t=this.ctx.currentTime;this.ambG.gain.setTargetAtTime(SV.mute?0:clamp(flow,0,1)*0.22,t,0.3);this.lavG.gain.setTargetAtTime(SV.mute?0:clamp(lava,0,1)*0.35,t,0.4);},
+ music:0,
+ tickMusic(dt){if(!this.ctx||SV.mute)return;this.music-=dt;if(this.music<=0){this.music=1.6+Math.random()*2.2;const sc=[262,294,330,392,440,523,587];const f=sc[Math.floor(Math.random()*sc.length)];this.tone(f,1.6,'sine',0.035);if(Math.random()<0.5)this.tone(f*1.5,1.4,'sine',0.02,0,0.2);}}
+};
+
+// ================= grid
+const GW=48,GH=80,N=GW*GH;
+const G={};
+function newGrid(){
+ G.h=new Float32Array(N);G.h0=new Float32Array(N);G.rk=new Float32Array(N);G.hard=new Float32Array(N);
+ G.w=new Float32Array(N);G.l=new Float32Array(N);G.occ=new Uint8Array(N);G.sea=new Uint8Array(N);
+ G.fw=[0,1,2,3].map(()=>new Float32Array(N));G.fl=[0,1,2,3].map(()=>new Float32Array(N));G.flow=new Float32Array(N);
+}
+newGrid();
+let S=null; // level state
+
+// ---- terrain builder helpers
+function distSeg(px,py,ax,ay,bx,by){const dx=bx-ax,dy=by-ay;const L=dx*dx+dy*dy;let t=L?((px-ax)*dx+(py-ay)*dy)/L:0;t=clamp(t,0,1);const x=ax+dx*t-px,y=ay+dy*t-py;return Math.sqrt(x*x+y*y);}
+function distPoly(px,py,pts){let d=1e9;for(let k=0;k<pts.length-1;k++)d=Math.min(d,distSeg(px,py,pts[k][0],pts[k][1],pts[k+1][0],pts[k+1][1]));return d;}
+const B={
+ base(seed,top=0.86,bot=0.1,amp=0.045,seaY=72){const n=makeNoise(seed),n2=makeNoise(seed+7);
+  for(let y=0;y<GH;y++)for(let x=0;x<GW;x++){const i=y*GW+x;let v=top-(top-bot)*Math.min(y,seaY)/seaY+amp*((n(x/7,y/7)-0.5)*2+0.5*(n2(x/3,y/3)-0.5));
+   if(y>=seaY)v=bot-0.02-(y-seaY)*0.01;G.h[i]=v;}},
+ groove(pts,depth,width){for(let y=0;y<GH;y++)for(let x=0;x<GW;x++){const d=distPoly(x+0.5,y+0.5,pts);if(d<width){const f=0.5+0.5*Math.cos(Math.PI*d/width);G.h[y*GW+x]-=depth*f;}}},
+ ridge(pts,amt,width){B.groove(pts,-amt,width);},
+ bump(cx,cy,r,amt){for(let y=0;y<GH;y++)for(let x=0;x<GW;x++){const d=Math.hypot(x+0.5-cx,y+0.5-cy);if(d<r){G.h[y*GW+x]+=amt*(0.5+0.5*Math.cos(Math.PI*d/r));}}},
+ rockRect(x0,y0,x1,y1){for(let y=y0;y<=y1;y++)for(let x=x0;x<=x1;x++){if(x<0||y<0||x>=GW||y>=GH)continue;const i=y*GW+x;G.rk[i]=G.h[i];}},
+ rockPoly(pts,width){for(let y=0;y<GH;y++)for(let x=0;x<GW;x++){if(distPoly(x+0.5,y+0.5,pts)<width){const i=y*GW+x;G.rk[i]=G.h[i];}}},
+ unrock(pts,width){for(let y=0;y<GH;y++)for(let x=0;x<GW;x++){if(distPoly(x+0.5,y+0.5,pts)<width){G.rk[y*GW+x]=0;}}},
+ at(x,y){return G.h[clamp(y,0,GH-1)*GW+clamp(x,0,GW-1)];},
+ ring(x,y){let s=0,c=0;for(let yy=y-2;yy<=y+2;yy++)for(let xx=x-2;xx<=x+2;xx++){if(Math.abs(xx-x)===2||Math.abs(yy-y)===2){s+=B.at(xx,yy);c++;}}return s/c;},
+ field(x,y,lift=0.035){const hh=B.ring(x,y)+lift;for(let yy=y-1;yy<=y+1;yy++)for(let xx=x-1;xx<=x+1;xx++){const i=yy*GW+xx;G.h[i]=hh;G.occ[i]=1;}
+  S.fields.push({x,y,prog:0,wet:0,drown:0,burn:false,dryT:0,flash:0,gone:false});},
+ village(x,y,lift=0.02,floor=null){const hh=floor!=null?floor:B.ring(x,y)+lift;for(let yy=y-1;yy<=y+1;yy++)for(let xx=x-1;xx<=x+1;xx++){const i=yy*GW+xx;G.h[i]=hh;G.occ[i]=2;}
+  S.villages.push({x,y,hp:1,lost:false,flash:0});},
+ spring(x,y,rate=0.5){S.springs.push({x,y,rate,on:true});},
+ vent(x,y,rate=0.12,period=0,dur=0,phase=0){S.vents.push({x,y,rate,period,dur,phase,warn:0});},
+ seaFrom(y0){for(let y=y0;y<GH;y++)for(let x=0;x<GW;x++)G.sea[y*GW+x]=1;}
+};
+
+// ================= levels
+// each: name, region, season(s), goal, bucket(start earth), note, build()
+const REG=[{name:'Green Meadow',need:0},{name:'Ember Ridge',need:5},{name:'Monsoon Coast',need:12}];
+const LEVELS=[
+ {name:'First Furrow',reg:0,season:150,goal:2,bucket:0,tut:1,
+  note:'The spring at the top feeds a stream that runs straight past your field. Dig a channel from the stream to the field.',
+  build(){B.base(11);B.groove([[24,2],[24,30],[26,50],[24,72]],0.07,3.2);B.spring(24,5,0.45);B.field(11,44);}},
+ {name:'The Levee',reg:0,season:150,goal:3,bucket:0,tut:2,
+  note:'This stream runs straight into a village. Dig a channel to the field, then use Raise to build a dam across the old stream so the village stays dry.',
+  build(){B.base(23);B.groove([[30,2],[30,40],[29,60],[28,72]],0.08,3.4);B.spring(30,5,0.5);B.village(29,52,0,B.ring(29,52)-0.05);B.field(12,36);}},
+ {name:'Two Thirsty Fields',reg:0,season:170,goal:5,bucket:0,
+  note:'One spring, two fields on opposite sides, and a village downstream. Split the water so both fields drink.',
+  build(){B.base(37);B.groove([[24,2],[24,30],[23,72]],0.08,3.4);B.spring(24,5,0.6);B.field(8,34);B.field(40,46);B.village(23,60,0,B.ring(23,60)-0.03);}},
+ {name:'Stone Saddle',reg:0,season:180,goal:5,bucket:8,
+  note:'Grey stone cannot be dug. Your fields sit in the next valley over. Pile earth to dam the stream until the lake rises over the low stone saddle.',
+  build(){B.base(41,0.86,0.1,0.03);B.groove([[13,2],[13,40],[14,72]],0.10,3.4);B.groove([[34,20],[36,46],[33,72]],0.08,3.4);
+   B.groove([[13,18],[22,19],[34,21]],0.06,2.6);
+   B.rockRect(4,8,24,42);B.spring(13,4,0.55);B.field(42,38);B.field(26,54);B.village(14,58,0,B.ring(14,58)-0.05);}},
+ {name:'Cooling Channel',reg:1,season:200,goal:7,bucket:4,
+  note:'Lava creeps down the right valley toward the village. Water touching lava turns it into black stone. Send some water across to stop the flow, and keep the field fed.',
+  build(){B.base(53);B.groove([[36,2],[36,30],[37,72]],0.08,3.4);B.groove([[11,2],[11,40],[12,72]],0.08,3.2);
+   B.vent(36,5,0.15);B.spring(11,4,0.55);B.field(22,44);B.village(37,58,0,B.at(37,58)-0.008);}},
+ {name:'Twin Vents',reg:1,season:200,goal:8,bucket:6,
+  note:'Two vents pour lava toward one village, and the only spring runs off to the far left. Decide where to spend your water: cooling lava, or feeding fields. Earth walls can steer lava too.',
+  build(){B.base(61);B.groove([[8,2],[14,34],[24,50],[24,72]],0.08,3.2);B.groove([[40,2],[34,34],[24,50]],0.08,3.2);B.groove([[3,2],[3,72]],0.07,3);
+   B.ridge([[16,10],[24,30],[32,10]],0.03,3);
+   B.vent(8,5,0.22);B.vent(40,5,0.22);B.spring(2,4,0.6);B.field(14,58);B.field(9,38);B.village(24,51,0,B.ring(24,51)-0.01);}},
+ {name:'Eruption Clock',reg:1,season:200,goal:9,bucket:8,
+  note:'This vent sleeps, then erupts in bursts. The red ring warns you before each burst. Prepare stone or walls between bursts.',
+  build(){B.base(71);B.groove([[24,2],[22,36],[24,72]],0.08,3.4);B.groove([[6,2],[6,72]],0.06,3);
+   B.vent(24,6,1.0,30,6,8);B.spring(6,4,0.55);B.field(14,30);B.field(36,40);B.village(23,60,0,B.at(23,60)-0.008);B.village(38,62);}},
+ {name:'First Monsoon',reg:2,season:170,goal:10,bucket:4,
+  note:'No spring here. Storms drop rain everywhere, then the sky goes dry. The village sits in a hollow: drain it to the sea, and dig ponds beside the fields to store rain for the dry spells.',
+  build(){B.base(83);B.bump(24,50,9,-0.09);B.ridge([[10,62],[38,62]],0.05,3);B.field(10,30);B.field(38,34);B.village(24,50);
+   S.rains=[{t:18,d:8,r:0.0035},{t:62,d:8,r:0.0035},{t:108,d:8,r:0.0035},{t:150,d:6,r:0.003}];}},
+ {name:'High Tide',reg:2,season:180,goal:8,bucket:6,
+  note:'The sea rises and falls. At high tide it pushes up the cove into the village. Build a sea wall across the cove mouth before the water comes in.',
+  build(){B.base(91,0.86,0.12,0.03,74);B.groove([[24,48],[24,76]],0.07,7);B.rockPoly([[0,70],[16,70]],4);B.rockPoly([[32,70],[48,70]],4);
+   B.groove([[40,2],[40,30],[36,50]],0.07,3);B.spring(40,4,0.45);B.field(30,40);B.village(24,58,0,0.14);B.village(17,52,0,0.2);
+   B.seaFrom(74);S.tide={base:0.06,amp:0.17,period:55};}},
+ {name:'The Delta',reg:2,season:220,goal:10,bucket:8,
+  note:'Everything at once: a spring, a lava vent, storms and tides. Plan your earth carefully and protect both villages.',
+  build(){B.base(97,0.86,0.12,0.04,74);B.groove([[14,2],[14,40],[20,74]],0.08,3.2);B.groove([[38,2],[38,36],[34,74]],0.07,3.2);B.groove([[34,54],[34,76]],0.06,6);
+   B.spring(14,4,0.5);B.vent(38,5,0.08);B.field(6,46);B.field(28,30);B.field(44,52);B.village(26,64);B.village(9,58);
+   B.seaFrom(74);S.tide={base:0.06,amp:0.2,period:55};S.rains=[{t:40,d:7,r:0.003},{t:120,d:7,r:0.003},{t:190,d:6,r:0.003}];}}
+];
+
+// ================= state
+function initLevel(def,endless=false){
+ newGrid();
+ S={def,endless,springs:[],vents:[],fields:[],villages:[],rains:[],tide:null,seaLevel:0.08,t:0,season:def.season||9999,goal:def.goal||0,
+  harvests:0,bucket:def.bucket||0,cap:capOf(),done:false,result:null,drowned:0,hurt:0,moved:0,cooled:0,lives:3,score:0,nextEv:40,evN:0,rainAlert:0,ended:false,tutStep:0,lastHarv:0};
+ def.build();
+ for(let y=0;y<GH;y++)for(let x=0;x<GW;x++){const i=y*GW+x;if(x===0||x===GW-1||y===0){}if(G.sea[i]){} }
+ // sea default: last rows
+ let anySea=false;for(let i=0;i<N;i++)if(G.sea[i]){anySea=true;break;}
+ if(!anySea)B.seaFrom(72);
+ G.h0.set(G.h);
+ for(let i=0;i<N;i++){if(G.sea[i])G.w[i]=Math.max(0,S.seaLevel-G.h[i]);}
+ if(S.tide)S.seaLevel=S.tide.base;
+}
+function capOf(){return [12,18,26,36][SV.up[0]];}
+function brushR(){return [2.3,2.8,3.3,3.8][SV.up[1]];}
+function digSp(){return [0.55,0.7,0.88,1.1][SV.up[2]];}
+
+// ================= simulation
+let WG=180,LG=30,WD=0.9,LD=0.85;
+function simStep(dt){
+ const h=G.h,w=G.w,l=G.l,fw=G.fw,fl=G.fl;
+ S.t+=dt;
+ // sources
+ for(const s of S.springs){if(!s.on)continue;const a=s.rate*dt/4;for(const[dx,dy]of[[0,0],[1,0],[0,1],[1,1]]){const i=(s.y+dy)*GW+s.x+dx;w[i]+=a;}}
+ for(const v of S.vents){let k=1;if(v.period){const ph=(S.t+v.phase)%v.period;k=ph<v.dur?1:0;v.warn=(ph>v.period-6)?1-(v.period-ph)/6:0;if(ph<v.dur&&ph+dt>=v.dur){} }
+  if(k){const a=v.rate*dt/4;for(const[dx,dy]of[[0,0],[1,0],[0,1],[1,1]]){const i=(v.y+dy)*GW+v.x+dx;l[i]+=a;}}}
+ let raining=0;for(const r of S.rains){if(S.t>=r.t&&S.t<r.t+r.d){raining=r.r;}}
+ S.raining=raining;
+ if(raining){const a=raining*dt;for(let i=0;i<N;i++)if(!G.sea[i]&&!G.occ[i])w[i]+=a;}
+ if(S.tide){S.seaLevel=S.tide.base+S.tide.amp*(0.5-0.5*Math.cos(2*Math.PI*S.t/S.tide.period));}
+ // water flux
+ pipe(w,h,l,fw,WG*dt,WD,dt,true,0);
+ // lava flux (on h only, under water)
+ pipe(l,h,null,fl,LG*dt,LD,dt,false,0.012);
+ // interactions
+ let steam=0;
+ const sl=S.seaLevel;
+ for(let i=0;i<N;i++){
+  if(w[i]>0){w[i]-=Math.min(w[i],(w[i]<0.02?0.0014:0.0007)*dt);}
+  if(l[i]>0.0005&&w[i]>0.0005){const a=Math.min(l[i],w[i]*0.8,2.5*dt);l[i]-=a;w[i]-=a*0.6;h[i]+=a;G.hard[i]=1;steam+=a;}
+  if(l[i]>0){const c=l[i]<0.006?l[i]*0.3*dt:l[i]*0.008*dt;l[i]-=c;h[i]+=c;if(l[i]>0.01)G.hard[i]=Math.max(G.hard[i],0.6);}
+  if(G.sea[i]){const tgt=Math.max(0,sl-h[i]-l[i]);w[i]=tgt;}
+ }
+ S.cooled+=steam;S.steamAcc=(S.steamAcc||0)+steam;
+}
+function pipe(q,h,l2,f,gk,damp,dt,isW,minQ){
+ const fL=f[0],fR=f[1],fU=f[2],fD=f[3];
+ for(let y=0;y<GH;y++){const row=y*GW;for(let x=0;x<GW;x++){const i=row+x;
+  if(q[i]<=1e-6+minQ){fL[i]=fR[i]=fU[i]=fD[i]=0;continue;}
+  const Hi=h[i]+q[i]+(l2?l2[i]:0);let a,s=0,j;
+  if(x>0){j=i-1;a=fL[i]*damp+gk*(Hi-h[j]-q[j]-(l2?l2[j]:0));fL[i]=a>0?a:0;s+=fL[i];}else fL[i]=0;
+  if(x<GW-1){j=i+1;a=fR[i]*damp+gk*(Hi-h[j]-q[j]-(l2?l2[j]:0));fR[i]=a>0?a:0;s+=fR[i];}else fR[i]=0;
+  if(y>0){j=i-GW;a=fU[i]*damp+gk*(Hi-h[j]-q[j]-(l2?l2[j]:0));fU[i]=a>0?a:0;s+=fU[i];}else fU[i]=0;
+  if(y<GH-1){j=i+GW;a=fD[i]*damp+gk*(Hi-h[j]-q[j]-(l2?l2[j]:0));fD[i]=a>0?a:0;s+=fD[i];}else fD[i]=0;
+  if(s>0){const k=Math.min(1,(q[i]-minQ)/(s*dt));if(k<1){fL[i]*=k;fR[i]*=k;fU[i]*=k;fD[i]*=k;}}
+ }}
+ for(let y=0;y<GH;y++){const row=y*GW;for(let x=0;x<GW;x++){const i=row+x;
+  let inn=0;if(x>0)inn+=fR[i-1];if(x<GW-1)inn+=fL[i+1];if(y>0)inn+=fD[i-GW];if(y<GH-1)inn+=fU[i+GW];
+  const out=fL[i]+fR[i]+fU[i]+fD[i];q[i]+=dt*(inn-out);if(q[i]<0)q[i]=0;
+  if(isW)G.flow[i]=G.flow[i]*0.9+0.1*(inn+out);
+ }}
+}
+
+// ================= game rules per tick
+const FX=[];// particles
+function cellXY(x,y){return [VIEW.ox+(x)*VIEW.cs,VIEW.oy+(y)*VIEW.cs];}
+function burst(x,y,n,col,sp=60,life=0.8,sz=3,up=0){const [sx,sy]=cellXY(x,y);for(let k=0;k<n;k++){const a=Math.random()*Math.PI*2,v=sp*(0.3+Math.random());FX.push({x:sx,y:sy,vx:Math.cos(a)*v,vy:Math.sin(a)*v-up,life,max:life,col,sz:sz*(0.6+Math.random()*0.8),g:120});}}
+function floatText(x,y,txt,col){const [sx,sy]=cellXY(x,y);FX.push({x:sx,y:sy,vx:0,vy:-30,life:1.2,max:1.2,txt,col,g:0});}
+let shake=0;
+function rules(dt){
+ const w=G.w,l=G.l;
+ for(const f of S.fields){
+  if(f.gone)continue;
+  let on=0,ring=0;
+  for(let yy=f.y-1;yy<=f.y+1;yy++)for(let xx=f.x-1;xx<=f.x+1;xx++){const i=yy*GW+xx;on+=w[i];if(l[i]>0.004&&!f.burn){f.burn=true;}}
+  on/=9;
+  for(let yy=f.y-2;yy<=f.y+2;yy++)for(let xx=f.x-2;xx<=f.x+2;xx++){if(Math.abs(xx-f.x)<2&&Math.abs(yy-f.y)<2)continue;if(xx<0||yy<0||xx>=GW||yy>=GH)continue;const i=yy*GW+xx;if(w[i]>0.008)ring++;}
+  f.wetLv=on;
+  if(f.burn){f.gone=true;f.prog=0;burst(f.x+0.5,f.y+0.5,30,'#ff8a3a',90,1,3,40);AU.hurt();shake=8;toast('A field burned!');S.drowned++;if(S.endless)loseLife('A field burned');continue;}
+  if(on>0.05){f.drown+=dt;if(f.drown>1.2&&f.prog>0.05){f.prog=0;S.drowned++;AU.drown();burst(f.x+0.5,f.y+0.5,16,'#9fe0ff',60,0.8,3);floatText(f.x+0.5,f.y-1,'Drowned','#9fe0ff');}f.wet=0;}
+  else{f.drown=0;f.wet=ring>0?1:0;}
+  if(f.wet){f.prog+=dt/12;f.dryT=0;}else{f.dryT+=dt;}
+  if(f.prog>=1){f.prog=0;S.harvests++;S.score++;f.flash=1;AU.harvest();burst(f.x+0.5,f.y+0.5,26,'#f7d36a',90,1,3,60);floatText(f.x+0.5,f.y-1.2,'+1 harvest','#fff0a8');SV.coins+=5;save();
+   if(S.def.tut===1&&S.tutStep<3)S.tutStep=3;}
+  if(S.endless&&f.dryT>60){f.gone=true;loseLife('A field withered');burst(f.x+0.5,f.y+0.5,20,'#b58a52',60);}
+  f.flash=Math.max(0,f.flash-dt*1.5);
+ }
+ for(const v of S.villages){
+  if(v.lost)continue;let on=0,lv=0,wc=0;
+  for(let yy=v.y-1;yy<=v.y+1;yy++)for(let xx=v.x-1;xx<=v.x+1;xx++){const i=yy*GW+xx;on+=w[i];lv+=l[i];if(w[i]>0.012)wc++;}
+  on/=9;lv/=9;let d=0;
+  if(wc>=3&&on>0.014)d+=dt*0.022*(wc/9)*(1+on*18);
+  if(lv>0.002)d+=dt*0.45;
+  let heat=0;for(let yy=v.y-2;yy<=v.y+2;yy++)for(let xx=v.x-2;xx<=v.x+2;xx++){if(Math.abs(xx-v.x)<2&&Math.abs(yy-v.y)<2)continue;if(xx<0||yy<0||xx>=GW||yy>=GH)continue;if(l[yy*GW+xx]>0.004)heat++;}
+  if(heat>0){d+=dt*0.012*heat;v.hot=1;}else v.hot=0;
+  if(d>0){v.hp-=d;S.hurt+=d;v.flash=1;if(Math.random()<dt*3){AU.hurt();shake=Math.max(shake,3);}if(!v.warned){v.warned=true;toast(lv>0.002||v.hot?'Lava is scorching a village!':'A village is flooding!');}}
+  v.flash=Math.max(0,v.flash-dt*2);
+  if(v.hp<=0){v.lost=true;v.hp=0;AU.lost();shake=12;burst(v.x+0.5,v.y+0.5,40,'#d9a05a',100,1.2,4,40);
+   if(S.endless)loseLife('A village was lost');else{endLevel(false,'A village was lost. Keep water and lava off villages.');return;}}
+ }
+ if(S.steamAcc>0.02){const n=Math.min(6,Math.ceil(S.steamAcc*40));S.steamAcc=0;
+  // find steam cells
+  for(let k=0;k<n;k++){const i=Math.floor(Math.random()*N);if(G.hard[i]===1){} }
+  if(Math.random()<0.25)AU.steam();
+ }
+ // steam puffs where lava meets water
+ if(Math.random()<0.5){for(let k=0;k<30;k++){const i=Math.floor(Math.random()*N);if(G.l[i]>0.002&&G.w[i]>0.001){const x=i%GW,y=(i/GW)|0;const [sx,sy]=cellXY(x+0.5,y+0.5);FX.push({x:sx,y:sy,vx:(Math.random()-0.5)*14,vy:-26-Math.random()*20,life:1.2,max:1.2,col:'rgba(235,240,245,0.7)',sz:5+Math.random()*4,g:-10,puff:1});}}}
+ // vents warnings & rain
+ for(const v of S.vents){if(v.period){const ph=(S.t+v.phase)%v.period;if(ph<dt*1.01){AU.rumble();shake=Math.max(shake,7);toast('Eruption!');}}}
+ for(const r of S.rains){if(S.t>=r.t-4&&S.t-dt<r.t-4)toast('Storm coming!');if(S.t>=r.t&&S.t-dt<r.t)AU.thunder();}
+ if(S.endless){endlessEvents(dt);}
+ else{
+  if(S.harvests>=S.goal&&!S.ended){endLevel(true);return;}
+  if(S.t>=S.season&&!S.ended){endLevel(false,'The season ended before the harvest goal. Get water to fields sooner.');return;}
+ }
+}
+function loseLife(why){S.lives--;toast(why+'!');if(S.lives<=0&&!S.ended)endLevel(false,why+'. No lives left.');}
+
+// ================= endless
+function buildEndless(seed){
+ const r=mulberry(seed);
+ B.base(seed,0.86,0.1,0.05);
+ const sx=8+Math.floor(r()*32);B.groove([[sx,2],[sx+(r()-0.5)*16,36],[8+r()*32,72]],0.08,3.3);
+ B.spring(sx,4,0.5);
+ B.field(clamp(sx+(r()<0.5?-12:12),5,42),30+Math.floor(r()*10));
+ B.village(8+Math.floor(r()*32),56+Math.floor(r()*8));
+}
+function freeSpot(y0,y1){for(let k=0;k<80;k++){const x=4+Math.floor(Math.random()*40),y=y0+Math.floor(Math.random()*(y1-y0));let ok=true;
+ for(let yy=y-3;yy<=y+3&&ok;yy++)for(let xx=x-3;xx<=x+3;xx++){const i=yy*GW+xx;if(G.occ[i]||G.sea[i]||G.w[i]>0.01||G.l[i]>0.001){ok=false;break;}}
+ for(const s of S.springs.concat(S.vents))if(Math.hypot(s.x-x,s.y-y)<6)ok=false;
+ if(ok)return[x,y];}return null;}
+function endlessEvents(dt){
+ S.nextEv-=dt;if(S.nextEv>0)return;S.evN++;S.nextEv=Math.max(22,42-S.evN*1.5);
+ const k=S.evN%5;
+ if(k===1||k===3){const p=freeSpot(16,62);if(p){B.field(p[0],p[1]);G.h0.set(G.h);toast('A new field was planted');}}
+ else if(k===2){const p=freeSpot(3,14);if(p){B.spring(p[0],p[1],0.35+Math.random()*0.2);toast('A new spring bubbles up');}}
+ else if(k===4){if(S.evN>5&&Math.random()<0.6){const p=freeSpot(3,14);if(p){B.vent(p[0],p[1],0.05+S.evN*0.002);toast('A lava vent opened!');AU.rumble();shake=6;}}else{S.rains.push({t:S.t+5,d:7,r:0.004});}}
+ else{const p=freeSpot(40,64);if(p&&S.villages.filter(v=>!v.lost).length<4){B.village(p[0],p[1]);G.h0.set(G.h);toast('Settlers built a village');}}
+}
+
+// ================= end
+function starsFor(){let s=1;if(S.drowned===0&&S.hurt<0.001)s++;if(S.season-S.t>=S.season*0.35)s++;return s;}
+let LI=0,mode='title';
+function endLevel(win,why){
+ if(S.ended)return;S.ended=true;mode='result';
+ const st=win&&!S.endless?starsFor():0;
+ $('hud').classList.add('hide');$('bar').classList.add('hide');$('tut').classList.add('hide');
+ let html='';const row=(a,b)=>html+=`<div class="stat"><span>${a}</span><b>${b}</b></div>`;
+ if(S.endless){
+  const nb=S.score>SV.endBest;if(nb){SV.endBest=S.score;}SV.coins+=S.score*2;save();
+  $('rTitle').textContent=nb?'New best season!':'The valley rests';$('rStars').innerHTML='';
+  $('rWhy').textContent=why||'';row('Harvests',S.score);row('Best',SV.endBest);row('Time survived',fmt(S.t));row('Earth moved',S.moved.toFixed(1));row('Coins earned',S.score*7);
+  $('rNext').textContent='Play again';$('rNext').classList.remove('dis');
+ }else{
+  const k='L'+LI;const prev=SV.stars[k]||0;let bonus=0;
+  if(win){AU.win();if(st>prev){bonus=(st-prev)*15;SV.stars[k]=st;SV.coins+=bonus;}
+   const tt=Math.round(S.t);if(!SV.best[k]||tt<SV.best[k])SV.best[k]=tt;save();}
+  $('rTitle').textContent=win?(st===3?'Perfect harvest!':'Harvest home!'):'The valley failed';
+  $('rStars').innerHTML=win?[0,1,2].map(i=>`<span class="${i<st?'st-on':'st-off'}">\u2605</span>`).join(''):'';
+  $('rWhy').textContent=win?starHint(st):why;
+  row('Harvests',S.harvests+' / '+S.goal);row('Season used',fmt(S.t)+' of '+fmt(S.season));row('Crops drowned or burned',S.drowned);
+  row('Village damage',Math.round(S.hurt*100)+'%');row('Earth moved',S.moved.toFixed(1));if(S.cooled>0.05)row('Lava cooled to stone',S.cooled.toFixed(1));
+  row('Coins',`+${S.harvests*5+bonus}`);
+  const hasNext=LI<LEVELS.length-1;$('rNext').textContent=win?(hasNext?'Next valley':'Back to valleys'):'Try again';
+ }
+ $('rStats').innerHTML=html;
+ setTimeout(()=>show('result'),win?700:900);
+ S.win=win;
+}
+function starHint(st){if(st===3)return'All three stars. Superb waterwork.';const m=[];if(!(S.drowned===0&&S.hurt<0.001))m.push('never drown a crop or hurt a village');if(!(S.season-S.t>=S.season*0.35))m.push('finish with 35% of the season left');return'For more stars: '+m.join(', and ')+'.';}
+function fmt(t){t=Math.max(0,Math.round(t));return Math.floor(t/60)+':'+String(t%60).padStart(2,'0');}
+
+// ================= view & render
+const cv=$('c'),cx=cv.getContext('2d');
+const VIEW={w:0,h:0,dpr:1,cs:8,ox:0,oy:0};
+const RS=3,RW=GW*RS,RH=GH*RS;
+const off=document.createElement('canvas');off.width=RW;off.height=RH;const ox2=off.getContext('2d');const img=ox2.createImageData(RW,RH);
+const shade=new Float32Array(N),rmask=new Float32Array(N),hmask=new Float32Array(N);
+function resize(){VIEW.dpr=Math.min(2,window.devicePixelRatio||1);VIEW.w=innerWidth;VIEW.h=innerHeight;cv.width=VIEW.w*VIEW.dpr;cv.height=VIEW.h*VIEW.dpr;cv.style.width=VIEW.w+'px';cv.style.height=VIEW.h+'px';
+ const top=playing()?62:0,bot=playing()?82:0;const aw=VIEW.w,ah=VIEW.h-top-bot;
+ VIEW.cs=Math.min(aw/GW,ah/GH);if(!playing())VIEW.cs=Math.max(VIEW.w/GW,VIEW.h/GH);
+ VIEW.ox=(VIEW.w-GW*VIEW.cs)/2;VIEW.oy=top+(ah-GH*VIEW.cs)/2;}
+function playing(){return mode==='play'||mode==='pause'||mode==='intro'||mode==='result';}
+addEventListener('resize',resize);
+const PALS=[
+ {name:'Meadow',need:0,st:[[0,[214,196,140]],[0.18,[150,176,96]],[0.45,[96,146,74]],[0.7,[120,128,86]],[0.95,[198,194,176]]],con:[40,50,30],water:[[120,210,225],[22,80,150]]},
+ {name:'Atlas',need:8,st:[[0,[236,222,180]],[0.3,[222,200,150]],[0.6,[200,170,120]],[0.95,[170,135,95]]],con:[110,70,40],water:[[120,180,200],[50,90,140]]},
+ {name:'Dusk',need:18,st:[[0,[90,80,120]],[0.3,[70,90,110]],[0.6,[60,70,90]],[0.95,[120,110,140]]],con:[220,200,255],water:[[130,230,255],[40,90,200]]}
+];
+const RAMP=new Uint8Array(256*3);
+function buildRamp(){const st=PALS[SV.pal].st;for(let k=0;k<256;k++){const v=k/255*1.1-0.05;let a=st[0],b=st[st.length-1];for(let q=0;q<st.length-1;q++){if(v>=st[q][0]&&v<=st[q+1][0]){a=st[q];b=st[q+1];break;}}
+ const t=b[0]===a[0]?0:clamp((v-a[0])/(b[0]-a[0]),0,1);for(let c=0;c<3;c++)RAMP[k*3+c]=lerp(a[1][c],b[1][c],t);}}
+buildRamp();
+function renderMap(time){
+ const h=G.h,w=G.w,l=G.l,d=img.data,P=PALS[SV.pal],con=P.con,ws=P.water[0],wd=P.water[1];
+ for(let y=0;y<GH;y++)for(let x=0;x<GW;x++){const i=y*GW+x;const a=h[y*GW+Math.max(0,x-1)],b=h[y*GW+Math.min(GW-1,x+1)],c=h[Math.max(0,y-1)*GW+x],e=h[Math.min(GH-1,y+1)*GW+x];shade[i]=(a-b)*1.2+(c-e)*1.6;rmask[i]=(G.rk[i]>0&&G.rk[i]>=h[i]-0.004)?1:0;hmask[i]=G.hard[i]>0.9?1:(G.hard[i]>0.5?0.5:0);}
+ for(let py=0;py<RH;py++){const gy=(py+0.5)/RS-0.5;const y0=clamp(Math.floor(gy),0,GH-1),y1=Math.min(GH-1,y0+1),fy=clamp(gy-y0,0,1);
+  for(let px=0;px<RW;px++){const gx=(px+0.5)/RS-0.5;const x0=clamp(Math.floor(gx),0,GW-1),x1=Math.min(GW-1,x0+1),fx=clamp(gx-x0,0,1);
+   const i00=y0*GW+x0,i10=y0*GW+x1,i01=y1*GW+x0,i11=y1*GW+x1;
+   const w00=(1-fx)*(1-fy),w10=fx*(1-fy),w01=(1-fx)*fy,w11=fx*fy;
+   const bl=(A)=>A[i00]*w00+A[i10]*w10+A[i01]*w01+A[i11]*w11;
+   const hh=bl(h),ww=bl(w),ll=bl(l),sh=bl(shade);
+   const ci=fy<0.5?(fx<0.5?i00:i10):(fx<0.5?i01:i11);
+   const k=clamp(Math.round((hh+0.05)/1.1*255),0,255);
+   let r=RAMP[k*3],g=RAMP[k*3+1],bb=RAMP[k*3+2];
+   const dh=hh-bl(G.h0);
+   if(dh<-0.008){const t=clamp(-dh*10,0,0.65);r=lerp(r,118,t);g=lerp(g,84,t);bb=lerp(bb,54,t);}
+   else if(dh>0.008){const t=clamp(dh*8,0,0.6);r=lerp(r,176,t);g=lerp(g,134,t);bb=lerp(bb,86,t);}
+   const rm=bl(rmask),hm=bl(hmask);
+   if(rm>0.02){const t=rm*0.62;r=lerp(r,150,t);g=lerp(g,148,t);bb=lerp(bb,140,t);}
+   if(hm>0.02){const t=hm*0.82;const sp=((px*7+py*13)%11)<1?30:0;r=lerp(r,44+sp,t);g=lerp(g,40+sp,t);bb=lerp(bb,48+sp,t);}
+   const s=clamp(1+sh*6,0.7,1.3);r*=s;g*=s;bb*=s;
+   const cvv=hh*16,fr=cvv-Math.floor(cvv);if(fr<0.07){r=lerp(r,con[0],0.22);g=lerp(g,con[1],0.22);bb=lerp(bb,con[2],0.22);}
+   if(ww>0.0015){const dd=clamp(ww*7,0,1);let wr=lerp(ws[0],wd[0],dd),wg=lerp(ws[1],wd[1],dd),wb=lerp(ws[2],wd[2],dd);
+    const fl=bl(G.flow);const sp=Math.sin(time*4+px*0.53+py*0.37)*Math.sin(time*2.3-px*0.2+py*0.6);const spark=clamp(fl*0.9,0,1)*sp*28+(sp>0.85?18:0);
+    wr+=spark;wg+=spark;wb+=spark;const al=clamp((ww-0.0015)*90,0,1)*clamp(0.5+ww*8,0,0.9);r=lerp(r,wr,al);g=lerp(g,wg,al);bb=lerp(bb,wb,al);}
+   if(ll>0.0015){const dd=clamp(ll*10,0,1);const lfade=clamp((ll-0.0015)*120,0,1);const n=Math.sin(px*0.47+time*0.8+Math.sin(py*0.3))*Math.sin(py*0.4-time*0.5);const crust=n>0.15?Math.min(0.5,(n-0.15)*0.9):0;
+    let lr=lerp(225,255,dd),lg=lerp(70,175,dd)*(1-crust),lb=lerp(20,50,dd)*(1-crust);lr*=1-crust*0.45;const al=lfade*clamp(0.6+ll*30,0,1);r=lerp(r,lr,al);g=lerp(g,lg,al);bb=lerp(bb,lb,al);}
+   const o=(py*RW+px)*4;d[o]=r;d[o+1]=g;d[o+2]=bb;d[o+3]=255;}}
+ ox2.putImageData(img,0,0);
+}
+function rr(x,y,w,h,r){cx.beginPath();cx.moveTo(x+r,y);cx.arcTo(x+w,y,x+w,y+h,r);cx.arcTo(x+w,y+h,x,y+h,r);cx.arcTo(x,y+h,x,y,r);cx.arcTo(x,y,x+w,y,r);cx.closePath();}
+function draw(time,dt){
+ const dpr=VIEW.dpr;cx.setTransform(dpr,0,0,dpr,0,0);
+ cx.fillStyle='#16231f';cx.fillRect(0,0,VIEW.w,VIEW.h);
+ let sx=0,sy=0;if(shake>0){sx=(Math.random()-0.5)*shake;sy=(Math.random()-0.5)*shake;shake=Math.max(0,shake-dt*30);}
+ cx.save();cx.translate(sx,sy);
+ if(!S)return cx.restore();
+ renderMap(time);
+ cx.imageSmoothingEnabled=true;cx.imageSmoothingQuality='high';
+ const cs=VIEW.cs,OX=VIEW.ox,OY=VIEW.oy;
+ cx.drawImage(off,OX,OY,GW*cs,GH*cs);
+ // rain overlay
+ if(S.raining){cx.strokeStyle='rgba(200,225,255,0.35)';cx.lineWidth=1;cx.beginPath();for(let k=0;k<80;k++){const x=Math.random()*VIEW.w,y=Math.random()*VIEW.h;cx.moveTo(x,y);cx.lineTo(x-3,y+12);}cx.stroke();cx.fillStyle='rgba(20,40,60,0.15)';cx.fillRect(0,0,VIEW.w,VIEW.h);}
+ // springs
+ for(const s of S.springs){const X=OX+(s.x+1)*cs,Y=OY+(s.y+1)*cs;for(let k=0;k<3;k++){const p=((time*0.8+k/3)%1);cx.strokeStyle=`rgba(200,240,255,${0.7*(1-p)})`;cx.lineWidth=2;cx.beginPath();cx.arc(X,Y,cs*(0.6+p*2.2),0,7);cx.stroke();}
+  cx.fillStyle='#dff6ff';cx.beginPath();cx.arc(X,Y,cs*0.55,0,7);cx.fill();}
+ // vents
+ for(const v of S.vents){const X=OX+(v.x+1)*cs,Y=OY+(v.y+1)*cs;let act=1;if(v.period){const ph=(S.t+v.phase)%v.period;act=ph<v.dur?1:0.25;}
+  const gr=cx.createRadialGradient(X,Y,0,X,Y,cs*3.5);gr.addColorStop(0,`rgba(255,160,60,${0.6*act+0.1})`);gr.addColorStop(1,'rgba(255,80,20,0)');cx.fillStyle=gr;cx.beginPath();cx.arc(X,Y,cs*3.5,0,7);cx.fill();
+  cx.fillStyle='#2a1c18';cx.beginPath();cx.arc(X,Y,cs*1.1,0,7);cx.fill();cx.fillStyle=act>0.5?'#ffb347':'#7a3a1a';cx.beginPath();cx.arc(X,Y,cs*0.6,0,7);cx.fill();
+  if(v.warn>0){cx.strokeStyle=`rgba(255,70,40,${0.4+0.5*Math.abs(Math.sin(time*8))})`;cx.lineWidth=3;cx.beginPath();cx.arc(X,Y,cs*(5-v.warn*3.5),0,7);cx.stroke();}
+  if(act>0.5&&Math.random()<0.4)FX.push({x:X,y:Y,vx:(Math.random()-0.5)*50,vy:-40-Math.random()*50,life:0.7,max:0.7,col:'#ffc35a',sz:2.5,g:140});}
+ // fields
+ for(const f of S.fields){const X=OX+(f.x-1)*cs,Y=OY+(f.y-1)*cs,W=3*cs;
+  cx.save();if(f.flash>0){cx.shadowColor='rgba(255,230,120,0.9)';cx.shadowBlur=18*f.flash;}
+  rr(X+1,Y+1,W-2,W-2,cs*0.6);cx.fillStyle=f.gone?'#3a2e26':(f.wet?'#6b4a2c':'#8d6a44');cx.fill();cx.restore();
+  cx.lineWidth=1.5;cx.strokeStyle=f.gone?'#22180f':'#4b331c';rr(X+1,Y+1,W-2,W-2,cs*0.6);cx.stroke();
+  if(!f.gone){const g=f.prog;for(let r=0;r<3;r++)for(let c=0;c<3;c++){const px=X+cs*(0.5+c),py=Y+cs*(0.5+r);const s=cs*(0.12+0.32*g);
+    cx.fillStyle=g>0.85?'#e8c34a':(f.wet?'#7fcf52':'#a3a75a');cx.beginPath();cx.ellipse(px,py,s*0.7,s,0,0,7);cx.fill();}
+   cx.strokeStyle='rgba(0,0,0,0.35)';cx.lineWidth=4;cx.beginPath();cx.arc(X+W/2,Y+W/2,W*0.72,0,7);cx.stroke();
+   cx.strokeStyle='#f7d36a';cx.lineWidth=3;cx.beginPath();cx.arc(X+W/2,Y+W/2,W*0.72,-Math.PI/2,-Math.PI/2+f.prog*Math.PI*2);cx.stroke();
+   const ix=X+W/2,iy=Y-cs*0.9;
+   if(f.wetLv>0.05){drawIcon('drown',ix,iy,time);}else if(!f.wet){drawIcon('dry',ix,iy,time);}
+  }else{cx.fillStyle='#ff9a5a';cx.font=`bold ${Math.round(cs*1.4)}px sans-serif`;cx.textAlign='center';cx.fillText('x',X+W/2,Y+W*0.68);}
+ }
+ // villages
+ for(const v of S.villages){const X=OX+(v.x-1)*cs,Y=OY+(v.y-1)*cs,W=3*cs;
+  if(v.lost){cx.fillStyle='#4a3a2e';rr(X+2,Y+W*0.5,W-4,W*0.4,3);cx.fill();continue;}
+  cx.fillStyle='rgba(0,0,0,0.25)';rr(X,Y+2,W,W,cs*0.5);cx.fill();
+  const hs=[[0.25,0.55],[0.72,0.45],[0.5,0.85]];
+  for(const[hx,hy]of hs){const px=X+W*hx,py=Y+W*hy,s=cs*0.8;cx.fillStyle=v.flash>0&&Math.sin(time*30)>0?'#ff7b6b':'#efd8a8';cx.fillRect(px-s*0.7,py-s*0.4,s*1.4,s*0.9);
+   cx.fillStyle='#b34a32';cx.beginPath();cx.moveTo(px-s*0.95,py-s*0.35);cx.lineTo(px,py-s*1.15);cx.lineTo(px+s*0.95,py-s*0.35);cx.closePath();cx.fill();
+   cx.fillStyle='#5a3a24';cx.fillRect(px-s*0.15,py+s*0.05,s*0.3,s*0.45);}
+  if(v.hp<1){cx.fillStyle='rgba(0,0,0,0.5)';cx.fillRect(X,Y+W+2,W,4);cx.fillStyle=v.hp>0.5?'#8fd17a':v.hp>0.25?'#f3c35b':'#ff6b5b';cx.fillRect(X,Y+W+2,W*v.hp,4);}
+ }
+ // tutorial guide
+ drawTutGuide(time);
+ // brush
+ if(PTR.down&&mode==='play'){const R=brushR()*cs;cx.strokeStyle=tool===0?'rgba(255,205,110,0.95)':'rgba(160,240,130,0.95)';cx.lineWidth=2.5;cx.setLineDash([6,4]);cx.beginPath();cx.arc(PTR.x,PTR.y,R,0,7);cx.stroke();cx.setLineDash([]);
+  cx.fillStyle=tool===0?'rgba(255,205,110,0.12)':'rgba(160,240,130,0.12)';cx.fill();}
+ // particles
+ for(let k=FX.length-1;k>=0;k--){const p=FX[k];p.life-=dt;if(p.life<=0){FX.splice(k,1);continue;}p.vy+=p.g*dt;p.x+=p.vx*dt;p.y+=p.vy*dt;const a=clamp(p.life/p.max,0,1);
+  if(p.txt){cx.globalAlpha=a;cx.font='bold 15px sans-serif';cx.textAlign='center';cx.fillStyle='#000';cx.fillText(p.txt,p.x+1,p.y+1);cx.fillStyle=p.col;cx.fillText(p.txt,p.x,p.y);cx.globalAlpha=1;continue;}
+  cx.globalAlpha=p.puff?a*0.6:a;cx.fillStyle=p.col;cx.beginPath();cx.arc(p.x,p.y,p.puff?p.sz*(2-a):p.sz,0,7);cx.fill();cx.globalAlpha=1;}
+ // tide marker
+ if(S.tide){const hi=S.seaLevel;cx.fillStyle='rgba(14,24,21,0.7)';rr(OX+6,OY+GH*cs-34,104,24,8);cx.fill();cx.fillStyle='#bfe8ff';cx.font='bold 12px sans-serif';cx.textAlign='left';
+  const ph=(S.t%S.tide.period)/S.tide.period;cx.fillText((ph<0.5?'Tide rising ':'Tide falling ')+Math.round((hi-S.tide.base)/S.tide.amp*100)+'%',OX+12,OY+GH*cs-18);}
+ cx.restore();
+}
+function drawIcon(k,x,y,time){const b=Math.sin(time*5)*2;cx.save();cx.translate(x,y+b);cx.fillStyle='rgba(14,24,21,0.85)';cx.beginPath();cx.arc(0,0,9,0,7);cx.fill();
+ if(k==='dry'){cx.fillStyle='#7cc8ff';cx.beginPath();cx.moveTo(0,-6);cx.quadraticCurveTo(6,1,0,6);cx.quadraticCurveTo(-6,1,0,-6);cx.fill();cx.strokeStyle='#ff8a5b';cx.lineWidth=1.6;cx.beginPath();cx.moveTo(-6,6);cx.lineTo(6,-6);cx.stroke();}
+ else{cx.strokeStyle='#9fe0ff';cx.lineWidth=2;cx.beginPath();for(let r=-1;r<=1;r+=2){cx.moveTo(-6,r*2.5);cx.quadraticCurveTo(-3,r*2.5-3,0,r*2.5);cx.quadraticCurveTo(3,r*2.5+3,6,r*2.5);}cx.stroke();}
+ cx.restore();}
+
+// ================= tutorial
+const TUT={
+ 1:[{txt:'<b>Goal: bring in 2 harvests.</b> Water flows downhill. Your field (bottom left) is dry because the stream runs past it.<br><b>Drag along the dotted line</b> to dig a channel from the stream to the field.',path:[[24.5,30],[19,35],[14,40.5],[12.5,42.5]],tool:0},
+  {txt:'Water is reaching the field. <b>Crops grow while water touches the edge of the field.</b> The gold ring fills as they grow. If water piles up on top of the field, the crop drowns.'},
+  {txt:'Harvest! <b>Grow 1 more to finish.</b> Tip: if a channel floods the field, switch to <b>Raise</b> and pile earth to build a bank.'}],
+ 2:[{txt:'<b>Goal: 3 harvests, and keep the village dry.</b> First dig a channel to the field, like before.',path:[[30,26],[24,29],[17,33],[14,35]],tool:0},
+  {txt:'Now the village. Tap <b>Raise</b> and drag across the stream below your new channel to build a dam. You can only pile earth you have dug.',path:[[26,31],[30,31],[34,31]],tool:1},
+  {txt:'Nice. Watch the village: if water reaches it again, add more earth to the dam.'}]
+};
+function tutUpdate(dt){
+ const T=TUT[S.def.tut];if(!T){$('tut').classList.add('hide');return;}
+ const f=S.fields[0];
+ if(S.def.tut===1){if(S.tutStep===0&&f.wet)S.tutStep=1;}
+ if(S.def.tut===2){if(S.tutStep===0&&f.wet)S.tutStep=1;
+  if(S.tutStep===1){let dam=0;for(let x=25;x<36;x++)for(let y=28;y<36;y++){const i=y*GW+x;dam=Math.max(dam,G.h[i]-G.h0[i]);}if(dam>0.05)S.tutStep=2;}
+  if(S.tutStep===2){S.tutHide=(S.tutHide||0)+dt;}}
+ if(S.def.tut===1&&S.tutStep===1){S.tutHide=0;}
+ if(S.def.tut===1&&S.tutStep===3)S.tutStep=2,S.tutShow3=true;
+ const st=Math.min(S.tutStep,T.length-1);const it=T[st];
+ if(S.tutLast!==st){S.tutLast=st;$('tutBox').innerHTML=it.txt;$('tut').classList.remove('hide');}
+ if(S.def.tut===2&&S.tutStep===2&&S.tutHide>7)$('tut').classList.add('hide');
+}
+function drawTutGuide(time){
+ if(!S||!S.def.tut||mode!=='play')return;const T=TUT[S.def.tut];const it=T[Math.min(S.tutStep,T.length-1)];if(!it.path)return;
+ const cs=VIEW.cs,OX=VIEW.ox,OY=VIEW.oy;const pts=it.path.map(p=>[OX+p[0]*cs,OY+p[1]*cs]);
+ cx.strokeStyle=it.tool===1?'rgba(170,255,140,0.9)':'rgba(255,235,160,0.95)';cx.lineWidth=3;cx.setLineDash([7,7]);cx.lineDashOffset=-time*30;cx.beginPath();pts.forEach((p,k)=>k?cx.lineTo(p[0],p[1]):cx.moveTo(p[0],p[1]));cx.stroke();cx.setLineDash([]);
+ if(PTR.down)return;
+ // hand
+ const tt=(time*0.6)%1.3;const u=clamp(tt,0,1);let L=0;const seg=[];for(let k=0;k<pts.length-1;k++){const d=Math.hypot(pts[k+1][0]-pts[k][0],pts[k+1][1]-pts[k][1]);seg.push(d);L+=d;}
+ let rem=u*L,k=0;while(k<seg.length-1&&rem>seg[k]){rem-=seg[k];k++;}const a=pts[k],b=pts[k+1],q=seg[k]?rem/seg[k]:0;const hx=lerp(a[0],b[0],q),hy=lerp(a[1],b[1],q);
+ cx.globalAlpha=tt>1?0.3:0.95;cx.fillStyle='#fff';cx.strokeStyle='#2a2414';cx.lineWidth=2;cx.beginPath();cx.arc(hx,hy,11,0,7);cx.fill();cx.stroke();cx.fillStyle='rgba(255,255,255,0.35)';cx.beginPath();cx.arc(hx,hy,18,0,7);cx.fill();cx.globalAlpha=1;
+}
+
+// ================= input
+const PTR={down:false,x:0,y:0,id:null};let tool=0;let sfxT=0;
+cv.addEventListener('pointerdown',e=>{if(mode!=='play')return;AU.resume();PTR.down=true;PTR.id=e.pointerId;PTR.x=e.clientX;PTR.y=e.clientY;try{cv.setPointerCapture(e.pointerId);}catch(_){}e.preventDefault();});
+cv.addEventListener('pointermove',e=>{if(!PTR.down||e.pointerId!==PTR.id)return;PTR.x=e.clientX;PTR.y=e.clientY;e.preventDefault();});
+const up=e=>{if(e.pointerId===PTR.id){PTR.down=false;PTR.id=null;}};
+cv.addEventListener('pointerup',up);cv.addEventListener('pointercancel',up);
+document.addEventListener('touchmove',e=>{if(e.target===cv)e.preventDefault();},{passive:false});
+function applyBrush(gx,gy,tl,dt){
+ const R=brushR(),sp=digSp();let moved=0;let fullHit=false;
+ const x0=Math.max(0,Math.floor(gx-R)),x1=Math.min(GW-1,Math.ceil(gx+R)),y0=Math.max(0,Math.floor(gy-R)),y1=Math.min(GH-1,Math.ceil(gy+R));
+ for(let y=y0;y<=y1;y++)for(let x=x0;x<=x1;x++){const i=y*GW+x;const d2=(x+0.5-gx)**2+(y+0.5-gy)**2;if(d2>R*R)continue;if(G.occ[i]||G.sea[i])continue;
+  const fall=1-d2/(R*R);let a=sp*fall*dt*0.5;
+  if(tl===0){if(G.hard[i]>0.5)a*=0.35;a=Math.min(a,G.h[i]-G.rk[i],S.cap-S.bucket);if(G.rk[i]===0)a=Math.min(a,G.h[i]+0.05);if(a<=0){if(S.cap-S.bucket<=0.001)fullHit=true;continue;}G.h[i]-=a;S.bucket+=a;moved+=a;}
+  else{a=Math.min(a,S.bucket,1.25-G.h[i]);if(a<=0)continue;G.h[i]+=a;S.bucket-=a;moved+=a;
+   // pushing earth into water displaces it a little
+  }
+ }
+ S.moved+=moved;return {moved,fullHit};
+}
+function setTool(t){tool=t;$('tDig').classList.toggle('on',t===0);$('tRaise').classList.toggle('on',t===1);AU.click();}
+$('tDig').onclick=()=>setTool(0);$('tRaise').onclick=()=>setTool(1);
+let speed=1;$('hSpeed').onclick=()=>{speed=speed===1?2:1;$('hSpeed').textContent=speed+'x';AU.click();};
+$('hPause').onclick=()=>{if(mode==='play')pauseGame();};
+function pauseGame(){mode='pause';PTR.down=false;$('paGoal').innerHTML=goalHTML(S.def,S.endless);show('pause');}
+
+// ================= toast
+let toastT=0;function toast(t){const e=$('toast');e.textContent=t;e.style.opacity=1;toastT=2.2;}
+
+// ================= screens
+const SCRS=['title','levels','shop','help','intro','pause','result'];
+function show(id){for(const s of SCRS)$(s).classList.toggle('hide',s!==id);}
+function hideAll(){for(const s of SCRS)$(s).classList.add('hide');}
+let titleState=null;
+function goTitle(){mode='title';$('hud').classList.add('hide');$('bar').classList.add('hide');$('tut').classList.add('hide');initLevel(LEVELS[2]);titleDemo();resize();show('title');refreshTitle();}
+function titleDemo(){// pre-carve something pretty
+ for(let k=0;k<400;k++)simStep(1/60);}
+function refreshTitle(){$('bMute').textContent='Sound: '+(SV.mute?'off':'on');const ts=totalStars();$('tStats').textContent=`Stars ${ts}/${LEVELS.length*3}  \u00b7  Coins ${SV.coins}`+(SV.endBest?`  \u00b7  Endless best ${SV.endBest}`:'');
+ const eu=unlocked(3)&&(SV.stars.L3||0)>0;$('bEndless').classList.toggle('dis',!eu);$('bEndless').textContent=eu?'Endless':'Endless (beat valley 4)';}
+function unlocked(i){if(i===0)return true;const d=LEVELS[i];if(totalStars()<REG[d.reg].need)return false;return (SV.stars['L'+(i-1)]||0)>0;}
+function goalHTML(d,endless){if(endless)return '<b>Goal:</b> keep the valley alive as long as you can. Every harvest scores a point. New fields, springs, villages, storms and lava vents keep arriving.<br><b>You lose a life</b> when a village is destroyed, a field burns, or a field stays dry for a full minute. Three lives.';
+ return `<b>Goal:</b> bring in <b>${d.goal} harvests</b> before the season ends (${fmt(d.season)}).<br><b>Fail if:</b> any village is destroyed, or time runs out.<br><b>Stars:</b> finish \u00b7 no crop drowned and no village hurt \u00b7 finish with 35% of the season left.`+(d.bucket?`<br>You start with some earth in your bucket.`:'');}
+function openIntro(i){LI=i;const d=LEVELS[i];mode='intro';initLevel(d);resize();
+ $('inReg').textContent=REG[d.reg].name+'  \u00b7  Valley '+(i+1);$('inName').textContent=d.name;$('inGoal').innerHTML=goalHTML(d);$('inNote').textContent=d.note;show('intro');}
+function startPlay(){hideAll();mode='play';toastT=0;$('toast').style.opacity=0;$('hud').classList.remove('hide');$('bar').classList.remove('hide');resize();setTool(0);S.tutLast=-1;
+ if(!S.def.tut)$('tut').classList.add('hide');SV.plays++;save();}
+function startEndless(){LI=-1;mode='intro';const seed=(Date.now()%100000)|0;const def={name:'Endless Season',reg:0,season:99999,goal:0,bucket:6,build(){buildEndless(seed);}};initLevel(def,true);resize();
+ $('inReg').textContent='Endless';$('inName').textContent='Endless Season';$('inGoal').innerHTML=goalHTML(def,true);$('inNote').textContent='The valley is random every time.';show('intro');}
+function renderLevels(){const ts=totalStars();$('lvStars').textContent=`Stars ${ts}/${LEVELS.length*3}`;let html='';
+ REG.forEach((r,ri)=>{html+=`<div class="reg">${r.name} ${r.need?`<span>needs ${r.need} stars</span>`:''}</div><div class="lvgrid">`;
+  LEVELS.forEach((d,i)=>{if(d.reg!==ri)return;const st=SV.stars['L'+i]||0;const u=unlocked(i);html+=`<button class="lv ${u?'':'lock'} ${st?'done':''}" data-i="${i}">${u?i+1:'\u{1F512}'}<small>${'\u2605'.repeat(st)}${'\u00b7'.repeat(3-st)}</small></button>`;});html+='</div>';});
+ $('lvList').innerHTML=html;$('lvList').querySelectorAll('.lv').forEach(b=>b.onclick=()=>{const i=+b.dataset.i;if(!unlocked(i)){AU.full();const d=LEVELS[i];toast(totalStars()<REG[d.reg].need?`Needs ${REG[d.reg].need} stars`:'Finish the previous valley');return;}AU.click();openIntro(i);});}
+const UPS=[{n:'Bigger bucket',d:'Carry more earth at once.',v:['12','18','26','36']},{n:'Wider shovel',d:'Your brush covers more ground.',v:['2.3','2.8','3.3','3.8']},{n:'Strong arms',d:'Dig and pile faster.',v:['1x','1.3x','1.6x','2x']}];
+const UPC=[40,100,180];
+function renderShop(){$('coinTxt').textContent=SV.coins+' coins';let html='';UPS.forEach((u,k)=>{const lv=SV.up[k];const c=UPC[lv];html+=`<div class="up"><div><b>${u.n}</b><br>${u.d} Now ${u.v[lv]}${lv<3?', next '+u.v[lv+1]:''}<br><span class="pips">${'\u25cf'.repeat(lv)}${'\u25cb'.repeat(3-lv)}</span></div><button data-k="${k}" class="${lv>=3||SV.coins<c?'dis':''}">${lv>=3?'Max':c+' coins'}</button></div>`;});
+ $('upList').innerHTML=html;$('upList').querySelectorAll('button').forEach(b=>b.onclick=()=>{const k=+b.dataset.k,lv=SV.up[k];if(lv>=3||SV.coins<UPC[lv]){AU.full();return;}SV.coins-=UPC[lv];SV.up[k]++;save();AU.harvest();renderShop();});
+ const ts=totalStars();$('palList').innerHTML=PALS.map((p,i)=>`<button data-i="${i}" class="${SV.pal===i?'on':''} ${ts<p.need?'dis':''}">${p.name}${ts<p.need?'<br>'+p.need+'\u2605':''}</button>`).join('');
+ $('palList').querySelectorAll('button').forEach(b=>b.onclick=()=>{const i=+b.dataset.i;if(ts<PALS[i].need){AU.full();return;}SV.pal=i;save();buildRamp();AU.click();renderShop();});}
+$('bPlay').onclick=()=>{AU.resume();AU.click();let i=0;while(i<LEVELS.length-1&&(SV.stars['L'+i]||0)>0&&unlocked(i+1))i++;openIntro(i);};
+$('bLevels').onclick=()=>{AU.resume();AU.click();renderLevels();show('levels');};
+$('bShop').onclick=()=>{AU.resume();AU.click();renderShop();show('shop');};
+$('bHelp').onclick=()=>{AU.resume();AU.click();show('help');};
+$('bEndless').onclick=()=>{AU.resume();if($('bEndless').classList.contains('dis')){AU.full();toast('Beat valley 4 to unlock');return;}AU.click();startEndless();};
+$('bMute').onclick=()=>{AU.resume();AU.setMute(!SV.mute);refreshTitle();};
+$('lvBack').onclick=()=>{AU.click();show('title');refreshTitle();};
+$('shBack').onclick=()=>{AU.click();show('title');refreshTitle();};
+let helpFrom='title';$('hpBack').onclick=()=>{AU.click();show(helpFrom);helpFrom='title';};
+$('inGo').onclick=()=>{AU.resume();AU.click();startPlay();};
+$('inBack').onclick=()=>{AU.click();goTitle();};
+$('paResume').onclick=()=>{AU.click();hideAll();mode='play';};
+$('paRestart').onclick=()=>{AU.click();if(S.endless)startEndless();else openIntro(LI);};
+$('paMap').onclick=()=>{AU.click();goTitle();};
+$('paMute').onclick=()=>{AU.setMute(!SV.mute);$('paMute').textContent='Sound: '+(SV.mute?'off':'on');};
+$('paHelp').onclick=()=>{helpFrom='pause';show('help');};
+$('rNext').onclick=()=>{AU.click();if(S.endless){startEndless();return;}if(!S.win){openIntro(LI);return;}if(LI<LEVELS.length-1&&unlocked(LI+1))openIntro(LI+1);else{goTitle();renderLevels();show('levels');}};
+$('rRetry').onclick=()=>{AU.click();if(S.endless)startEndless();else openIntro(LI);};
+$('rMap').onclick=()=>{AU.click();goTitle();renderLevels();show('levels');};
+document.addEventListener('visibilitychange',()=>{if(document.hidden&&mode==='play')pauseGame();});
+
+// ================= HUD
+function hud(){
+ if(S.endless){$('hName').textContent='Endless Season';$('hGoal').textContent='Harvests '+S.score;$('hTimeFill').style.width='100%';$('hLives').textContent='\u2665'.repeat(Math.max(0,S.lives))+' '+fmt(S.t);}
+ else{$('hName').textContent=(LI+1)+'. '+S.def.name;$('hGoal').textContent=`Harvests ${S.harvests}/${S.goal}`;const left=Math.max(0,S.season-S.t);$('hTimeFill').style.width=(left/S.season*100)+'%';$('hLives').textContent=fmt(left);}
+ const fr=S.bucket/S.cap;$('bFill').style.height=(fr*100)+'%';$('bTxt').innerHTML='Earth<br>'+Math.round(fr*100)+'%';$('bucket').classList.toggle('full',fr>0.995&&tool===0);
+}
+
+// ================= main loop
+let last=performance.now(),acc=0,titleT=0;
+function frame(now){
+ let dt=Math.min(0.05,(now-last)/1000);last=now;
+ if(toastT>0){toastT-=dt;if(toastT<=0)$('toast').style.opacity=0;}
+ if(mode==='play'&&S&&!S.ended){
+  const steps=speed;
+  for(let s=0;s<steps;s++){
+   if(PTR.down){const gx=(PTR.x-VIEW.ox)/VIEW.cs,gy=(PTR.y-VIEW.oy)/VIEW.cs;const r=applyBrush(gx,gy,tool,dt);sfxT-=dt;if(r.moved>0.0005&&sfxT<=0){sfxT=0.09;tool===0?AU.dig():AU.raise();if(Math.random()<0.6){const [px,py]=[PTR.x,PTR.y];FX.push({x:px+(Math.random()-0.5)*20,y:py+(Math.random()-0.5)*20,vx:(Math.random()-0.5)*60,vy:-60-Math.random()*40,life:0.5,max:0.5,col:tool===0?'#8a6239':'#b0884f',sz:2.5,g:260});}}
+    if(r.fullHit&&sfxT<=0){sfxT=0.5;AU.full();toast('Bucket full: switch to Raise to use the earth');}}
+   const sub=3;for(let k=0;k<sub;k++)simStep(dt/sub);
+   rules(dt);if(S.ended)break;
+  }
+  if(S.def.tut&&!S.ended)tutUpdate(dt);
+  hud();
+  let fl=0,lv=0;for(let i=0;i<N;i+=7){fl+=G.flow[i];lv+=G.l[i];}AU.amb(fl/40,lv/3);AU.tickMusic(dt);
+ }else if(mode==='title'&&S){titleT+=dt;simStep(dt/2);simStep(dt/2);AU.amb(0,0);}
+ else if(S&&(mode==='intro')){simStep(dt/2);}
+ if(S)draw(now/1000,dt);
+ requestAnimationFrame(frame);
+}
+// ================= test hooks
+window.RIV={perf(n=60){const t=performance.now();for(let k=0;k<n;k++)renderMap(k/60);return (performance.now()-t)/n;},tune(a,b,c,d){WG=a;WD=b;if(c)LG=c;if(d)LD=d;},get S(){return S},G,LEVELS,SV,initLevel,simStep,rules,applyBrush,openIntro,startPlay,get mode(){return mode},VIEW,setTool,startEndless,unlocked,totalStars,save,
+ run(sec,dt=1/60){for(let t=0;t<sec&&!S.ended;t+=dt){for(let k=0;k<3;k++)simStep(dt/3);rules(dt);}},
+ stroke(pts,tl,secPerCell=0.06,passes=1){for(let p=0;p<passes;p++){for(let k=0;k<pts.length-1;k++){const[a,b]=[pts[k],pts[k+1]];const L=Math.hypot(b[0]-a[0],b[1]-a[1]);const n=Math.max(1,Math.ceil(L*2));for(let q=0;q<=n;q++){const x=lerp(a[0],b[0],q/n),y=lerp(a[1],b[1],q/n);const T=secPerCell*0.5;for(let t=0;t<T;t+=1/60){applyBrush(x,y,tl,1/60);for(let s=0;s<3;s++)simStep(1/180);rules(1/60);if(S.ended)return;}}}}}
+};
+resize();goTitle();requestAnimationFrame(frame);
+</script></body></html>
