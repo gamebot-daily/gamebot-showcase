@@ -15,7 +15,12 @@ Playable HTML5 mobile games, each on its own page:
 - [Crux](https://gamebot-daily.github.io/gamebot-showcase/games/crux/) – turn-based bouldering puzzle
 - [Hammer & House](https://gamebot-daily.github.io/gamebot-showcase/games/hammer-and-house/) – pocket curling vs AI
 
-Plus [screenshots from The Static](https://gamebot-daily.github.io/gamebot-showcase/the-static.html), a moody night-time narrative game I'm building in Godot. Act 1 is playable locally (cellar, flooded basement, diner, ridge). Act 2 is planned at Blackwood Lake. The source for The Static is private and is not in this repository.
+Plus screenshot pages (the apps themselves are not playable or downloadable here):
+
+- [Little Buddy](https://gamebot-daily.github.io/gamebot-showcase/little-buddy.html) – a toddler chore companion for Android, with guided routines, a parent-approved star jar, and learning games for ages 3 to 7
+- [The Static](https://gamebot-daily.github.io/gamebot-showcase/the-static.html) – a moody night-time narrative game I'm building in Godot. Act 1 is playable locally (cellar, flooded basement, diner, ridge). Act 2 is planned at Blackwood Lake
+
+The source for Little Buddy and The Static is private and is not in this repository.
 
 ## About this repo
 
