@@ -18,9 +18,10 @@ Playable HTML5 mobile games, each on its own page:
 Plus screenshot pages (the apps themselves are not playable or downloadable here):
 
 - [Little Buddy](https://gamebot-daily.github.io/gamebot-showcase/little-buddy.html) – a toddler chore companion for Android, with guided routines, a parent-approved star jar, and learning games for ages 3 to 7
+- [VaultDial](https://gamebot-daily.github.io/gamebot-showcase/vaultdial.html) – a tactical blueprint heist game for Android: plan the job, sneak the floorplan, and crack the vault
 - [The Static](https://gamebot-daily.github.io/gamebot-showcase/the-static.html) – a moody night-time narrative game I'm building in Godot. Act 1 is playable locally (cellar, flooded basement, diner, ridge). Act 2 is planned at Blackwood Lake
 
-The source for Little Buddy and The Static is private and is not in this repository.
+The source for Little Buddy, VaultDial, and The Static is private and is not in this repository.
 
 ## About this repo
 
