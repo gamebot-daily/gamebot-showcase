@@ -773,7 +773,7 @@ function frame(now){const dt=Math.min(.05,(now-(lastT||now))/1000);lastT=now;tse
 // ---------- UI ----------
 const SCR=['title','map','shop','pause','win','fail'];
 function show(n){screen=n;for(const id of SCR)$(id).classList.toggle('hidden',id!==n);$('hud').classList.toggle('hidden',!(n==='play'||n==='pause'));$('gad').classList.toggle('hidden',!(n==='play'&&G&&G.s.gm));if(n!=='play'){held=false;pointers.clear();$('tip').classList.add('hidden')}
- if(n==='title')$('tInfo').textContent=`\u2605 ${totalStars()}/${LEVELS.length*3}   \u25cf ${S.coins}   Endless best ${S.endBest}m`;if(n==='map'){renderMap();setTimeout(checkUnlocks,300)}if(n==='shop')renderShop()}
+ if(n==='title')$('tInfo').textContent=`\u2605 ${totalStars()}/${LEVELS.length*3}   \u25cf ${S.coins}   Endless best ${S.endBest}m`;if(n==='map'){renderMap();setTimeout(checkUnlocks,300);try{$('mTabs').querySelector('.on').scrollIntoView({inline:'center',block:'nearest'})}catch(_){}}if(n==='shop')renderShop()}
 function renderMap(){const ts=totalStars();$('mInfo').innerHTML=`\u2605 ${ts}/${LEVELS.length*3} &nbsp; \u25cf ${S.coins} coins`;
  $('mTabs').innerHTML=BIOMES.map(b=>`<button class="tab${b.id===mapBiome?' on':''}${biomeOpen(b.id)?'':' lock'}" data-b="${b.id}">${biomeOpen(b.id)?'':'\u{1F512} '}${b.n}</button>`).join('');
  const B=BIOMES[mapBiome];const BR=bRange(mapBiome);let bs=0;for(let i=BR[0];i<BR[1];i++)bs+=lvRec(i).stars.reduce((a,c)=>a+c,0);const open=biomeOpen(mapBiome);
