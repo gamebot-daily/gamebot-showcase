@@ -1,0 +1,19 @@
+{
+  "name": "Quench: the light-switching puzzle",
+  "short_name": "Quench",
+  "description": "Tap a light to flip it and its neighbors. Switch every light off.",
+  "start_url": "./",
+  "scope": "./",
+  "id": "./",
+  "display": "fullscreen",
+  "display_override": ["fullscreen", "standalone"],
+  "orientation": "any",
+  "background_color": "#15171c",
+  "theme_color": "#15171c",
+  "categories": ["games", "puzzle"],
+  "icons": [
+    {"src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any"},
+    {"src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any"},
+    {"src": "icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable"}
+  ]
+}

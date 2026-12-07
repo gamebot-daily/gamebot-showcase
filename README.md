@@ -13,6 +13,7 @@ Playable HTML5 mobile games, each on its own page:
 - [Starlight Flippers](https://gamebot-daily.github.io/gamebot-showcase/games/starlight-flippers/) – art-deco neon pinball
 - [Riverwright](https://gamebot-daily.github.io/gamebot-showcase/games/riverwright/) – terrain-sculpting water strategy
 - [Crux](https://gamebot-daily.github.io/gamebot-showcase/games/crux/) – turn-based bouldering puzzle
+- [Quench](https://gamebot-daily.github.io/gamebot-showcase/games/quench/) – a retro handheld light puzzle: flip a light and its neighbors, switch them all off. 50 levels, hints, par and stars, installable on iOS and Android
 - [Hammer & House](https://gamebot-daily.github.io/gamebot-showcase/games/hammer-and-house/) – pocket curling vs AI
 
 Plus screenshot pages (the apps themselves are not playable or downloadable here):
