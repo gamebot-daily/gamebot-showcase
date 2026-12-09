@@ -199,10 +199,10 @@ if(typeof module!=='undefined')module.exports={SIM,mpos,windOn,prepLevel,simNew,
 const BIOMES=[
  {id:0,n:'Bamboo Forest',sub:'Learn the rope',gate:0,mech:'Lanterns, thorns and saws'},
  {id:1,n:'Lantern Rooftops',sub:'Festival night',gate:5,mech:'Drifting lanterns and taiko drums'},
- {id:2,n:'Waterfall Cliffs',sub:'Mist and stone',gate:14,mech:'Paper lanterns crumble, updrafts lift'},
- {id:3,n:'Storm Temple',sub:'Thunder and blades',gate:26,mech:'Paper blades cut the rope, gusts pulse'},
- {id:4,n:'Moon Peak',sub:'The final climb',gate:40,mech:'Spirit rings fling you forward'},
- {id:5,n:'Spirit River',sub:'Twilight waters',gate:45,mech:'Lily boats, spirit currents and torii winds. Gadgets help'}];
+ {id:2,n:'Waterfall Cliffs',sub:'Mist and stone',gate:10,mech:'Paper lanterns crumble, updrafts lift'},
+ {id:3,n:'Storm Temple',sub:'Thunder and blades',gate:18,mech:'Paper blades cut the rope, gusts pulse'},
+ {id:4,n:'Moon Peak',sub:'The final climb',gate:24,mech:'Spirit rings fling you forward'},
+ {id:5,n:'Spirit River',sub:'Twilight waters',gate:30,mech:'Lily boats, spirit currents and torii winds. Gadgets help'}];
 function A(x,y,o){return Object.assign({x,y},o||{})}
 function ml(x,y,dx,dy,p,o){return{x,y,m:{t:'l',dx,dy,p,o:o||0}}}
 function mc(x,y,r,p,o){return{x,y,m:{t:'c',r,p,o:o||0}}}
@@ -433,9 +433,9 @@ function save(){try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}}
 function lvRec(i){return S.lv[i]||(S.lv[i]={done:0,best:0,stars:[0,0,0],medal:0,plays:0})}
 function totalStars(){let n=0;for(const k in S.lv)n+=S.lv[k].stars.reduce((a,b)=>a+b,0);return n}
 function bRange(b){return b<5?[b*6,b*6+6]:[30,LEVELS.length]}
-const GADGETS=[{bit:1,n:'Air Dash',ic:'\u00bb',need:12,how:'Tap DASH in mid-air (or press D) to burst forward. It recharges whenever you grab a lantern or land.'},
- {bit:2,n:'Twin Rope',ic:'\u2937',need:24,how:'Tap ROPE (or press R) to fire a second rope and zip toward a far lantern ahead. Keep holding to swing from it.'},
- {bit:4,n:'Smoke Bomb',ic:'\u2601',need:36,how:'Tap SMOKE (or press S) to turn to mist for a moment. Blades, saws and thorns pass straight through you. Two per stage.'}];
+const GADGETS=[{bit:1,n:'Air Dash',ic:'\u00bb',need:6,how:'Tap DASH in mid-air (or press D) to burst forward. It recharges whenever you grab a lantern or land.'},
+ {bit:2,n:'Twin Rope',ic:'\u2937',need:14,how:'Tap ROPE (or press R) to fire a second rope and zip toward a far lantern ahead. Keep holding to swing from it.'},
+ {bit:4,n:'Smoke Bomb',ic:'\u2601',need:24,how:'Tap SMOKE (or press S) to turn to mist for a moment. Blades, saws and thorns pass straight through you. Two per stage.'}];
 function gadMask(){const t=totalStars();let m=0;for(const g of GADGETS)if(t>=g.need)m|=g.bit;return m}
 function biomeOpen(b){return totalStars()>=BIOMES[b].gate&&(b===0||!!(S.lv[b*6-1]&&S.lv[b*6-1].done))}
 function lvOpen(i){const b=LEVELS[i].b;if(!biomeOpen(b))return false;return i===bRange(b)[0]||!!(S.lv[i-1]&&S.lv[i-1].done)}
