@@ -1,0 +1,41 @@
+{
+  "name": "Tidekeeper: Coral Bay",
+  "short_name": "Tidekeeper",
+  "description": "You are the moon. Pull the tides to guide boats home, uncover sand paths and keep the village dry.",
+  "start_url": "./game.html?v=tk-r1",
+  "scope": "./",
+  "id": "./",
+  "display": "fullscreen",
+  "display_override": [
+    "fullscreen",
+    "standalone"
+  ],
+  "orientation": "portrait",
+  "background_color": "#1d2b64",
+  "theme_color": "#1d2b64",
+  "categories": [
+    "games",
+    "puzzle",
+    "kids"
+  ],
+  "icons": [
+    {
+      "src": "icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}

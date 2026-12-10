@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Tidekeeper · Steve's Games</title>
+  <meta name="description" content="Play Tidekeeper in the browser. You are the moon: pull the tides to guide boats, uncover sand paths and keep the village dry.">
+  <meta name="theme-color" content="#1d2b64">
+  <link rel="icon" href="../../favicon.svg" type="image/svg+xml">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="apple-touch-icon" href="apple-touch-icon.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500&family=Outfit:wght@400;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../../styles.css?v=play-fill">
+</head>
+<body class="play">
+  <header class="play-bar">
+    <a href="../../">Showcase</a>
+    <span class="title">Tidekeeper</span>
+  </header>
+  <div class="play-frame">
+    <iframe src="game.html?v=tk-r1" title="Tidekeeper" allow="autoplay"></iframe>
+  </div>
+  <script>
+    if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
+      window.addEventListener('load', function () { navigator.serviceWorker.register('sw.js').catch(function () {}); });
+    }
+  </script>
+</body>
+</html>
