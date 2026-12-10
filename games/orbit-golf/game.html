@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="theme-color" content="#ffd6c4">
-<meta name="og3-version" content="og3-r3-daily">
+<meta name="og3-version" content="og3-r4-tour">
 <title>Orbit Golf 3</title>
 <style>
 *{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
@@ -156,6 +156,22 @@ button.pk:active{transform:translateY(3px);box-shadow:0 1px 0 #e8b9a8}
 .crow b{font-size:14px}.crow span{opacity:.8}.crow i{font-style:normal;font-weight:bold;color:#6b4f86;white-space:nowrap}
 .crows{max-height:30vh;overflow-y:auto;touch-action:pan-y;margin:6px 0}
 .hist h3{font-size:13px;color:#6b4f86;margin:8px 0 0;text-align:left}
+
+/* og3-r4 tour */
+.crow.you{background:#ffe9a0;outline:2px solid #ffb938}
+.crow .rk{display:inline-block;width:20px;font-weight:bold;color:#e69a1a}
+.lbrows{max-height:40vh}
+.pod{display:flex;align-items:flex-end;justify-content:center;gap:6px;margin:10px 0 6px;height:200px}
+.pcol{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;min-width:0}
+.pname{font-size:12px;font-weight:bold;line-height:1.1;margin-bottom:2px;word-break:break-word}
+.pcol.you .pname{color:#e0526a}
+.psc{font-size:12px;opacity:.8;margin-bottom:3px}
+.blk{width:100%;border-radius:10px 10px 0 0;display:flex;align-items:flex-start;justify-content:center;padding-top:6px;height:var(--h);color:#fff;font-weight:bold;font-size:22px;text-shadow:0 2px 0 rgba(0,0,0,.2)}
+.blk.p1{background:linear-gradient(#ffd84d,#e6a41a)}.blk.p2{background:linear-gradient(#e3e8f2,#9aa6bd)}.blk.p3{background:linear-gradient(#f0b68a,#b8733a)}
+.screen.show .blk{animation:rise .8s cubic-bezier(.2,1.2,.4,1) both .2s}
+@keyframes rise{from{height:0}to{height:var(--h)}}
+.pk.lockd{opacity:.55}
+#tDaily{font-size:13px}.row .btn{min-width:0}
 </style>
 </head>
 <body>
@@ -187,7 +203,7 @@ button.pk:active{transform:translateY(3px);box-shadow:0 1px 0 #e8b9a8}
   <div class="menu">
     <button class="btn" id="tPlay">Play</button>
     <div class="row"><button class="btn mint sm" id="tRun">Cosmic Run</button><button class="btn alt sm" id="tCup">Daily Cup</button></div>
-    <button class="btn gold sm" id="tDaily">Daily Challenge</button>
+    <div class="row"><button class="btn sm" id="tTour">Tour</button><button class="btn gold sm" id="tDaily">Daily Challenge</button></div>
     <div class="row"><button class="btn alt sm" id="tShop">Shop</button><button class="btn ghost sm" id="tMute">Sound: On</button><button class="btn ghost sm" id="tMusic">Music: On</button></div>
   </div>
   <div class="info" id="tInfo"></div>
@@ -271,6 +287,35 @@ button.pk:active{transform:translateY(3px);box-shadow:0 1px 0 #e8b9a8}
     <p id="crNote"></p>
     <button class="btn mint" id="crAgain">Race Your Ghost</button>
     <button class="btn ghost" id="crMenu">Menu</button>
+  </div>
+</div>
+
+<div class="screen dim" id="tourhub">
+  <div class="card">
+    <h2>Tour</h2>
+    <p id="thSub"></p>
+    <div class="perks" id="thList"></div>
+    <button class="btn ghost sm" id="thBack">Back</button>
+  </div>
+</div>
+<div class="screen dim" id="lb">
+  <div class="card">
+    <h2 id="lbTitle"></h2>
+    <p id="lbSub"></p>
+    <div class="crows lbrows" id="lbRows"></div>
+    <p id="lbNote"></p>
+    <button class="btn mint" id="lbNext">Next Hole</button>
+  </div>
+</div>
+<div class="screen dim" id="podium">
+  <div class="card">
+    <h2 id="pdTitle"></h2>
+    <p id="pdSub"></p>
+    <div class="pod" id="pdPod"></div>
+    <div class="crows" id="pdRest"></div>
+    <p id="pdNote"></p>
+    <button class="btn mint" id="pdNext">Next</button>
+    <button class="btn ghost" id="pdMenu">Tour Menu</button>
   </div>
 </div>
 
@@ -422,6 +467,7 @@ let migrated=false;
   if(!save.daily||typeof save.daily!=='object')save.daily={last:'',streak:0,done:{}};if(!save.daily.done)save.daily.done={};
   if(!save.run||typeof save.run!=='object'||Array.isArray(save.run))save.run={};{const d=newRunSave();for(const k in d)if(save.run[k]===undefined||save.run[k]===null)save.run[k]=d[k];if(!Array.isArray(save.run.unl))save.run.unl=d.unl.slice();for(const k of d.unl)if(!save.run.unl.includes(k))save.run.unl.push(k);if(typeof save.run.best!=='object')save.run.best=d.best;for(const k in d.best)save.run.best[k]=+save.run.best[k]||0;save.run.bank=Math.max(0,+save.run.bank||0);save.run.runs=Math.max(0,+save.run.runs||0);}
   if(!save.cup||typeof save.cup!=='object'||Array.isArray(save.cup))save.cup={};if(!save.cup.days||typeof save.cup.days!=='object')save.cup.days={};save.cup.streak=Math.max(0,+save.cup.streak||0);save.cup.longest=Math.max(0,+save.cup.longest||0);if(typeof save.cup.last!=='string')save.cup.last='';
+  if(!save.tour||typeof save.tour!=='object'||Array.isArray(save.tour))save.tour={};if(!save.tour.done||typeof save.tour.done!=='object')save.tour.done={};
   if(!Array.isArray(save.owned))save.owned=[0];if(!save.owned.includes(0))save.owned.push(0);
   if(!Array.isArray(save.trails))save.trails=[0];if(!save.trails.includes(0))save.trails.push(0);
   if(!(save.skin>=0&&save.skin<SKINS.length&&save.owned.includes(save.skin)))save.skin=0;
@@ -619,7 +665,7 @@ let state='title',mode='normal',L=buildLevel(0),li=0,S=null,ball={x:0,y:0},atRes
 let aim=null,trail=[],parts=[],texts=[],fx=[],session={shots:0,dust:0,time:0,holes:0,aces:0},worldRun={strokes:0,par:0,aces:0,dust:0};
 let cup=null,tour=null,cupRec=null,cupGhost=null,cupGhostT=0,run=null,hubFrom='title',punch=0,wallFlash=[0,0],physAcc=0,timeAll=0,flagT=0,gateOpen=[],intro=0,introMax=0,visited={},tt=null,daily=null,lastSinkLabel='';
 const INTRO=1.9;
-function showScreen(id){for(const s of document.querySelectorAll('.screen'))s.classList.toggle('show',s.id===id);const inGame=id===null||id==='pause';$('hud').classList.toggle('show',inGame);$('bar').classList.toggle('show',id===null);document.body.classList.toggle('run',mode==='run');$('runbar').classList.toggle('show',mode==='run'&&(id===null||id==='pause'));const rt=mode==='run'?30:0;if(rt!==RT){RT=rt;resize();}}
+function showScreen(id){if(id!==null&&id!=='pause')document.getElementById('toast').classList.remove('show');for(const s of document.querySelectorAll('.screen'))s.classList.toggle('show',s.id===id);const inGame=id===null||id==='pause';$('hud').classList.toggle('show',inGame);$('bar').classList.toggle('show',id===null);document.body.classList.toggle('run',mode==='run');$('runbar').classList.toggle('show',mode==='run'&&(id===null||id==='pause'));const rt=mode==='run'?30:0;if(rt!==RT){RT=rt;resize();}}
 function toast(t,ms,tip){const e=$('toast');e.textContent=t;e.classList.toggle('tip',!!tip);e.classList.add('show');clearTimeout(e._t);e._t=setTimeout(()=>e.classList.remove('show'),ms||1800);}
 function todayKey(){const d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');}
 function dailyIndex(k){let h=2166136261;for(const c of (k||todayKey())){h^=c.charCodeAt(0);h=Math.imul(h,16777619)>>>0;}return 1+h%(LEVELS.length-1);}
@@ -934,6 +980,79 @@ function openCupHub(){mode='normal';state='cuphub';const k=todayKey(),sc=save.cu
   $('chHist').innerHTML=ks.length?'<h3>Recent results</h3>'+ks.map(d=>{const x=sc.days[d];return '<div class="crow"><div>'+medalHtml(x.tr,1)+'</div><b style="flex:1;margin-left:4px">'+fmtDay(d)+'</b><i>'+x.best+' ('+fmtPar(x.best-x.par)+')</i></div>';}).join(''):'';
   showScreen('cuphub');}
 
+
+// ---------- Tour ----------
+const TNAMES=['Meadow Open','Frost Classic','Void Invitational','Nebula Masters','Clockwork Cup','Repulse Championship','Storm Grand Slam'];
+const BOSSES=['Gus Greenkeeper','Freya Frostbite','Count Vortex','Nova Quill','Tilda Tick-Tock','Magnus Rebound','Rex Tempest'];
+const RIVALS=[
+ {n:'Pip Steady',st:'Par Shooter',tb:[[-1,12],[0,50],[1,28],[2,10]],ace:0,d:'Rarely misses par, rarely wins big.'},
+ {n:'Ace Nakamura',st:'Ace Hunter',tb:[[-1,18],[0,14],[1,22],[2,24],[3,22]],ace:.08,d:'Swings for a hole in one. Feast or famine.'},
+ {n:'Luna Drift',st:'Smooth Operator',tb:[[-1,25],[0,40],[1,25],[2,10]],ace:.01,d:'Calm and consistent.'},
+ {n:'Big Bertha',st:'Power Hitter',tb:[[-1,20],[0,25],[1,25],[2,20],[3,10]],ace:.03,d:'Hits hard. Birdies and bogeys in equal measure.'},
+ {n:'Comet Kid',st:'Late Surger',tb:[[-1,15],[0,40],[1,30],[2,15]],ace:.02,late:1,d:'Slow start, strong finish.'},
+ {n:'Dot Dabber',st:'Cautious Putter',tb:[[-1,8],[0,48],[1,34],[2,10]],ace:0,d:'Plays it safe every time.'}
+];
+function tourRivals(w){const a=RIVALS[(w*2)%RIVALS.length],b=RIVALS[(w*2+1)%RIVALS.length];
+  return [a,b,{n:BOSSES[w],st:'Boss',boss:1,tb:[[-1,22],[0,42],[1,28],[2,8]],tb2:[[-1,32],[0,40],[1,22],[2,6]],ace:0,d:'Guards the final hole.'}];}
+function rivalStrokes(R,par,w,hi,bossHole){
+  if(R.ace&&par>=2&&Math.random()<R.ace)return 1;
+  const tb=(R.boss&&bossHole)?R.tb2:R.tb;let tot=0;for(const q of tb)tot+=q[1];let x=Math.random()*tot,rel=0;
+  for(const q of tb){x-=q[1];if(x<=0){rel=q[0];break;}}
+  if(R.late&&hi>=2&&Math.random()<.3)rel-=1;if(Math.random()<w*.04)rel-=1;
+  return Math.max(par>=2?2:1,par+rel);}
+function tourHoles(w){const cnt=WORLDS[w].cnt,st=WSTART[w],offs=[0,Math.floor((cnt-1)/3),Math.floor(2*(cnt-1)/3),cnt-1];
+  return offs.map((o,i)=>{const idx=st+o,base=LEVELS[idx],boss=i===3;let desc=null;const mods=[];
+    if(boss){if(!base.ast){desc=mirrorDesc(base);mods.push('Mirrored');}mods.push('Boss hole counts double');}
+    return {idx,desc,mods,boss,par:base.p,name:base.n};});}
+function tourUnlocked(w){return w===0||!!(save.tour.done[w-1]&&save.tour.done[w-1].won);}
+function startTour(w){
+  tour={w,h:0,holes:tourHoles(w),strokes:[],riv:tourRivals(w).map(R=>({R,sc:[]})),cur:null,tag:'',hud:'',nextW:w};
+  tour.riv.forEach(r=>tour.holes.forEach((h,i)=>r.sc.push(rivalStrokes(r.R,h.par,w,i,h.boss))));
+  mode='tour';startTourHole();}
+function startTourHole(){const h=tour.holes[tour.h];tour.cur=h;tour.tag=h.boss?'Boss Hole':TNAMES[tour.w]+' '+(tour.h+1)+'/4';tour.hud=h.boss?'BOSS':'TOUR '+(tour.h+1)+'/4';
+  mode='tour';startLevel(h.idx,{quick:tour.h>0});
+  setTimeout(()=>{if(state!=='play'||mode!=='tour')return;if(h.boss)toast('Boss hole vs '+tour.riv[2].R.n+'. Your score counts double.',3600,1);else if(tour.h===0)toast('Rivals: '+tour.riv.map(r=>r.R.n).join(', ')+'.',3600,1);},(tour.h>0?0:INTRO*1000)+300);}
+function tourStand(n){const sc=arr=>{let t=0;for(let i=0;i<n;i++)t+=(arr[i]-tour.holes[i].par)*(tour.holes[i].boss?2:1);return t;};
+  const last=arr=>(arr[n-1]-tour.holes[n-1].par)*(tour.holes[n-1].boss?2:1);
+  const rows=[{n:'You',you:1,st:'That is you',t:sc(tour.strokes),last:last(tour.strokes)}];
+  tour.riv.forEach(r=>rows.push({n:r.R.n,st:r.R.st,boss:!!r.R.boss,t:sc(r.sc),last:last(r.sc)}));
+  rows.sort((a,b)=>a.t-b.t||(b.you?1:0)-(a.you?1:0));return rows;}
+function tourHoleEnd(failed){
+  const h=tour.cur,st=failed?L.par+5:strokes;tour.strokes.push(st);const n=tour.strokes.length,rows=tourStand(n);
+  $('lbTitle').textContent=h.boss?'Boss Hole Results':'After Hole '+n+' of 4';
+  $('lbSub').textContent=(failed?'Out of strokes. ':parLabel(st,L.par)+' ')+'You took '+st+(h.boss?' (counts double).':'.');
+  $('lbRows').innerHTML=rows.map((r,i)=>'<div class="crow'+(r.you?' you':'')+'"><div><span class="rk">'+(i+1)+'</span><b>'+r.n+'</b><span> '+(r.boss?'Boss':r.st)+'</span></div><i>'+fmtPar(r.t)+' ('+fmtPar(r.last)+')</i></div>').join('');
+  $('lbNote').textContent=n<3?'Next: '+tour.holes[n].name+' (par '+tour.holes[n].par+')':n===3?'Next: the boss hole, '+tour.holes[3].name+'. It counts double.':'Tournament finished. See the podium.';
+  $('lbNext').textContent=n<3?'Next Hole':n===3?'Boss Hole!':'Final Results';
+  state='lb';if(failed){sfx.lost();showScreen('lb');}else setTimeout(()=>{if(state==='lb')showScreen('lb');},650);}
+function tourNext(){if(tour.strokes.length<4){tour.h++;startTourHole();}else tourFinish();}
+function tourFinish(){
+  const w=tour.w,rows=tourStand(4),place=rows.findIndex(r=>r.you)+1,bi=rows.findIndex(r=>r.boss)+1,won=place<bi;
+  const tr=place===1?'gold':place===2?'silver':place===3?'bronze':'none',rank={none:0,bronze:1,silver:2,gold:3};
+  const old=save.tour.done[w]||{};let dust=0,note='';
+  if(won){if(!old.won){dust=25+10*w;note='You beat '+BOSSES[w]+'! ';if(w<6)note+='Next tournament unlocked. ';}else dust=5;
+    if(rank[tr]>(rank[old.trophy]||0)){dust+=10;note+='Trophy upgrade! ';}
+    save.tour.done[w]={won:1,trophy:rank[tr]>(rank[old.trophy]||0)?tr:old.trophy,place:Math.min(old.place||9,place)};
+    save.dust+=dust;note+='+'+dust+' dust.';}
+  else note=BOSSES[w]+' held you off. Beat the boss to move on.';
+  persist();mode='normal';
+  const ord=['','1st','2nd','3rd','4th'];
+  $('pdTitle').textContent=won?'Tournament Won!':'Tournament Over';
+  $('pdSub').textContent=TNAMES[w]+': you finished '+ord[place]+' of 4.';
+  const by=[rows[1],rows[0],rows[2]],pl=[2,1,3],hh=[84,116,62];
+  $('pdPod').innerHTML=by.map((r,i)=>'<div class="pcol'+(r.you?' you':'')+'"><div class="pname">'+(r.you?'YOU':r.n)+'</div><div class="psc">'+fmtPar(r.t)+'</div><div class="blk p'+pl[i]+'" style="--h:'+hh[i]+'px">'+pl[i]+'</div></div>').join('');
+  $('pdRest').innerHTML='<div class="crow'+(rows[3].you?' you':'')+'"><div><span class="rk">4</span><b>'+(rows[3].you?'You':rows[3].n)+'</b></div><i>'+fmtPar(rows[3].t)+'</i></div>';
+  $('pdNote').textContent=note;
+  tour.nextW=won&&w<6?w+1:w;$('pdNext').textContent=won&&w<6?'Next Tournament':'Play Again';
+  state='podium';showScreen('podium');won?sfx.ace():sfx.win();}
+function openTourHub(){mode='normal';state='tourhub';let won=0;for(let w=0;w<7;w++)if(save.tour.done[w]&&save.tour.done[w].won)won++;
+  $('thSub').textContent='Tournaments won: '+won+' of 7. Beat the boss rival to unlock the next one.';
+  $('thList').innerHTML=TNAMES.map((nm,w)=>{const un=tourUnlocked(w),d=save.tour.done[w],R=tourRivals(w);
+    if(!un)return '<div class="pk lockd" style="--c:#b7a7c2"><div class="pi">&#128274;</div><div style="flex:1"><b>'+nm+'</b><span>Beat '+BOSSES[w-1]+' to unlock.</span></div></div>';
+    return '<button class="pk" data-w="'+w+'" style="--c:'+WORLDS[w].bc+'"><div class="pi">'+(w+1)+'</div><div style="flex:1"><b>'+nm+'</b><span>'+R[0].n+' ('+R[0].st+'), '+R[1].n+' ('+R[1].st+'), boss '+R[2].n+'</span><em>'+(d&&d.won?'Won, best place '+d.place:'4 holes with a boss finale')+'</em></div>'+(d&&d.trophy&&d.trophy!=='none'?medalHtml(d.trophy,1):'')+'</button>';}).join('');
+  for(const b of $('thList').querySelectorAll('button.pk'))b.addEventListener('click',()=>{ensureAudio();sfx.click();startTour(+b.dataset.w);});
+  showScreen('tourhub');}
+
 // ---------- input ----------
 const ptrs=new Map();let pinch=null;
 function aimVec(){if(!aim)return null;const l=Math.hypot(aim.ax,aim.ay)/SC;if(l<1)return {nx:0,ny:-1,p:0,l};const p=Math.min(1,l/MAXDRAG);return {nx:-aim.ax/(l*SC),ny:-aim.ay/(l*SC),p,l};}
@@ -964,7 +1083,7 @@ cv.addEventListener('dblclick',e=>{if(state==='play'){fitting=true;}});
 document.addEventListener('touchmove',e=>{if(e.target===cv)e.preventDefault();},{passive:false});
 document.addEventListener('gesturestart',e=>e.preventDefault());
 function onTap(id,fn){$(id).addEventListener('click',e=>{ensureAudio();sfx.click();fn(e);});}
-onTap('tPlay',()=>openMap());onTap('tRun',()=>openHub('title'));onTap('tCup',()=>openCupHub());onTap('chStart',()=>startCup());onTap('chBack',()=>openTitle());onTap('crAgain',()=>startCup());onTap('crMenu',()=>openTitle());onTap('rhStart',()=>startRun());onTap('rhBack',()=>{hubFrom==='map'?openMap():openTitle();});onTap('roAgain',()=>startRun());onTap('roHub',()=>openHub('title'));onTap('roMenu',()=>openTitle());
+onTap('tPlay',()=>openMap());onTap('tRun',()=>openHub('title'));onTap('tCup',()=>openCupHub());onTap('tTour',()=>openTourHub());onTap('thBack',()=>openTitle());onTap('lbNext',()=>tourNext());onTap('pdNext',()=>startTour(tour.nextW));onTap('pdMenu',()=>openTourHub());onTap('chStart',()=>startCup());onTap('chBack',()=>openTitle());onTap('crAgain',()=>startCup());onTap('crMenu',()=>openTitle());onTap('rhStart',()=>startRun());onTap('rhBack',()=>{hubFrom==='map'?openMap():openTitle();});onTap('roAgain',()=>startRun());onTap('roHub',()=>openHub('title'));onTap('roMenu',()=>openTitle());
 $('rChips').addEventListener('click',e=>{const b=e.target.closest('[data-k]');if(!b||!run||mode!=='run')return;ensureAudio();run.armed=run.armed===b.dataset.k?null:b.dataset.k;sfx.click();updRunBar();if(run.armed)toast(PERKS[run.armed].n+' armed for your next shot',1400);});onTap('tDaily',()=>startDaily());
 onTap('tShop',()=>openShop());onTap('mShop',()=>openShop());
 onTap('tMute',()=>setMute(!save.muted));onTap('tMusic',()=>setMusic(save.music===false));onTap('pMusic',()=>setMusic(save.music===false));onTap('pMute',()=>setMute(!save.muted));onTap('bMute',()=>setMute(!save.muted));
@@ -1246,7 +1365,7 @@ function loop(now){const dt=Math.min(.05,(now-last)/1000);last=now;if(state!=='p
 openTitle();requestAnimationFrame(loop);
 if(migrated)setTimeout(()=>toast('Welcome back! Your progress carried over to Orbit Golf 3.',3200,1),600);
 
-window.__game={version:'og3-r3-daily',buildCup,startCup,cupHoleEnd,cupFinish,openCupHub,get cup(){return cup},startRun,mirrorDesc,showPick,runFail,PERKS,openHub,get run(){return run},setStrokes(n){strokes=n;},get state(){return state},get mode(){return mode},get li(){return li},get strokes(){return strokes},get ball(){return ball},get atRest(){return atRest},get L(){return L},get save(){return save},get sinkAnim(){return sinkAnim},
+window.__game={version:'og3-r4-tour',startTour,tourHoleEnd,tourFinish,openTourHub,tourRivals,tourHoles,get tour(){return tour},buildCup,startCup,cupHoleEnd,cupFinish,openCupHub,get cup(){return cup},startRun,mirrorDesc,showPick,runFail,PERKS,openHub,get run(){return run},setStrokes(n){strokes=n;},get state(){return state},get mode(){return mode},get li(){return li},get strokes(){return strokes},get ball(){return ball},get atRest(){return atRest},get L(){return L},get save(){return save},get sinkAnim(){return sinkAnim},
   get cam(){return cam},get intro(){return intro},get gateOpen(){return gateOpen},get levelT(){return levelT},get SC(){return SC},get tt(){return tt},get aim(){return aim},get migrated(){return migrated},
   LEVELS,PARS,WORLDS,WSTART,MAXV,MAXDRAG,startLevel,shoot,simShot,buildLevel,step,newS,bodiesAt,holeDone,showWorldSummary,openMap,unlocked,totalStars,starsFor,toScreen,startDaily,startTT,dailyIndex,
   skipIntro(){intro=0;cam.z=1;cam.x=WW/2;cam.y=WH/2;fitting=false;},setLevelT(t){levelT=t;}};
