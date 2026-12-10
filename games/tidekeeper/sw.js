@@ -1,5 +1,5 @@
-const CACHE='tidekeeper-tk-r2';
-const ASSETS=['./','index.html','game.html','game.html?v=tk-r2','manifest.webmanifest','icon-192.png','icon-512.png','apple-touch-icon.png','../../styles.css?v=play-fill','../../favicon.svg'];
+const CACHE='tidekeeper-tk-r3';
+const ASSETS=['./','index.html','game.html','game.html?v=tk-r3','manifest.webmanifest','icon-192.png','icon-512.png','apple-touch-icon.png','../../styles.css?v=play-fill','../../favicon.svg'];
 self.addEventListener('install',e=>{e.waitUntil(caches.open(CACHE).then(c=>Promise.all(ASSETS.map(a=>c.add(a).catch(()=>{})))).then(()=>self.skipWaiting()))});
 self.addEventListener('activate',e=>{e.waitUntil(caches.keys().then(ks=>Promise.all(ks.filter(k=>k.startsWith('tidekeeper-')&&k!==CACHE).map(k=>caches.delete(k)))).then(()=>self.clients.claim()))});
 // Network first, so a fresh deploy always wins; cache is only the offline fallback.

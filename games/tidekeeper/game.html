@@ -6,7 +6,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="theme-color" content="#1d2b64">
-<meta name="tk-version" content="tk-r2">
+<meta name="tk-version" content="tk-r3">
 <title>Tidekeeper</title>
 <link rel="icon" href="data:,">
 <style>
@@ -138,7 +138,7 @@ p{font-size:17px;line-height:1.35;margin:6px 0}
 
 <script>
 var TKCore=(function(){
-var N=50,DX=2,SUB=4,G=60,FR=0.7,CF=0.15,UMAX=14,UE=6,CAP=0.03,RX=2.5,MAXD=5,DRAFT=2.2,DOCKV=1.6,CRAB_SPEED=6,WADE=0.4,FLOOD_TIME=0.8,BODY_SPEED=1.25;
+var LINKK=12,LINKD=20,LINKU=0.35,LINKS=20,N=50,DX=2,SUB=4,G=60,FR=0.7,CF=0.15,UMAX=14,UE=6,CAP=0.03,RX=2.5,MAXD=5,DRAFT=2.2,DOCKV=1.6,CRAB_SPEED=6,WADE=0.4,FLOOD_TIME=0.8,BODY_SPEED=1.25;
 function lin(pts,x){if(x<=pts[0][0])return pts[0][1];for(var i=1;i<pts.length;i++){if(x<=pts[i][0]){var a=pts[i-1],b=pts[i];return a[1]+(b[1]-a[1])*(x-a[0])/((b[0]-a[0])||1)}}return pts[pts.length-1][1]}
 function cx(i){return i*DX+1}
 function pull(s){return -Math.cos(2*Math.PI*s)}
@@ -150,7 +150,7 @@ function newState(lv){var st={t:0,sm:lv.moon,smT:lv.moon,ss:lv.sun==null?0.5:lv.
  // initial water: fill connected-from-sea columns to L, others dry or at their own pond level
  var lvlc=L;for(var i=0;i<N;i++){var g=st.bed[i]+st.sand[i];if(i===0)lvlc=L;else lvlc=Math.min(lvlc,Math.max(L,0));
    st.eta[i]=g}
- var cap=L;for(var i=0;i<N;i++){var g=st.bed[i]+st.sand[i];if(g>=cap){cap=-1e9}st.eta[i]=Math.max(g,cap)}
+ var cap=L;for(var i=0;i<N;i++){var g=st.bed[i]+st.sand[i];if(g>=cap&&st.sand[i]>0.3){cap=-1e9}st.eta[i]=Math.max(g,cap)}
  if(lv.ponds)lv.ponds.forEach(function(p){for(var i=0;i<N;i++){var x=cx(i);if(x>=p[0]&&x<=p[1])st.eta[i]=Math.max(st.eta[i],Math.max(ground(st,i),p[2]))}});
  (lv.boats||[]).forEach(function(x){st.boats.push({x:x,vx:0,docked:false,grounded:false})});
  (lv.crabs||[]).forEach(function(c){st.crabs.push({x:c[0],home:c[1],done:false,walking:false,swim:false})});
@@ -164,6 +164,12 @@ function groundAt(st,x){var f=idx(x),i=Math.floor(f),j=Math.min(N-1,i+1),t=f-i;r
 function etaAt(st,x){return sample(st,st.eta,x)}
 function depthAt(st,x){var i=Math.round(idx(x));return st.eta[i]-ground(st,i)}
 function curAt(st,x){var f=(x-1)/DX-0.5;f=Math.max(0,Math.min(N-2,f));var i=Math.floor(f),t=f-i;return st.u[i]*(1-t)+st.u[Math.min(N-2,i+1)]*t}
+function link(lv,st,dt){var ls=lv.links;if(!ls)return;var eta=st.eta;for(var k=0;k<ls.length;k++){var a=ls[k],iL=Math.round(idx(a[0])),iR=Math.round(idx(a[1])),sill=a[2],eL=st.L,qs=0;
+  var iE=a[3]?Math.round(idx(a[3])):N-1;for(var i=iR;i<=iE;i++){var w=Math.exp(-(i-iR)*DX/LINKS),gr=ground(st,i),eR=eta[i];if(w<0.03)break;var top=eL>eR?eL:eR,hf=top-sill,q=0;
+   if(hf>0&&(eR>gr||eL>gr+0.2)){q=LINKK*w*hf*(eL-eR)/LINKD;if(q<0){var mx2=(eR-gr)*DX/(dt*2.2);if(-q>mx2)q=-mx2}}
+   eta[i]+=q*dt/DX;if(eta[i]<gr)eta[i]=gr;if(i===iR)qs=q}
+  var h0=(eL>eta[iR]?eL:eta[iR])-sill,uu=h0>0?qs/(h0>1?h0:1):0;uu*=LINKU;if(uu>UMAX)uu=UMAX;if(uu<-UMAX)uu=-UMAX;
+  for(var f=iL;f<iR;f++){var ff=st.u[f];if(Math.abs(uu)>Math.abs(ff)||uu*ff<0)st.u[f]=uu*0.7+ff*0.3}}}
 function water(st,L,dt){var eta=st.eta,Q=st.Q,u=st.u,S=st.S;eta[0]=Math.max(L,ground(st,0));
  for(var f=0;f<N-1;f++){var gi=ground(st,f),gj=ground(st,f+1),sill=gi>gj?gi:gj,top=eta[f]>eta[f+1]?eta[f]:eta[f+1],hf=top-sill,q=0;
   if(hf>0){q=(Q[f]-G*hf*dt*(eta[f+1]-eta[f])/DX)/(1+dt*(FR+CF*Math.abs(Q[f])/(hf*hf+0.5)));var mx;if(q>0){mx=(eta[f]-gi)*DX/(dt*2.2);if(q>mx)q=mx}else{mx=(eta[f+1]-gj)*DX/(dt*2.2);if(-q>mx)q=-mx}}
@@ -185,7 +191,7 @@ function slump(st,dt){for(var f=0;f<N-1;f++){var gi=ground(st,f),gj=ground(st,f+
 function moveBody(cur,tgt,dt){var d=tgt-cur,m=BODY_SPEED*dt;return Math.abs(d)<=m?tgt:cur+(d>0?m:-m)}
 function step(lv,st,dt){if(st.won||st.lost)return;st.t+=dt;
  st.sm=moveBody(st.sm,st.smT,dt);if(lv.As)st.ss=moveBody(st.ss,st.ssT,dt);
- var L=tideOf(lv,st.sm,st.ss);st.L=L;var d=dt/SUB;for(var s=0;s<SUB;s++)water(st,L,d);slump(st,dt);
+ var L=tideOf(lv,st.sm,st.ss);st.L=L;var d=dt/SUB;for(var s=0;s<SUB;s++)water(st,L,d);link(lv,st,d);slump(st,dt);
  for(var j=0;j<st.boats.length;j++){var b=st.boats[j];if(b.docked)continue;
   if(depthAt(st,b.x)<DRAFT){if(!b.grounded)st.events.push('ground');b.grounded=true;b.vx=0;}
   else{b.grounded=false;var u=curAt(st,b.x);b.vx+=(u*0.8-b.vx)*Math.min(1,dt*2.5);var nx=b.x+b.vx*dt;
@@ -215,14 +221,14 @@ function restore(st,s){st.t=s.t;st.sm=s.sm;st.smT=s.smT;st.ss=s.ss;st.ssT=s.ssT;
 return{N:N,DX:DX,DRAFT:DRAFT,DOCKV:DOCKV,cx:cx,pull:pull,tideOf:tideOf,newState:newState,ground:ground,groundAt:groundAt,etaAt:etaAt,depthAt:depthAt,curAt:curAt,step:step,pearlOpen:pearlOpen,collectPearl:collectPearl,stars:stars,snap:snap,restore:restore,lin:lin};
 })();
 var TK_LEVELS=[
-{name:"Ride the Flood",hint:"Lift the moon high to make the tide come in. The flood current carries the boat. When the water stops moving, it can dock.",
+{name:"Ride the Flood",hint:"Lift the moon high to make the tide come in. The flood current carries the boat. If it stops, dip the moon and raise it again. Calm water lets it dock.",
  base:30,Am:8,As:0,moon:0,bed:[[0,12],[20,14],[30,20],[50,21],[70,22],[84,24],[90,40],[100,44]],boats:[10],harbor:[60,76],pearl:[87,33]},
 {name:"Ebb Away",hint:"Driftwood is stuck in the bay. Drop the moon to the horizon. The ebb current pulls water back out to sea.",
  base:30,Am:8,As:0,moon:0.5,bed:[[0,12],[20,14],[34,16],[60,17],[80,19],[88,40],[100,44]],logs:[36,50],pearl:[86,36]},
 {name:"Slack Water",hint:"Boats can only tie up when the water is calm. Stop the moon at the right moment!",
  base:30,Am:9,As:0,moon:0,bed:[[0,12],[16,14],[26,21],[44,21],[52,22],[96,23],[100,44]],boats:[8],harbor:[40,52],pearl:[24,21.5]},
-{name:"Sun and Moon",hint:"Meet the sun! When the sun and moon are both high, you get a giant king tide. One high and one low cancel out.",
- base:28,Am:6,As:4,moon:0,sun:0,bed:[[0,12],[18,14],[30,18],[36,36],[40,36],[46,20],[80,22],[90,40],[100,44]],boats:[10],harbor:[56,74],pearl:[38,36.4]},
+{name:"Sun and Moon",hint:"Sun and moon both high make a giant king tide that lifts the boat over the reef. Boats only move while the tide rises, so raise, dip, then raise again!",
+ base:28,Am:6,As:4,moon:0,sun:0,bed:[[0,12],[18,14],[30,18],[36,33],[40,33],[46,20],[80,22],[90,40],[100,44]],links:[[29,46,15]],boats:[24],harbor:[42,56],pearl:[38,33.4]},
 {name:"Neap Tide",hint:"Big tides flood the village. Keep the sun and moon apart for a small, gentle tide.",
  base:28,Am:7,As:5,moon:0,sun:0.5,bed:[[0,12],[18,14],[28,21],[60,22],[78,24],[84,32],[100,34]],boats:[16],harbor:[36,52],village:[84,100,34.5],pearl:[80.5,27.8]},
 {name:"Cut the Bar",hint:"A sandbar blocks the harbor. Big tides rushing over it wash the sand away. It takes a few tides!",
@@ -231,10 +237,10 @@ var TK_LEVELS=[
  base:30,Am:6,As:4,moon:0,sun:0,bed:[[0,12],[20,14],[30,18],[40,20],[62,21],[70,25],[76,40],[100,44]],sand:[[0,12],[20,14],[30,18],[36,24],[42,37],[48,37],[54,30],[58,23],[62,21],[70,25],[76,40],[100,44]],ponds:[[54,76,27]],fish:[62],pearl:[45,34]},
 {name:"Crab Swim",hint:"The crab can't cross the pond on foot. Bring in a big tide: the crab swims and the flood current carries it across!",
  base:28,Am:8,As:0,moon:0,bed:[[0,12],[16,14],[24,20],[46,24],[50,26],[54,16],[66,16],[72,27],[86,33],[100,36]],ponds:[[50,72,25]],crabs:[[30,94]],pearl:[40,23.3]},{name:"Fragile Shield",hint:"Only a king tide lifts the boat over the reef. The sandbar shields the village, but every king tide wears it down. Be quick!",
- base:28,Am:6,As:4,moon:0,sun:0,bed:[[0,12],[18,14],[28,18],[34,35],[40,35],[46,20],[56,20],[60,22],[68,22],[72,24],[100,30]],sand:[[0,12],[18,14],[28,18],[34,35],[40,35],[46,20],[56,20],[60,23],[63,35],[66,35],[69,24],[72,24],[100,30]],boats:[10],harbor:[44,56],village:[84,100,30],pearl:[37,35.4]},{name:"Tidekeeper",hint:"Use everything: wear down the sandbar, wash out the driftwood, dock the boat, and keep the village dry.",
+ base:28,Am:6,As:4,moon:0,sun:0,bed:[[0,12],[18,14],[28,18],[34,33],[40,33],[46,20],[56,20],[60,22],[68,22],[72,24],[100,30]],sand:[[0,12],[18,14],[28,18],[34,33],[40,33],[46,20],[56,20],[60,23],[63,35],[66,35],[69,24],[72,24],[100,30]],links:[[27,46,15,58]],boats:[10],harbor:[44,56],village:[84,100,30],pearl:[37,33.4]},{name:"Tidekeeper",hint:"Use everything: wear down the sandbar, wash out the driftwood, dock the boat, and keep the village dry.",
  base:30,Am:6,As:4,moon:0,sun:0,bed:[[0,12],[20,14],[30,18],[40,20],[62,21],[70,22],[80,26],[86,34],[100,36]],sand:[[0,12],[20,14],[30,18],[34,22],[40,34],[46,35],[52,29],[56,22],[62,21],[70,22],[80,26],[86,34],[100,36]],boats:[10],harbor:[56,68],logs:[64],village:[87,100,37],pearl:[44,32]}];
-var PAR=[22,19,17,39,16,26,77,38,28,135];
-var SOLUTIONS=[[[0.25,0.5,2.5],[0.5,0.5,2.5],[0.5,0.5,1],[0,0.5,2.5]],[[0,0.5,2.5],[0,0.5,2.5],[0,0.5,1]],[[0.375,0.5,2.5],[0,0.5,2.5]],[[0.25,0.25,1],[0.5,0.5,2.5],[0.5,0.25,1],[0,0.25,2.5],[0.5,0.5,2.5],[0.25,0.5,2.5],[0.5,0.5,1],[0.5,0.5,2.5],[0.5,0.5,1],[0.5,0.5,2.5]],[[0.5,0.25,2.5],[0,0,2.5]],[[0.25,0.25,1.5],[0.5,0.5,6],[0,0,3]],[[0.5,0.5,6],[0,0.5,6],[0.5,0.5,3],[0,0,6],[0.5,0.5,1.5],[0,0,6],[0.5,0.5,1.5],[0,0,6],[0.5,0.5,1.5],[0,0,6],[0,0,1.5]],[[0.25,0.5,2.5],[0.5,0.5,2.5],[0.5,0.5,2.5],[0.5,0.5,2.5],[0.5,0.5,2.5],[0.5,0.5,2.5],[0.5,0.5,2.5],[0,0.5,1]],[[0.5,0.5,6],[0.25,0.25,1.5],[0.5,0.5,6]],[[0.25,0.25,1.5],[0.5,0.5,3],[0.5,0.25,6],[0,0,6],[0,0,3],[0.5,0.25,1.5],[0.25,0.5,1.5],[0,0,6],[0,0,6],[0,0,1.5],[0,0,1.5],[0,0,1.5],[0.5,0.25,1.5],[0,0,1.5],[0,0,6],[0,0,6],[0,0,3],[0.25,0.5,1.5],[0.25,0.25,1.5],[0,0,6],[0,0,6],[0.25,0.5,1.5],[0,0,6],[0,0,6]]];
+var PAR=[22,19,17,18,16,26,77,38,33,135];
+var SOLUTIONS=[[[0.25,0.5,2.5],[0.5,0.5,2.5],[0.5,0.5,1],[0,0.5,2.5]],[[0,0.5,2.5],[0,0.5,2.5],[0,0.5,1]],[[0.375,0.5,2.5],[0,0.5,2.5]],[[0.25,0.25,1],[0.5,0.5,2.5],[0.5,0.25,2.5]],[[0.5,0.25,2.5],[0,0,2.5]],[[0.25,0.25,1.5],[0.5,0.5,6],[0,0,3]],[[0.5,0.5,6],[0,0.5,6],[0.5,0.5,3],[0,0,6],[0.5,0.5,1.5],[0,0,6],[0.5,0.5,1.5],[0,0,6],[0.5,0.5,1.5],[0,0,6],[0,0,1.5]],[[0.25,0.5,2.5],[0.5,0.5,2.5],[0.5,0.5,2.5],[0.5,0.5,2.5],[0.5,0.5,2.5],[0.5,0.5,2.5],[0.5,0.5,2.5],[0,0.5,1]],[[0.5,0.5,1.5],[0.25,0,6],[0.5,0.25,3],[0.5,0.5,6]],[[0.25,0.25,1.5],[0.5,0.5,3],[0.5,0.25,6],[0,0,6],[0,0,3],[0.5,0.25,1.5],[0.25,0.5,1.5],[0,0,6],[0,0,6],[0,0,1.5],[0,0,1.5],[0,0,1.5],[0.5,0.25,1.5],[0,0,1.5],[0,0,6],[0,0,6],[0,0,3],[0.25,0.5,1.5],[0.25,0.25,1.5],[0,0,6],[0,0,6],[0.25,0.5,1.5],[0,0,6],[0,0,6]]];
 TK_LEVELS.forEach(function(l,i){l.par=PAR[i]});
 (function(){
 "use strict";
@@ -570,7 +576,7 @@ function tick(dt){var lv=lvl();
   floats=floats.filter(function(f){f.t+=dt;return f.t<1.6})}
 
 /* ---------- test hooks ---------- */
-window.TK={core:K,levels:LV,solutions:SOLUTIONS,version:'tk-r2',
+window.TK={core:K,levels:LV,solutions:SOLUTIONS,version:'tk-r3',
   state:function(){return st},mode:function(){return mode},start:function(i){startLevel(i)},rewind:function(){return rewind()},
   bodyPoint:function(which,s){var p=bodyPos(which,s);return[p.x,p.y]},
   pearlPoint:function(){if(mode!=='play'||!K.pearlOpen(st))return null;var p=pearlScreen();return[p.x,p.y]},
