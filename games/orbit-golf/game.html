@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="theme-color" content="#ffd6c4">
-<meta name="og3-version" content="og3-r2-runs">
+<meta name="og3-version" content="og3-r3-daily">
 <title>Orbit Golf 3</title>
 <style>
 *{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
@@ -144,6 +144,18 @@ button.pk:active{transform:translateY(3px);box-shadow:0 1px 0 #e8b9a8}
 .daily.crun{background:linear-gradient(135deg,#9af5d4,#8cc4ff);box-shadow:0 5px 0 #4a9fb0;color:#1f4a5a}
 .perks{max-height:42vh;overflow-y:auto;margin:6px 0 2px;touch-action:pan-y;padding-bottom:4px}
 .perks .pk{margin-top:7px}
+
+/* og3-r3 daily cup */
+.medal{width:64px;height:64px;border-radius:50%;margin:0 auto 6px;display:flex;align-items:center;justify-content:center;font-size:32px;color:#fff;text-shadow:0 2px 0 rgba(0,0,0,.18);box-shadow:inset 0 -5px 0 rgba(0,0,0,.15),0 4px 0 rgba(0,0,0,.12)}
+.medal.gold{background:radial-gradient(circle at 35% 30%,#fff3b0,#ffcf40 55%,#c8901a)}
+.medal.silver{background:radial-gradient(circle at 35% 30%,#fff,#c9d1e0 55%,#8f9ab0)}
+.medal.bronze{background:radial-gradient(circle at 35% 30%,#ffd9b8,#d9955a 55%,#9a5a2a)}
+.medal.none{background:#e6d6ea;color:#b9a3c4}
+.medal.sm{width:22px;height:22px;font-size:12px;margin:0;box-shadow:inset 0 -2px 0 rgba(0,0,0,.15);flex:none}
+.crow{display:flex;justify-content:space-between;align-items:center;gap:8px;background:#fdeee6;border-radius:12px;padding:6px 10px;margin-top:5px;font-size:13px;text-align:left}
+.crow b{font-size:14px}.crow span{opacity:.8}.crow i{font-style:normal;font-weight:bold;color:#6b4f86;white-space:nowrap}
+.crows{max-height:30vh;overflow-y:auto;touch-action:pan-y;margin:6px 0}
+.hist h3{font-size:13px;color:#6b4f86;margin:8px 0 0;text-align:left}
 </style>
 </head>
 <body>
@@ -174,8 +186,8 @@ button.pk:active{transform:translateY(3px);box-shadow:0 1px 0 #e8b9a8}
   <div class="tag">Drag anywhere and let go to launch. Planets pull your ball, so curve it into the cup.</div>
   <div class="menu">
     <button class="btn" id="tPlay">Play</button>
-    <button class="btn mint" id="tRun">Cosmic Run</button>
-    <button class="btn gold" id="tDaily">Daily Challenge</button>
+    <div class="row"><button class="btn mint sm" id="tRun">Cosmic Run</button><button class="btn alt sm" id="tCup">Daily Cup</button></div>
+    <button class="btn gold sm" id="tDaily">Daily Challenge</button>
     <div class="row"><button class="btn alt sm" id="tShop">Shop</button><button class="btn ghost sm" id="tMute">Sound: On</button><button class="btn ghost sm" id="tMusic">Music: On</button></div>
   </div>
   <div class="info" id="tInfo"></div>
@@ -235,6 +247,30 @@ button.pk:active{transform:translateY(3px);box-shadow:0 1px 0 #e8b9a8}
     <p id="roNote"></p>
     <button class="btn mint" id="roAgain">Run Again</button>
     <div class="row"><button class="btn alt" id="roHub">Power-Ups</button><button class="btn ghost" id="roMenu">Menu</button></div>
+  </div>
+</div>
+
+<div class="screen dim" id="cuphub">
+  <div class="card">
+    <h2>Daily Cup</h2>
+    <p id="chDate"></p>
+    <div class="stats" id="chStats"></div>
+    <div class="crows" id="chCourse"></div>
+    <button class="btn mint" id="chStart">Play</button>
+    <div class="hist crows" id="chHist"></div>
+    <button class="btn ghost sm" id="chBack">Back</button>
+  </div>
+</div>
+<div class="screen dim" id="cupres">
+  <div class="card">
+    <div class="medal gold" id="crMedal">&#9733;</div>
+    <h2 id="crTitle"></h2>
+    <p id="crSub"></p>
+    <div class="crows" id="crRows"></div>
+    <div class="stats" id="crStats"></div>
+    <p id="crNote"></p>
+    <button class="btn mint" id="crAgain">Race Your Ghost</button>
+    <button class="btn ghost" id="crMenu">Menu</button>
   </div>
 </div>
 
@@ -385,6 +421,7 @@ let migrated=false;
   ['best','stars','perfect','tt','seen'].forEach(obj);
   if(!save.daily||typeof save.daily!=='object')save.daily={last:'',streak:0,done:{}};if(!save.daily.done)save.daily.done={};
   if(!save.run||typeof save.run!=='object'||Array.isArray(save.run))save.run={};{const d=newRunSave();for(const k in d)if(save.run[k]===undefined||save.run[k]===null)save.run[k]=d[k];if(!Array.isArray(save.run.unl))save.run.unl=d.unl.slice();for(const k of d.unl)if(!save.run.unl.includes(k))save.run.unl.push(k);if(typeof save.run.best!=='object')save.run.best=d.best;for(const k in d.best)save.run.best[k]=+save.run.best[k]||0;save.run.bank=Math.max(0,+save.run.bank||0);save.run.runs=Math.max(0,+save.run.runs||0);}
+  if(!save.cup||typeof save.cup!=='object'||Array.isArray(save.cup))save.cup={};if(!save.cup.days||typeof save.cup.days!=='object')save.cup.days={};save.cup.streak=Math.max(0,+save.cup.streak||0);save.cup.longest=Math.max(0,+save.cup.longest||0);if(typeof save.cup.last!=='string')save.cup.last='';
   if(!Array.isArray(save.owned))save.owned=[0];if(!save.owned.includes(0))save.owned.push(0);
   if(!Array.isArray(save.trails))save.trails=[0];if(!save.trails.includes(0))save.trails.push(0);
   if(!(save.skin>=0&&save.skin<SKINS.length&&save.owned.includes(save.skin)))save.skin=0;
@@ -580,7 +617,7 @@ window.addEventListener('resize',resize);window.addEventListener('orientationcha
 const $=id=>document.getElementById(id);
 let state='title',mode='normal',L=buildLevel(0),li=0,S=null,ball={x:0,y:0},atRest=true,strokes=0,lastShot=null,levelT=0,shake=0,squash=0,sqA=0,sinkAnim=0,respawnT=0,respawnMsg='';
 let aim=null,trail=[],parts=[],texts=[],fx=[],session={shots:0,dust:0,time:0,holes:0,aces:0},worldRun={strokes:0,par:0,aces:0,dust:0};
-let run=null,hubFrom='title',punch=0,wallFlash=[0,0],physAcc=0,timeAll=0,flagT=0,gateOpen=[],intro=0,introMax=0,visited={},tt=null,daily=null,lastSinkLabel='';
+let cup=null,tour=null,cupRec=null,cupGhost=null,cupGhostT=0,run=null,hubFrom='title',punch=0,wallFlash=[0,0],physAcc=0,timeAll=0,flagT=0,gateOpen=[],intro=0,introMax=0,visited={},tt=null,daily=null,lastSinkLabel='';
 const INTRO=1.9;
 function showScreen(id){for(const s of document.querySelectorAll('.screen'))s.classList.toggle('show',s.id===id);const inGame=id===null||id==='pause';$('hud').classList.toggle('show',inGame);$('bar').classList.toggle('show',id===null);document.body.classList.toggle('run',mode==='run');$('runbar').classList.toggle('show',mode==='run'&&(id===null||id==='pause'));const rt=mode==='run'?30:0;if(rt!==RT){RT=rt;resize();}}
 function toast(t,ms,tip){const e=$('toast');e.textContent=t;e.classList.toggle('tip',!!tip);e.classList.add('show');clearTimeout(e._t);e._t=setTimeout(()=>e.classList.remove('show'),ms||1800);}
@@ -589,7 +626,7 @@ function dailyIndex(k){let h=2166136261;for(const c of (k||todayKey())){h^=c.cha
 
 function startLevel(i,opts){
   opts=opts||{};
-  li=i;L=buildLevel(i,mode==='run'&&run?run.cur.desc:null);levelT=0;strokes=0;lastShot=null;aim=null;trail=[];parts=[];texts=[];fx=[];sinkAnim=0;respawnT=0;physAcc=0;
+  li=i;L=buildLevel(i,mode==='run'&&run?run.cur.desc:mode==='cup'&&cup?cup.cur.desc:mode==='tour'&&tour?tour.cur.desc:null);levelT=0;strokes=0;lastShot=null;aim=null;trail=[];parts=[];texts=[];fx=[];sinkAnim=0;respawnT=0;physAcc=0;
   gateOpen=L.sws.map(()=>0);
   ball={x:L.sx,y:L.sy};atRest=true;S=null;
   if(mode==='normal'&&i===WSTART[worldOf(i)])worldRun={strokes:0,par:0,aces:0,dust:0};
@@ -598,22 +635,22 @@ function startLevel(i,opts){
   introMax=intro=(first&&!opts.quick)?INTRO:0;
   if(intro){cam.z=2.1;cam.x=L.hole.x;cam.y=L.hole.y;clampCam();sfx.intro();}else{cam.z=1;cam.x=WW/2;cam.y=WH/2;}
   fitting=false;
-  const tag=mode==='run'?'Run Hole '+(run.n+1):mode==='daily'?'Daily Challenge':mode==='tt'?'Time Trial':'Hole '+(i+1);
+  const tag=mode==='cup'?'Daily Cup '+(cup.h+1)+'/5':mode==='tour'?tour.tag:mode==='run'?'Run Hole '+(run.n+1):mode==='daily'?'Daily Challenge':mode==='tt'?'Time Trial':'Hole '+(i+1);
   texts.push({x:WW/2,y:WH*.42,t:tag+': '+L.name,s:22,life:2.2,max:2.2,col:'#fff',vy:0,ui:1});
   texts.push({x:WW/2,y:WH*.42+28,t:'Par '+L.par+(L.stars.length?'  ·  '+L.stars.length+' stardust':''),s:16,life:2.2,max:2.2,col:'#fff3a8',vy:0,ui:1});
   if(mode!=='run'&&i===0&&!save.seen.hint0){save.seen.hint0=1;persist();setTimeout(()=>{if(state==='play'&&strokes===0)toast('Drag anywhere, then release to shoot. Drag back to the start to cancel.',3800,1);},1400);}
   const tipK=Object.keys(TIPS).map(Number).find(k=>k===i);
   if(mode!=='run'&&tipK!==undefined&&!save.seen['tip'+i]){save.seen['tip'+i]=1;persist();setTimeout(()=>{if(state==='play')toast(TIPS[i],3800,1);},(intro?INTRO:0)*1000+300);}
-  if(mode==='run'&&run.cur.mods.length)texts.push({x:WW/2,y:WH*.42+52,t:run.cur.mods.join(' · '),s:14,life:2.2,max:2.2,col:'#ffe9a0',vy:0,ui:1});
-  $('bRetry').style.display=mode==='run'?'none':'';
+  const cm=mode==='run'&&run?run.cur.mods:mode==='cup'&&cup?cup.cur.mods:mode==='tour'&&tour?tour.cur.mods:[];if(cm.length)texts.push({x:WW/2,y:WH*.42+52,t:cm.join(' · '),s:14,life:2.2,max:2.2,col:'#ffe9a0',vy:0,ui:1});
+  $('bRetry').style.display=(mode==='run'||mode==='cup'||mode==='tour')?'none':'';
   updBar();
 }
 function updHud(){
   const w=worldOf(li);
-  $('hHole').innerHTML=(mode==='run'?'RUN '+(run.n+1):mode==='daily'?'DAILY':'HOLE '+(li+1))+'<small>'+WORLDS[w].n+' · Par '+L.par+'</small>';
+  $('hHole').innerHTML=(mode==='cup'?'CUP '+(cup.h+1)+'/5':mode==='tour'?tour.hud:mode==='run'?'RUN '+(run.n+1):mode==='daily'?'DAILY':'HOLE '+(li+1))+'<small>'+WORLDS[w].n+' · Par '+L.par+'</small>';
   $('hStroke').innerHTML=strokes+'<small>'+(strokes===1?'stroke':'strokes')+'</small>';
   $('hTime').classList.toggle('show',mode==='tt');
-  const mc=mode==='run'?run.mull:save.mull;$('mullN').textContent=mc;$('bMull').classList.toggle('off',!lastShot||mc<=0||mode==='tt');updRunBar();
+  const mc=mode==='run'?run.mull:save.mull;$('mullN').textContent=mc;$('bMull').classList.toggle('off',!lastShot||mc<=0||mode==='tt'||mode==='cup');updRunBar();
 }
 function updBar(){$('bFine').classList.toggle('on',!!save.fine);$('bFF').classList.toggle('on',!!save.ff);$('ffL').textContent=save.ff?'3x':'1x';$('bFit').classList.toggle('on',cam.z>1.02);}
 function updMuteLabels(){const t='Sound: '+(save.muted?'Off':'On');$('tMute').textContent=t;$('pMute').textContent=t;$('bMute').classList.toggle('off',save.muted);const mt='Music: '+(save.music===false?'Off':'On');$('tMusic').textContent=mt;$('pMusic').textContent=mt;
@@ -623,13 +660,13 @@ function canAim(){return state==='play'&&atRest&&!sinkAnim&&!respawnT&&intro<=0;
 function shoot(vx,vy){
   if(!canAim())return false;
   lastShot={x:ball.x,y:ball.y,strokes,open:gateOpen.slice()};strokes++;session.shots++;save.played=(save.played||0)+1;
-  S=newS(ball.x,ball.y,vx,vy,levelT,gateOpen);if(mode==='run')lastShot.used=runMods(S,true);atRest=false;trail=[];physAcc=0;
+  S=newS(ball.x,ball.y,vx,vy,levelT,gateOpen);if(mode==='run')lastShot.used=runMods(S,true);if(mode==='cup'&&cup)cupStartShot(vx,vy);atRest=false;trail=[];physAcc=0;
   const p=Math.hypot(vx,vy)/MAXV;sfx.swing(p);if(p>.8)shake=Math.max(shake,(p-.8)*12);fx.push({x:ball.x,y:ball.y,r:3,life:.3,max:.3,col:'#fff'});burst(ball.x,ball.y,SKINS[save.skin].c,4+(p*8|0),50+p*120);
   for(let i=0;i<10;i++)parts.push({x:ball.x,y:ball.y,vx:-vx*.15+(Math.random()-.5)*80,vy:-vy*.15+(Math.random()-.5)*80,life:.4,max:.4,col:'#fff',s:2.5});
   updHud();return true;
 }
 function mulligan(){
-  const mcc=mode==='run'?run.mull:save.mull;if(state!=='play'||!lastShot||mcc<=0||sinkAnim||mode==='tt'){if(mode==='tt')toast('No undos in Time Trial');return;}
+  const mcc=mode==='run'?run.mull:save.mull;if(state!=='play'||!lastShot||mcc<=0||sinkAnim||mode==='tt'||mode==='cup'){if(mode==='tt')toast('No undos in Time Trial');if(mode==='cup')toast('No undos in the Daily Cup');return;}
   if(mode==='run'){run.mull--;if(lastShot.used)run.ch[lastShot.used]++;}else{save.mull--;persist();}ball={x:lastShot.x,y:lastShot.y};strokes=lastShot.strokes;gateOpen=lastShot.open.slice();lastShot=null;S=null;atRest=true;respawnT=0;trail=[];
   fx.push({x:ball.x,y:ball.y,r:4,life:.5,max:.5,col:'#7fb8ff'});sfx.click();tone(500,.2,'triangle',.12,900);toast('Shot undone');updHud();
 }
@@ -644,11 +681,13 @@ function parLabel(st,par){const rel=st-par;if(st===1)return 'Hole in One!';if(re
 function parClass(st,par){const rel=st-par;return st===1?'ace':rel<0?'under':rel===0?'par':'over';}
 
 function holeDone(){
-  $('rRetry').parentNode.style.display=mode==='run'?'none':'';$('rStars').className='stars';
+  $('rRetry').parentNode.style.display=(mode==='run'||mode==='cup'||mode==='tour')?'none':'';$('rStars').className='stars';
   const rel=strokes-L.par,label=parLabel(strokes,L.par),stars=starsFor(rel);
   const gotStars=L.stars.filter(s=>s.got).length,allGot=L.stars.length&&gotStars===L.stars.length;
   if(strokes===1){save.aces++;session.aces++;worldRun.aces++;}
   session.holes++;
+  if(mode==='cup'){cupHoleEnd(false);return;}
+  if(mode==='tour'){tourHoleEnd(false);return;}
   if(mode==='run'){runHoleDone(rel,label,gotStars);return;}
   if(mode==='tt'){tt.strokes+=strokes;tt.par+=L.par;persist();
     if(isLastOfWorld(li)){finishTT();return;}
@@ -826,6 +865,75 @@ function renderHub(){const r=save.run;
     if(save.run.bank>=P.cost){save.run.bank-=P.cost;save.run.unl.push(k);persist();sfx.buy();renderHub();toast(P.n+' unlocked!',1600);}
     else{tone(200,.15,'square',.08);toast('Need '+(P.cost-save.run.bank)+' more coins. Play more runs!',1800);}});}
 
+
+// ---------- Daily Cup ----------
+function rng32(seed){return function(){seed|=0;seed=seed+0x6D2B79F5|0;let t=Math.imul(seed^seed>>>15,1|seed);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296;};}
+function cupSeed(k){let h=2166136261;for(const c of 'orbit-cup-'+k){h^=c.charCodeAt(0);h=Math.imul(h,16777619)>>>0;}return h;}
+function cupTrophy(rel){return rel<=2?'gold':rel<=5?'silver':rel<=9?'bronze':'none';}
+function dayKey(off){const d=new Date(Date.now()+off*864e5);return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');}
+function fmtDay(k){try{return new Date(k+'T12:00:00').toLocaleDateString('en-US',{weekday:'short',month:'short',day:'numeric'});}catch(e){return k;}}
+function medalHtml(t,sm){return '<div class="medal '+t+(sm?' sm':'')+'">&#9733;</div>';}
+function buildCup(k){
+  const r=rng32(cupSeed(k)),tiers=[[0,1],[1,2],[2,4],[3,5],[4,6]],used=[],hs=[];
+  tiers.forEach(t=>{const pool=[];for(let q=0;q<LEVELS.length;q++){const w=worldOf(q);if(w>=t[0]&&w<=t[1])pool.push(q);}
+    let idx=pool[Math.floor(r()*pool.length)];for(let g=0;g<30&&used.includes(idx);g++)idx=pool[Math.floor(r()*pool.length)];used.push(idx);
+    const base=LEVELS[idx],m=r()<.5;let desc=base;const mods=[];if(!base.ast&&m){desc=mirrorDesc(base);mods.push('Mirrored');}
+    hs.push({idx,desc,mods,par:base.p,name:base.n,w:worldOf(idx)});});
+  return hs;}
+function ghostTimeline(g){const segs=[];let t=.6;for(const pts of g.p){if(!pts||pts.length<2)continue;const d=(pts.length-1)*.0833;segs.push({t0:t,d,pts});t+=d+.5;}return segs;}
+function ghostPos(segs,t){let pos=null;for(const s of segs){if(t>=s.t0&&t<=s.t0+s.d){const u=(t-s.t0)/.0833,i=Math.floor(u),f=u-i,a=s.pts[i],b=s.pts[Math.min(i+1,s.pts.length-1)];return {x:a[0]+(b[0]-a[0])*f,y:a[1]+(b[1]-a[1])*f,fly:1};}if(t>s.t0+s.d)pos=s.pts[s.pts.length-1];}
+  return pos?{x:pos[0],y:pos[1],fly:0}:{x:L.sx,y:L.sy,fly:0};}
+function drawGhost(){if(mode!=='cup'||!cupGhost||!cupGhost.length||state!=='play')return;
+  const last=cupGhost[cupGhost.length-1],endT=last.t0+last.d;if(cupGhostT>endT+2)return;
+  const fade=cupGhostT>endT+1?Math.max(0,endT+2-cupGhostT):1;
+  for(let k=6;k>=1;k--){const q=ghostPos(cupGhost,cupGhostT-k*.05);if(!q.fly)continue;ctx.globalAlpha=.07*(7-k)*fade;ctx.fillStyle='#bfe0ff';ctx.beginPath();ctx.arc(q.x,q.y,BR*(1-k*.1),0,7);ctx.fill();}
+  const p=ghostPos(cupGhost,cupGhostT);ctx.globalAlpha=.5*fade;ctx.fillStyle='#e6f3ff';ctx.beginPath();ctx.arc(p.x,p.y,BR,0,7);ctx.fill();
+  ctx.strokeStyle='#5aa0ff';ctx.lineWidth=1.5;ctx.setLineDash([3,3]);ctx.beginPath();ctx.arc(p.x,p.y,BR+2,0,7);ctx.stroke();ctx.setLineDash([]);
+  ctx.globalAlpha=.75*fade;ctx.font='bold 9px "Trebuchet MS",sans-serif';ctx.textAlign='center';ctx.textBaseline='alphabetic';ctx.fillStyle='#3a6fc0';ctx.fillText('BEST',p.x,p.y-BR-5);ctx.globalAlpha=1;}
+function cupStartShot(vx,vy){const hr=cup.rec[cup.h];hr.s.push([Math.round(vx),Math.round(vy)]);const path=[[Math.round(ball.x),Math.round(ball.y)]];hr.p.push(path);cupRec={cur:path,n:0};}
+function startCup(){const k=todayKey(),day=save.cup.days[k];cup={k,holes:buildCup(k),h:0,strokes:[],rec:[],total:0,par:0,ghost:day&&day.ghost?day.ghost:null,gStrokes:day&&day.strokes?day.strokes:null,cur:null};mode='cup';startCupHole();}
+function startCupHole(){cup.cur=cup.holes[cup.h];cup.rec[cup.h]={s:[],p:[]};cupRec=null;mode='cup';
+  cupGhost=cup.ghost&&cup.ghost[cup.h]?ghostTimeline(cup.ghost[cup.h]):null;cupGhostT=0;startLevel(cup.cur.idx,{quick:cup.h>0});
+  if(cup.h===0)setTimeout(()=>{if(state==='play'&&mode==='cup')toast(cupGhost?'Race your best ghost. No undos or retries in the Cup.':'5 holes, same course for everyone today. No undos or retries.',3600,1);},INTRO*1000+300);}
+function cupHoleEnd(failed){
+  const par=L.par,st=failed?par+5:strokes,rel=st-par;cup.strokes.push(st);cup.total+=st;cup.par+=par;
+  $('rTitle').textContent=failed?'Out of Strokes':parLabel(st,par);$('rTitle').className=failed?'over':parClass(st,par);
+  $('rPar').textContent=st+(st===1?' stroke':' strokes')+' vs par '+par;
+  let pips='';for(let q=0;q<5;q++)pips+='<i class="'+(q<=cup.h?'on':'')+'" style="font-size:26px">&#9679;</i>';$('rStars').className='stars';$('rStars').innerHTML=pips;
+  const g=cup.gStrokes;
+  $('rStats').innerHTML=stt(fmtPar(cup.total-cup.par),'cup total vs par')+stt((cup.h+1)+'/5','holes played')+(g&&g[cup.h]!==undefined?stt(g[cup.h],'ghost strokes here')+stt(g.slice(0,cup.h+1).reduce((a,b)=>a+b,0)-cup.total>0?'+'+(g.slice(0,cup.h+1).reduce((a,b)=>a+b,0)-cup.total):''+(g.slice(0,cup.h+1).reduce((a,b)=>a+b,0)-cup.total),'strokes ahead of ghost'):stt(rel<=0?'Nice':'Next','keep it going')+stt(cup.total,'total strokes'));
+  $('rNote').textContent=cup.h<4?'Next: '+cup.holes[cup.h+1].name+' (par '+cup.holes[cup.h+1].par+')':'Last hole done. See your results.';
+  $('rNext').textContent=cup.h<4?'Next Hole':'Final Results';$('rNext').style.display='block';
+  state='result';if(failed){sfx.lost();showScreen('result');}else setTimeout(()=>{if(state==='result')showScreen('result');},650);}
+function cupNext(){if(cup.h<4){cup.h++;startCupHole();}else cupFinish();}
+function cupFinish(){
+  const k=cup.k,sc=save.cup,rel=cup.total-cup.par,tr=cupTrophy(rel),prev=sc.days[k];let note='',dust=0;
+  const isBest=!prev||cup.total<prev.best;
+  if(!prev){const yk=dayKey(-1);sc.streak=(sc.last===yk?sc.streak:0)+1;sc.last=k;sc.longest=Math.max(sc.longest||0,sc.streak);dust=5+(tr==='gold'?15:tr==='silver'?8:tr==='bronze'?4:0);save.dust+=dust;note='Streak: '+sc.streak+' day'+(sc.streak>1?'s':'')+'. +'+dust+' dust.';}
+  if(isBest){const old=prev?prev.tr:'none',rank={none:0,bronze:1,silver:2,gold:3};sc.days[k]={best:cup.total,par:cup.par,tr,strokes:cup.strokes.slice(),ghost:cup.rec};
+    if(prev){const up=Math.max(0,rank[tr]-rank[old]);if(up){const d2=up*4;save.dust+=d2;dust+=d2;note+=' Trophy upgrade! +'+d2+' dust.';}note+=' New best, your ghost was updated.';}}
+  else note+=' Your best today is '+fmtPar(prev.best-prev.par)+'.';
+  for(const d in sc.days)if(d!==k)delete sc.days[d].ghost;
+  const ks=Object.keys(sc.days).sort();while(ks.length>40)delete sc.days[ks.shift()];
+  persist();mode='normal';
+  const bt=sc.days[k];
+  $('crMedal').className='medal '+tr;$('crTitle').textContent=tr==='none'?'Cup Complete':tr[0].toUpperCase()+tr.slice(1)+' Trophy!';
+  $('crSub').textContent=fmtDay(k)+': '+cup.total+' strokes, '+(rel===0?'even par':fmtPar(rel)+' vs par '+cup.par);
+  $('crRows').innerHTML=cup.holes.map((h,q)=>'<div class="crow"><div><b>'+(q+1)+'. '+h.name+'</b><span> par '+h.par+'</span></div><i>'+cup.strokes[q]+' ('+fmtPar(cup.strokes[q]-h.par)+')</i></div>').join('');
+  $('crStats').innerHTML=stt(sc.streak,'day streak')+stt(fmtPar(bt.best-bt.par),'best today');
+  $('crNote').textContent=note.trim();$('crAgain').textContent='Race Your Ghost';
+  state='cupres';showScreen('cupres');sfx.win();}
+function openCupHub(){mode='normal';state='cuphub';const k=todayKey(),sc=save.cup,day=sc.days[k],hs=buildCup(k);
+  let g=0,s=0,b=0;for(const d in sc.days){const t=sc.days[d].tr;if(t==='gold')g++;else if(t==='silver')s++;else if(t==='bronze')b++;}
+  const alive=sc.last===k||sc.last===dayKey(-1);
+  $('chDate').textContent=fmtDay(k)+'. Same 5 holes for everyone today.';
+  $('chStats').innerHTML=stt(alive?sc.streak:0,'day streak')+stt(day?fmtPar(day.best-day.par):'-','best today')+stt(g+' / '+s+' / '+b,'gold / silver / bronze')+stt(sc.longest||0,'longest streak');
+  $('chCourse').innerHTML=hs.map((h,q)=>'<div class="crow"><div><b>'+(q+1)+'. '+h.name+'</b><span> '+WORLDS[h.w].n+'</span></div><i>par '+h.par+(h.mods.length?' · '+h.mods[0]:'')+'</i></div>').join('');
+  $('chStart').textContent=day?'Race Your Ghost':'Play Today\'s Cup';
+  const ks=Object.keys(sc.days).sort().reverse().slice(0,7);
+  $('chHist').innerHTML=ks.length?'<h3>Recent results</h3>'+ks.map(d=>{const x=sc.days[d];return '<div class="crow"><div>'+medalHtml(x.tr,1)+'</div><b style="flex:1;margin-left:4px">'+fmtDay(d)+'</b><i>'+x.best+' ('+fmtPar(x.best-x.par)+')</i></div>';}).join(''):'';
+  showScreen('cuphub');}
+
 // ---------- input ----------
 const ptrs=new Map();let pinch=null;
 function aimVec(){if(!aim)return null;const l=Math.hypot(aim.ax,aim.ay)/SC;if(l<1)return {nx:0,ny:-1,p:0,l};const p=Math.min(1,l/MAXDRAG);return {nx:-aim.ax/(l*SC),ny:-aim.ay/(l*SC),p,l};}
@@ -856,7 +964,7 @@ cv.addEventListener('dblclick',e=>{if(state==='play'){fitting=true;}});
 document.addEventListener('touchmove',e=>{if(e.target===cv)e.preventDefault();},{passive:false});
 document.addEventListener('gesturestart',e=>e.preventDefault());
 function onTap(id,fn){$(id).addEventListener('click',e=>{ensureAudio();sfx.click();fn(e);});}
-onTap('tPlay',()=>openMap());onTap('tRun',()=>openHub('title'));onTap('rhStart',()=>startRun());onTap('rhBack',()=>{hubFrom==='map'?openMap():openTitle();});onTap('roAgain',()=>startRun());onTap('roHub',()=>openHub('title'));onTap('roMenu',()=>openTitle());
+onTap('tPlay',()=>openMap());onTap('tRun',()=>openHub('title'));onTap('tCup',()=>openCupHub());onTap('chStart',()=>startCup());onTap('chBack',()=>openTitle());onTap('crAgain',()=>startCup());onTap('crMenu',()=>openTitle());onTap('rhStart',()=>startRun());onTap('rhBack',()=>{hubFrom==='map'?openMap():openTitle();});onTap('roAgain',()=>startRun());onTap('roHub',()=>openHub('title'));onTap('roMenu',()=>openTitle());
 $('rChips').addEventListener('click',e=>{const b=e.target.closest('[data-k]');if(!b||!run||mode!=='run')return;ensureAudio();run.armed=run.armed===b.dataset.k?null:b.dataset.k;sfx.click();updRunBar();if(run.armed)toast(PERKS[run.armed].n+' armed for your next shot',1400);});onTap('tDaily',()=>startDaily());
 onTap('tShop',()=>openShop());onTap('mShop',()=>openShop());
 onTap('tMute',()=>setMute(!save.muted));onTap('tMusic',()=>setMusic(save.music===false));onTap('pMusic',()=>setMusic(save.music===false));onTap('pMute',()=>setMute(!save.muted));onTap('bMute',()=>setMute(!save.muted));
@@ -867,8 +975,8 @@ onTap('bFine',()=>{save.fine=!save.fine;persist();updBar();toast(save.fine?'Fine
 onTap('bFF',()=>{save.ff=!save.ff;persist();updBar();});
 onTap('bFit',()=>{if(cam.z>1.02)fitting=true;else{zoomAt(toScreen(ball.x,ball.y).x,toScreen(ball.x,ball.y).y,2);}updBar();});
 onTap('pRes',()=>{state='play';showScreen(null);});
-onTap('pRestart',()=>startLevel(li,{quick:1}));onTap('pSel',()=>{if(mode==='run'){endRun(true);return;}openMap();});
-onTap('rNext',()=>{if(mode==='run'){runNext();return;}if(mode==='daily'){openMap();return;}if(isLastOfWorld(li)||li+1>=LEVELS.length)showWorldSummary();else startLevel(li+1);});
+onTap('pRestart',()=>startLevel(li,{quick:1}));onTap('pSel',()=>{if(mode==='cup'){openCupHub();return;}if(mode==='tour'){openTourHub();return;}if(mode==='run'){endRun(true);return;}openMap();});
+onTap('rNext',()=>{if(mode==='cup'){cupNext();return;}if(mode==='tour'){tourNext();return;}if(mode==='run'){runNext();return;}if(mode==='daily'){openMap();return;}if(isLastOfWorld(li)||li+1>=LEVELS.length)showWorldSummary();else startLevel(li+1);});
 onTap('rRetry',()=>startLevel(li,{quick:1}));onTap('rSel',()=>openMap());
 onTap('fRetry',()=>startLevel(li,{quick:1}));onTap('fSel',()=>openMap());
 onTap('wNext',()=>{const g=$('wNext').dataset.go;if(g==='sel')openMap();else if(g.startsWith('tt'))startTT(+g.slice(2));else{mode='normal';startLevel(+g);}});
@@ -876,12 +984,12 @@ onTap('wSel',()=>openMap());
 onTap('mBack',()=>openTitle());onTap('shBack',()=>{shopFrom==='title'?openTitle():openMap();});
 onTap('shMull',()=>{if(save.dust>=10&&save.mull<9){save.dust-=10;save.mull++;persist();sfx.buy();renderShop();}else toast(save.mull>=9?'Undo bag is full (9)':'Not enough dust');});
 onTap('tabB',()=>{shopTab='b';renderShop();});onTap('tabT',()=>{shopTab='t';renderShop();});
-function pauseGame(){if(state!=='play')return;aim=null;state='paused';$('pInfo').textContent=(mode==='run'?'Cosmic Run hole '+(run.n+1):mode==='daily'?'Daily Challenge':mode==='tt'?'Time Trial '+fmtTime(tt.t):'Hole '+(li+1))+': '+L.name+'. Strokes '+strokes+', par '+L.par+'.';$('pSel').textContent=mode==='run'?'Quit Run':mode==='tt'?'Quit Time Trial':'World Map';$('pRestart').style.display=mode==='run'?'none':'';updMuteLabels();showScreen('pause');}
+function pauseGame(){if(state!=='play')return;aim=null;state='paused';$('pInfo').textContent=(mode==='cup'?'Daily Cup hole '+(cup.h+1)+' of 5':mode==='tour'?tour.tag:mode==='run'?'Cosmic Run hole '+(run.n+1):mode==='daily'?'Daily Challenge':mode==='tt'?'Time Trial '+fmtTime(tt.t):'Hole '+(li+1))+': '+L.name+'. Strokes '+strokes+', par '+L.par+'.';$('pSel').textContent=mode==='cup'?'Quit Cup':mode==='tour'?'Quit Tournament':mode==='run'?'Quit Run':mode==='tt'?'Quit Time Trial':'World Map';$('pRestart').style.display=(mode==='run'||mode==='cup'||mode==='tour')?'none':'';updMuteLabels();showScreen('pause');}
 document.addEventListener('visibilitychange',()=>{if(document.hidden)pauseGame();});
 function openTitle(){state='title';mode='normal';L=buildLevel(0);ball={x:L.sx,y:L.sy};atRest=true;S=null;cam.z=1;cam.x=WW/2;cam.y=WH/2;intro=0;showScreen('title');const cs=courseScore();
   const max=LEVELS.length*3;
   $('tInfo').innerHTML=cs.n?('Stars <b>'+totalStars()+'/'+max+'</b> · Course <b>'+fmtPar(cs.s)+'</b> over '+cs.n+' holes · Dust <b>'+save.dust+'</b>'):LEVELS.length+' holes across '+WORLDS.length+' worlds. Earn stars to unlock more.';
-  const dk=todayKey();$('tDaily').textContent=save.daily.done[dk]?'Daily Challenge ✓':'Daily Challenge';updMuteLabels();}
+  const dk=todayKey();$('tDaily').textContent=save.daily.done[dk]?'Daily Challenge ✓':'Daily Challenge';$('tCup').textContent=save.cup.days[dk]?'Daily Cup ✓':'Daily Cup';updMuteLabels();}
 function startDaily(){mode='daily';startLevel(dailyIndex());}
 function openMap(){state='select';mode='normal';tt=null;showScreen('map');const ts=totalStars();$('mStars').innerHTML='&#9733; '+ts+'/'+LEVELS.length*3;$('mDust').innerHTML='&#10022; '+save.dust;
   const dk=todayKey(),di=dailyIndex(dk),dd=save.daily.done[dk];
@@ -938,11 +1046,11 @@ function update(dt){
     session.time+=dt;
     if(intro>0){intro-=dt;if(intro<=0){intro=0;fitting=true;}}
     if(mode==='tt'&&tt&&state==='play'&&intro<=0){tt.t+=dt;$('hTime').firstChild.nodeValue=fmtTime(tt.t);}
-    if(state==='play'&&(!S||atRest))levelT+=dt;
+    if(state==='play'&&(!S||atRest))levelT+=dt;if(mode==='cup'&&state==='play'&&intro<=0)cupGhostT+=dt;
     bodiesAt(L,S&&!atRest?S.t:levelT);
     if(S&&!atRest&&state==='play'&&!respawnT){
       physAcc+=dt*(save.ff?3:1);let guard=0;
-      while(physAcc>=DT&&guard++<400){physAcc-=DT;const r=step(S,L);
+      while(physAcc>=DT&&guard++<400){physAcc-=DT;const r=step(S,L);if(mode==='cup'&&cupRec){cupRec.n++;if(cupRec.n%10===0||typeof r==='string')cupRec.cur.push([Math.round(S.x),Math.round(S.y)]);}
         for(const s of L.stars){if(!s.got&&Math.hypot(s.x-S.x,s.y-S.y)<BR+10){s.got=true;sfx.star();burst(s.x,s.y,'#ffd84d',14,120);texts.push({x:s.x,y:s.y-10,t:'+2',s:16,life:.8,max:.8,col:'#ffb703',vy:-40});}}
         for(let k=0;k<gateOpen.length;k++)if(S.open[k]&&!gateOpen[k]){gateOpen[k]=1;onSwitch(k);}
         if(r&&typeof r==='object')handleEv(r);
@@ -954,12 +1062,12 @@ function update(dt){
           if(strokes!==1)texts.push({x:WW/2,y:WH*.4+32,t:strokes+' strokes · par '+L.par,s:15,life:1.6,max:1.6,col:'#fff',vy:-15,ui:1});
           break;}
         else if(r==='lost'||r==='swallow'){ball={x:S.x,y:S.y};penalty(r);break;}
-        else if(r==='rest'){ball={x:S.x,y:S.y};atRest=true;S=null;if(strokes>=L.par+5){state='fail';if(mode==='run')setTimeout(()=>{if(state==='fail')runFail();},500);else setTimeout(()=>{if(state==='fail'){$('fNote').textContent='Stroke limit is '+(L.par+5)+' on this hole. Try a new line.';showScreen('fail');}},500);}break;}
+        else if(r==='rest'){ball={x:S.x,y:S.y};atRest=true;S=null;if(strokes>=L.par+5){state='fail';if(mode==='run'||mode==='cup'||mode==='tour')setTimeout(()=>{if(state==='fail'){if(mode==='run')runFail();else if(mode==='cup')cupHoleEnd(true);else tourHoleEnd(true);}},500);else setTimeout(()=>{if(state==='fail'){$('fNote').textContent='Stroke limit is '+(L.par+5)+' on this hole. Try a new line.';showScreen('fail');}},500);}break;}
       }
       if(S&&!atRest){ball={x:S.x,y:S.y};trail.push({x:S.x,y:S.y});const ts=trailStyle();if(trail.length>(ts==='comet'?40:18))trail.shift();
         if((ts==='sparkle'||ts==='stardust'||ts==='hearts')&&Math.random()<dt*(save.ff?40:22))parts.push({x:S.x+(Math.random()-.5)*6,y:S.y+(Math.random()-.5)*6,vx:(Math.random()-.5)*30,vy:(Math.random()-.5)*30,life:.7,max:.7,col:ts==='hearts'?'#ff6b9a':ts==='stardust'?'#ffd84d':'#fffbe0',s:ts==='hearts'?4:3,shape:ts==='hearts'?'heart':'spark'});}
     }
-    if(respawnT){respawnT-=dt;if(respawnT<=0){respawnT=0;if(strokes>=L.par+5){state='fail';if(mode==='run')runFail();else{$('fNote').textContent='Stroke limit is '+(L.par+5)+' on this hole. Try a new line.';showScreen('fail');}}else{ball={x:lastShot.x,y:lastShot.y};S=null;atRest=true;trail=[];fx.push({x:ball.x,y:ball.y,r:4,life:.5,max:.5,col:'#fff'});}}}
+    if(respawnT){respawnT-=dt;if(respawnT<=0){respawnT=0;if(strokes>=L.par+5){state='fail';if(mode==='run')runFail();else if(mode==='cup')cupHoleEnd(true);else if(mode==='tour')tourHoleEnd(true);else{$('fNote').textContent='Stroke limit is '+(L.par+5)+' on this hole. Try a new line.';showScreen('fail');}}else{ball={x:lastShot.x,y:lastShot.y};S=null;atRest=true;trail=[];fx.push({x:ball.x,y:ball.y,r:4,life:.5,max:.5,col:'#fff'});}}}
     if(sinkAnim){sinkAnim+=dt;if(sinkAnim>1.6&&state==='play'){sinkAnim=0;holeDone();}}
   } else if(state==='title'){levelT+=dt;bodiesAt(L,levelT);}
   // camera
@@ -1122,7 +1230,7 @@ function draw(){
   drawHole();
   if(mode==='run'&&run&&run.cur&&run.cur.gold){ctx.strokeStyle='rgba(255,216,77,.95)';ctx.lineWidth=2.5;ctx.beginPath();ctx.arc(L.hole.x,L.hole.y,14+Math.sin(timeAll*5)*2,0,7);ctx.stroke();}
   for(const s of L.stars)if(!s.got)drawStar(s.x,s.y+Math.sin(timeAll*3+s.x)*2,7,timeAll*1.5+s.y);
-  if(state!=='title')drawBall();
+  if(state!=='title'){drawBall();drawGhost();}
   drawAimWorld();
   for(const r of fx){ctx.globalAlpha=r.life/r.max;ctx.strokeStyle=r.col;ctx.lineWidth=3;ctx.beginPath();ctx.arc(r.x,r.y,r.r,0,7);ctx.stroke();}
   for(const p of parts){ctx.globalAlpha=Math.max(0,p.life/p.max);ctx.fillStyle=p.col;if(p.conf){ctx.fillRect(p.x-p.s,p.y-p.s*.5,p.s*2,p.s);}else if(p.shape==='heart'){drawHeart(p.x,p.y,p.s);}else if(p.shape==='spark'){const s=p.s*(p.life/p.max);ctx.fillRect(p.x-s,p.y-.6,s*2,1.2);ctx.fillRect(p.x-.6,p.y-s,1.2,s*2);}else{ctx.beginPath();ctx.arc(p.x,p.y,p.s,0,7);ctx.fill();}}
@@ -1138,7 +1246,7 @@ function loop(now){const dt=Math.min(.05,(now-last)/1000);last=now;if(state!=='p
 openTitle();requestAnimationFrame(loop);
 if(migrated)setTimeout(()=>toast('Welcome back! Your progress carried over to Orbit Golf 3.',3200,1),600);
 
-window.__game={version:'og3-r2-runs',startRun,mirrorDesc,showPick,runFail,PERKS,openHub,get run(){return run},setStrokes(n){strokes=n;},get state(){return state},get mode(){return mode},get li(){return li},get strokes(){return strokes},get ball(){return ball},get atRest(){return atRest},get L(){return L},get save(){return save},get sinkAnim(){return sinkAnim},
+window.__game={version:'og3-r3-daily',buildCup,startCup,cupHoleEnd,cupFinish,openCupHub,get cup(){return cup},startRun,mirrorDesc,showPick,runFail,PERKS,openHub,get run(){return run},setStrokes(n){strokes=n;},get state(){return state},get mode(){return mode},get li(){return li},get strokes(){return strokes},get ball(){return ball},get atRest(){return atRest},get L(){return L},get save(){return save},get sinkAnim(){return sinkAnim},
   get cam(){return cam},get intro(){return intro},get gateOpen(){return gateOpen},get levelT(){return levelT},get SC(){return SC},get tt(){return tt},get aim(){return aim},get migrated(){return migrated},
   LEVELS,PARS,WORLDS,WSTART,MAXV,MAXDRAG,startLevel,shoot,simShot,buildLevel,step,newS,bodiesAt,holeDone,showWorldSummary,openMap,unlocked,totalStars,starsFor,toScreen,startDaily,startTT,dailyIndex,
   skipIntro(){intro=0;cam.z=1;cam.x=WW/2;cam.y=WH/2;fitting=false;},setLevelT(t){levelT=t;}};
