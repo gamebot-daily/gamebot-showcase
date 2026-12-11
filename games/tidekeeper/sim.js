@@ -1,9 +1,10 @@
-/* Tidekeeper top-down bay sim (tk-r4).
+/* Tidekeeper bay sim (tk-s1).
    A 2D height-field: water pressure through cell edges, sediment that
-   erodes in fast water and settles in slow or shallow water, so sand can
-   close into bars and spits. Deterministic: no randomness.
-   Placeable pieces (sandbag, sluice, seawall, mill) are reserved. They add
-   height through st.extra / st.pieces and are not used by Coral Bay levels. */
+   erodes in fast water and settles in slow or shallow water.
+   Deterministic: no randomness. The 2.5D view reads this field; it does not
+   own the water.
+   st.pieces is reserved for Step 3 (sandbag, sluice, seawall, tidal mill).
+   An empty list leaves the bay unchanged. */
 var TKCore=(function(){
 var C=20,R=26,DX=4,N=C*R,DT=1/30,SUB=2;
 var G=80,FR=0.55,CF=0.28,UMAX=9,HMIN=0.08;
@@ -42,7 +43,7 @@ function newState(lv){
   st.L=tideOf(lv,st.sm,st.ss);st.prevL=st.L;
   stillFill(st,st.L);
   if(lv.pondLevel){for(var i=0;i<N;i++){if(st.pond[i]){var g=ground(st,i);if(st.eta[i]<lv.pondLevel)st.eta[i]=Math.max(g,lv.pondLevel)}}}
-  (lv.boats||[]).forEach(function(b){var p=center(b.c,b.r);st.boats.push({x:p.x,y:p.y,vx:0,vy:0,docked:false,grounded:false})});
+  (lv.boats||[]).forEach(function(b){var p=center(b.c,b.r);st.boats.push({x:p.x,y:p.y,vx:0,vy:0,docked:false,grounded:false,out:false})});
   (lv.crabs||[]).forEach(function(b){var p=center(b.c,b.r),h=center(b.hc,b.hr);st.crabs.push({x:p.x,y:p.y,hx:h.x,hy:h.y,done:false,walking:false,swim:false})});
   (lv.logs||[]).forEach(function(b){var p=center(b.c,b.r);st.logs.push({x:p.x,y:p.y,vx:0,vy:0,out:false,fish:!!b.fish,stuck:false})});
   if(lv.pearl){var p=center(lv.pearl.c,lv.pearl.r);st.pearl={x:p.x,y:p.y,elev:lv.pearl.elev,buried:!!lv.pearl.buried,got:false}}
@@ -70,7 +71,8 @@ function spill(st,q,j,wl,L){
   st.eta[j]=cap;q.push(j);
 }
 
-/* Reserved for the next round. Empty pieces leave the bay unchanged. */
+/* Step 3 builds with these. Types: sandbag, sluice, seawall, mill.
+   Empty pieces leave the bay unchanged. Mill is accepted and reserved. */
 function applyPieces(st){
   if(!st.pieces.length)return;
   st.extra.fill(0);
@@ -80,6 +82,7 @@ function applyPieces(st){
     if(p.type==='sandbag')st.extra[i]+=1.6;
     else if(p.type==='seawall')st.extra[i]+=8;
     else if(p.type==='sluice'&&!p.open)st.extra[i]+=6;
+    else if(p.type==='mill'){/* reserved: no flow change until Step 3 */}
   }
 }
 
@@ -228,17 +231,27 @@ function slide(st,ds,i,j,gi){
   if(m>0){ds[hi]-=m;ds[lo]+=m}
 }
 
-function sample(st,x,y){
+function sampleInto(st,x,y,out){
   var c=x/DX-0.5,r=y/DX-0.5;
   if(c<0)c=0;else if(c>C-1.001)c=C-1.001;
   if(r<0)r=0;else if(r>R-1.001)r=R-1.001;
-  var c0=c|0,r0=r|0,c1=c0+1,r1=r0+1,tx=c-c0,ty=r-r0;
+  var c0=c|0,r0=r|0,c1=c0+1,r1=r0+1,tx=c-c0,ty=r-r0,itx=1-tx,ity=1-ty;
   var i00=r0*C+c0,i10=r0*C+c1,i01=r1*C+c0,i11=r1*C+c1;
-  function bilerp(a){var v0=a[i00]*(1-tx)+a[i10]*tx;var v1=a[i01]*(1-tx)+a[i11]*tx;return v0*(1-ty)+v1*ty}
-  var g00=ground(st,i00),g10=ground(st,i10),g01=ground(st,i01),g11=ground(st,i11);
-  var g0=g00*(1-tx)+g10*tx,g1=g01*(1-tx)+g11*tx,gg=g0*(1-ty)+g1*ty;
-  return{eta:bilerp(st.eta),ground:gg,u:bilerp(st.u),v:bilerp(st.v),i:cellAt(x,y)};
+  var bed=st.bed,sand=st.sand,extra=st.extra,eta=st.eta,u=st.u,v=st.v;
+  var b00=bed[i00],b10=bed[i10],b01=bed[i01],b11=bed[i11];
+  var s00=sand[i00],s10=sand[i10],s01=sand[i01],s11=sand[i11];
+  var e00=extra[i00],e10=extra[i10],e01=extra[i01],e11=extra[i11];
+  out.bed=(b00*itx+b10*tx)*ity+(b01*itx+b11*tx)*ty;
+  out.sand=(s00*itx+s10*tx)*ity+(s01*itx+s11*tx)*ty;
+  out.extra=(e00*itx+e10*tx)*ity+(e01*itx+e11*tx)*ty;
+  out.ground=out.bed+out.sand+out.extra;
+  out.eta=(eta[i00]*itx+eta[i10]*tx)*ity+(eta[i01]*itx+eta[i11]*tx)*ty;
+  out.u=(u[i00]*itx+u[i10]*tx)*ity+(u[i01]*itx+u[i11]*tx)*ty;
+  out.v=(v[i00]*itx+v[i10]*tx)*ity+(v[i01]*itx+v[i11]*tx)*ty;
+  out.i=cellAt(x,y);
+  return out;
 }
+function sample(st,x,y){return sampleInto(st,x,y,{});}
 function depthAt(st,x,y){var s=sample(st,x,y);return s.eta-s.ground}
 function inside(x,y){return x>DX*0.35&&y>DX*0.35&&x<DX*(C-0.35)&&y<DX*(R-0.35)}
 
@@ -331,10 +344,13 @@ function step(lv,st,dt){
   var dL=L-st.prevL;st.prevL=L;st.L=L;
   var flux=st.oceanFlux||0;
   st.phase=Math.abs(flux)<1.1&&st.speed<0.8?'slack':flux>=0?'flood':'ebb';
+  var draft=lv.draft||DRAFT,exitGoal=!!lv.boatExit;
   for(var j=0;j<st.boats.length;j++){
-    var b=st.boats[j];if(b.docked)continue;
-    var ev=moveFloater(st,b,dt,DRAFT,true);
+    var b=st.boats[j];if(b.docked||b.out)continue;
+    var ev=moveFloater(st,b,dt,draft,!exitGoal);
     if(ev==='sea'){st.lost=true;st.why='boat';st.events.push('lose');return}
+    if(ev==='logout'&&exitGoal){st.events.push('exit');continue}
+    if(exitGoal)continue;
     var i=cellAt(b.x,b.y);
     if(!b.grounded&&st.harbor[i]&&Math.hypot(b.vx,b.vy)<DOCKV){b.docked=true;b.vx=0;b.vy=0;st.events.push('dock')}
   }
@@ -355,7 +371,11 @@ function step(lv,st,dt){
     if(st.flood>=1){st.flood=1;st.lost=true;st.why='village';st.events.push('lose');return}
   }
   var all=barDone(st);
-  for(var j=0;j<st.boats.length;j++)if(!st.boats[j].docked)all=false;
+  for(var j=0;j<st.boats.length;j++){
+    var bb=st.boats[j];
+    if(lv.boatExit){if(!bb.out)all=false}
+    else if(!bb.docked)all=false;
+  }
   for(var j=0;j<st.crabs.length;j++)if(!st.crabs[j].done)all=false;
   for(var j=0;j<st.logs.length;j++)if(!st.logs[j].out)all=false;
   var goals=(st.boats.length+st.crabs.length+st.logs.length+st.buildN)>0;
@@ -369,7 +389,13 @@ function pearlOpen(st){
   return h<0.8;
 }
 function collectPearl(st){if(pearlOpen(st)){st.pearl.got=true;st.events.push('pearl');return true}return false}
-function stars(lv,st){if(!st.won)return 0;var n=1;if(!lv.pearl||(st.pearl&&st.pearl.got))n++;if(st.t<=lv.par+1e-6)n++;return n}
+function stars(lv,st){
+  if(!st.won)return 0;
+  var n=1;
+  if(st.t<=lv.par+1e-6)n++;
+  if(st.t<=lv.par*0.75+1e-6)n++;
+  return n;
+}
 
 function snap(st){
   return{t:st.t,sm:st.sm,smT:st.smT,ss:st.ss,ssT:st.ssT,L:st.L,prevL:st.prevL,flood:st.flood,
@@ -394,6 +420,6 @@ function ascii(st){
   return rows.join('\n');
 }
 
-return{C:C,R:R,DX:DX,N:N,DT:DT,DRAFT:DRAFT,DOCKV:DOCKV,pull:pull,tideOf:tideOf,newState:newState,ground:ground,cellAt:cellAt,center:center,sample:sample,depthAt:depthAt,step:step,pearlOpen:pearlOpen,collectPearl:collectPearl,stars:stars,snap:snap,restore:restore,barDone:barDone,ascii:ascii,applyPieces:applyPieces};
+return{C:C,R:R,DX:DX,N:N,DT:DT,DRAFT:DRAFT,DOCKV:DOCKV,pull:pull,tideOf:tideOf,newState:newState,ground:ground,cellAt:cellAt,center:center,sample:sample,sampleInto:sampleInto,depthAt:depthAt,step:step,pearlOpen:pearlOpen,collectPearl:collectPearl,stars:stars,snap:snap,restore:restore,barDone:barDone,ascii:ascii,applyPieces:applyPieces};
 })();
 if(typeof module!=='undefined')module.exports=TKCore;

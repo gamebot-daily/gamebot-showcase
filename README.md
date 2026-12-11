@@ -8,7 +8,7 @@ A public showcase of hobby games I'm building and learning from, with help from 
 
 Playable HTML5 mobile games, each on its own page:
 
-- [Tidekeeper](https://gamebot-daily.github.io/gamebot-showcase/games/tidekeeper/?v=tk-r4) – a top-down bay. Move the moon and sun to make tides: currents carry boats, driftwood, fish and a crab, and sand erodes or builds into bars and spits. Region 1, Coral Bay, has 10 levels
+- [Tidekeeper](https://gamebot-daily.github.io/gamebot-showcase/games/tidekeeper/?v=tk-s1) – a full-screen coastal diorama. Move the moon and sun to make tides: flood and ebb carry a boat, and a king tide can cut a channel through a sandbar. Four shores
 - [Orbit Golf](https://gamebot-daily.github.io/gamebot-showcase/games/orbit-golf/) – space mini golf with planet gravity
 - [Kagenawa](https://gamebot-daily.github.io/gamebot-showcase/games/kagenawa/) – ink-rope ninja swing platformer
 - [Starlight Flippers](https://gamebot-daily.github.io/gamebot-showcase/games/starlight-flippers/) – art-deco neon pinball
