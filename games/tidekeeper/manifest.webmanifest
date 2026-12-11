@@ -2,7 +2,7 @@
   "name": "Tidekeeper: Coral Bay",
   "short_name": "Tidekeeper",
   "description": "Move the moon and sun to make tides. Currents carry boats and reshape the sandy coast.",
-  "start_url": "./game.html?v=tk-r3",
+  "start_url": "./game.html?v=tk-r4",
   "scope": "./",
   "id": "./",
   "display": "fullscreen",
