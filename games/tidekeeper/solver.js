@@ -62,6 +62,7 @@ function actions(lv,opt){
 function solve(i,opt){
   opt=opt||{};
   const lv=LV[i];
+  if(!lv||lv.sail)return null;
   const H=harborCells(lv),O=oceanCells(lv);
   const A=actions(lv,opt);
   const D=opt.dur||[2,4,8];
@@ -123,6 +124,7 @@ if(require.main===module){
   const which=process.argv[2]?process.argv[2].split(',').map(Number):LV.map((_,i)=>i);
   for(const i of which){
     const t0=Date.now();
+    if(LV[i].sail){console.log(i+1,LV[i].name,'sailed, not solved');continue}
     const b=solve(i,optsFor(i));
     const sec=((Date.now()-t0)/1000).toFixed(1);
     if(!b){console.log(i+1,LV[i].name,'UNSOLVED',sec+'s');continue}

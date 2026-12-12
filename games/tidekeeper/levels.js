@@ -1,14 +1,11 @@
-/* Tidekeeper shores. Four handcrafted bays. The sun's weight (As) is
-   live on every shore: aligned with the moon it raises a king tide,
-   opposed it dampens to a neap. st.pieces stays empty for the building step.
-   Heights are ledges: neighbor bed gaps stay above the slump threshold so
-   bars and beaches hold their shape, while the view smooths the steps
-   into slopes. Gameplay water is the deep channel. */
+/* Lumen Bay. One open archipelago for direct sailing.
+   The grid is 20 by 26 cells, 4 units each. Low rows are north.
+   Water deeper than the tide reads as sea; the reef and the sandbars
+   are the tide gates. Home port is the southern cove. */
 var TK_LEVELS=(function(){
 var C=20,R=26,N=C*R;
 
 function idx(c,r){return r*C+c}
-function clamp(v,a,b){return v<a?a:v>b?b:v}
 
 function emptyMap(){
   var bed=new Float64Array(N),sand=new Float64Array(N);
@@ -25,37 +22,8 @@ function setCell(M,c,r,bed,sand,kind){
   M.ocean[i]=kind==='ocean'?1:0;
   M.harbor[i]=kind==='harbor'?1:0;
 }
-
-function paintShore(M,spec){
-  var oceanRow=spec.oceanRow,cliffRow=spec.cliffRow;
-  var mouthCh=spec.channel(oceanRow-1);
-  for(var r=0;r<R;r++){
-    var ch=spec.channel(r);
-    for(var c=0;c<C;c++){
-      var wave=Math.sin(c*0.79+spec.wave)*0.2+Math.sin(r*0.47+spec.wave*1.7)*0.12;
-      var mouth=mouthCh&&c>=mouthCh.c0&&c<=mouthCh.c1;
-      var bite=!mouth&&Math.sin(c*0.62+spec.wave)>0.55?1:0;
-      if(r>=oceanRow-bite){setCell(M,c,r,1.12,0,'ocean');continue}
-      if(r<=cliffRow){setCell(M,c,r,14.1+ (r===0?0.4:0),0);continue}
-      if(ch&&c>=ch.c0&&c<=ch.c1&&r>cliffRow&&r<oceanRow){
-        setCell(M,c,r,ch.bed,ch.sand||0,ch.harbor&&ch.harbor(c,r)?'harbor':null);
-        continue;
-      }
-      var dc=99;
-      if(ch){
-        if(c<ch.c0)dc=ch.c0-c;
-        else if(c>ch.c1)dc=c-ch.c1;
-        else dc=0;
-      }
-      var bed;
-      if(dc<=1)bed=spec.beach+wave;
-      else if(dc===2)bed=spec.bluff+wave*0.45;
-      else bed=spec.cliff;
-      if(c<=1||c>=C-2)bed=Math.max(bed,13.6);
-      setCell(M,c,r,bed,0);
-    }
-  }
-  if(spec.stamp)spec.stamp(M);
+function paint(M,c0,c1,r0,r1,bed,sand,kind){
+  for(var r=r0;r<=r1;r++)for(var c=c0;c<=c1;c++)setCell(M,c,r,bed,sand,kind);
 }
 
 function finish(def,M){
@@ -68,7 +36,7 @@ function finish(def,M){
     if(M.ocean[i])throw new Error(def.name+' boat starts in the ocean');
   });
   return {
-    name:def.name,hint:def.hint,goal:def.goal,par:def.par,
+    name:def.name,hint:def.hint,goal:def.goal,par:def.par||0,
     base:def.base,Am:def.Am,As:def.As||0,
     moon:def.moon,sun:def.sun==null?null:def.sun,
     draft:def.draft||0,boatExit:!!def.boatExit,
@@ -76,153 +44,99 @@ function finish(def,M){
     pondLevel:0,buildH:0,buildN:0,gate:def.gate||null,marks:def.marks||[],
     bed:M.bed,sand:M.sand,ocean:M.ocean,harbor:M.harbor,
     village:M.village,build:M.build,pond:M.pond,
-    boats:boats,crabs:[],logs:[],pearl:null
+    boats:boats,crabs:[],logs:[],pearl:null,
+    sail:!!def.sail,
+    tideMid:def.tideMid==null?def.base:def.tideMid,
+    tideAmp:def.tideAmp==null?def.Am:def.tideAmp,
+    tidePeriod:def.tidePeriod||52,
+    tideLead:def.tideLead==null?2:def.tideLead,
+    wrecks:def.wrecks||[],
+    crates:def.crates||[],
+    portRadius:def.portRadius||6
   };
 }
 
-function bay(spec){
+/* North lagoon sits behind a reef. The east gut is the long way in.
+   The straight road north from the cove is open water until that reef.
+   Sandbars on either hand carry the wrecks. */
+function lumen(){
   var M=emptyMap();
-  paintShore(M,spec);
-  return finish(spec,M);
-}
+  paint(M,0,19,0,0,13.95,0);
+  paint(M,0,19,1,1,11.7,0.04);
+  paint(M,3,16,1,1,11.35,0.05);
 
-/* ---------- 1. Ride the Flood ---------- */
-function ride(){
-  return bay({
-    name:'Ride the Flood',
-    goal:'Carry the boat into the cove',
-    hint:'Lift the moon toward the top of its path. The sun is already high: together they raise a king tide, and the flood carries the boat into the cove. Let the water go calm so it can dock.',
-    base:6,Am:2.2,As:1.6,moon:0,sun:0.5,par:18,
-    wave:0.4,oceanRow:22,cliffRow:4,beach:7.55,bluff:10.5,cliff:13.7,
+  paint(M,0,3,1,10,11.45,0.04);
+  paint(M,1,2,3,6,12.6,0);
+
+  paint(M,18,19,1,17,11.55,0.04);
+  paint(M,18,19,3,6,12.5,0);
+
+  paint(M,4,14,2,6,1.7,0);
+  paint(M,15,17,2,11,1.66,0);
+  paint(M,3,14,7,8,5.82,0);
+
+  paint(M,2,17,9,17,1.7,0);
+  paint(M,13,13,11,11,12.3,0);
+  paint(M,6,8,12,14,12.2,0);
+  paint(M,2,4,14,15,4.7,0);
+  paint(M,14,17,15,16,5.05,0);
+
+  paint(M,0,1,9,16,8.5,0.16);
+  paint(M,7,12,18,21,1.86,0,'harbor');
+  paint(M,7,13,17,17,1.78,0);
+
+  paint(M,0,6,17,24,11.2,0.05);
+  paint(M,1,4,18,21,12.4,0);
+  paint(M,5,6,19,21,9.55,0.12);
+
+  paint(M,14,19,18,24,11.25,0.05);
+  paint(M,15,18,19,22,12.35,0);
+  paint(M,13,13,18,21,8.65,0.18);
+
+  paint(M,7,13,22,23,8.4,0.22);
+  paint(M,0,19,24,25,13.95,0);
+  paint(M,8,11,24,25,1.12,0,'ocean');
+
+  return finish({
+    name:'Lumen Bay',
+    goal:'Sail, salvage, upgrade',
+    hint:'Sail the bay. Low tide bares the wrecks. High tide opens the north reef.',
+    base:5.85,Am:1.35,As:0,moon:0,sun:0.24,par:0,draft:1.08,
+    sail:true,tideMid:5.85,tideAmp:1.35,tidePeriod:52,tideLead:2,portRadius:6,
     boats:[{c:10,r:17}],
-    marks:[{kind:'light',c:5,r:8},{kind:'tree',c:14,r:9}],
-    channel:function(r){
-      if(r<5||r>21)return null;
-      var cove=r<=10;
-      return {
-        c0:cove?7:8,c1:cove?12:11,bed:2.22,
-        harbor:function(c,rr){return rr>=5&&rr<=9&&c>=8&&c<=11}
-      };
-    }
-  });
+    marks:[
+      {kind:'light',c:2,r:20},
+      {kind:'cottage',c:16,r:20},
+      {kind:'cottage',c:2,r:4},
+      {kind:'staff',c:6,r:20},
+      {kind:'tree',c:2,r:5},
+      {kind:'tree',c:7,r:13},
+      {kind:'tree',c:13,r:11},
+      {kind:'tree',c:18,r:4},
+      {kind:'tree',c:3,r:19},
+      {kind:'tree',c:16,r:21}
+    ],
+    wrecks:[
+      {c:4,r:14,yaw:0.7,value:100},
+      {c:14,r:15,yaw:-0.45,value:70}
+    ],
+    crates:[
+      {c:10,r:15,value:22},
+      {c:10,r:13,value:20},
+      {c:10,r:11,value:18},
+      {c:5,r:12,value:16},
+      {c:15,r:12,value:25},
+      {c:16,r:5,value:28},
+      {c:8,r:4,value:40},
+      {c:12,r:3,value:36}
+    ]
+  },M);
 }
 
-/* ---------- 2. Ebb Away ----------
-   The inner cove starts full. An ebb carries the boat south, past a
-   headland, into an outer anchorage. The open sea is just beyond it. */
-function ebb(){
-  return bay({
-    name:'Ebb Away',
-    goal:'Sail out past the headland',
-    hint:'The cove is full and the water is still. Lower the moon and leave the sun off to the side. A high sun holds the water up. The ebb runs out past the headland. Let the water calm so the boat can reach the outer anchorage.',
-    base:6,Am:2.2,As:1.55,moon:0.5,sun:0.25,par:44,
-    wave:1.3,oceanRow:20,cliffRow:3,beach:7.7,bluff:10.7,cliff:13.8,
-    boats:[{c:10,r:6}],
-    marks:[{kind:'light',c:6,r:12},{kind:'tree',c:5,r:9}],
-    channel:function(r){
-      if(r<4||r>19)return null;
-      var tight=r>=9&&r<=16;
-      return {
-        c0:tight?10:8,c1:tight?12:11,bed:2.16,
-        harbor:function(c,rr){return rr>=15&&rr<=17&&c>=10&&c<=12}
-      };
-    },
-    stamp:function(M){
-      for(var r=8;r<=16;r++)for(var c=3;c<=9;c++){
-        var i=idx(c,r);
-        if(M.ocean[i]||M.bed[i]<3)continue;
-        M.bed[i]=12.55+Math.sin((r-8)*0.45)*0.3;
-        M.sand[i]=0.1;
-        M.harbor[i]=0;
-      }
-    }
-  });
-}
-
-/* ---------- 3. Sun and Moon ---------- */
-function king(){
-  return bay({
-    name:'Sun and Moon',
-    goal:'Crest the sandbar on a king tide',
-    hint:'A sandbar blocks the cove. Raise the moon and the sun together so a king tide climbs over it. Let the water calm and the boat will dock.',
-    base:6,Am:2.2,As:1.4,moon:0,sun:0,par:16,
-    wave:0.8,oceanRow:22,cliffRow:4,beach:9.05,bluff:11.3,cliff:13.9,
-    boats:[{c:10,r:18}],
-    gate:{c0:8,c1:11,r0:12,r1:14,label:'Bar'},
-    marks:[{kind:'light',c:5,r:8},{kind:'staff',c:11,r:13}],
-    channel:function(r){
-      if(r<5||r>21)return null;
-      var cove=r<=10;
-      return {
-        c0:cove?7:8,c1:cove?12:11,bed:2.2,
-        harbor:function(c,rr){return rr>=5&&rr<=9&&c>=8&&c<=11}
-      };
-    },
-    stamp:function(M){
-      for(var r=11;r<=15;r++)for(var c=7;c<=12;c++){
-        var i=idx(c,r);
-        var crest=r>=12&&r<=14&&c>=8&&c<=11;
-        var lip=(r===11||r===15)&&c>=8&&c<=11;
-        if(crest){M.bed[i]=7.55;M.sand[i]=0.42}
-        else if(lip){M.bed[i]=5.35;M.sand[i]=0.2}
-        M.harbor[i]=0;M.ocean[i]=0;
-      }
-    }
-  });
-}
-
-/* ---------- 4. Cut the Bar ---------- */
-function cut(){
-  return bay({
-    name:'Cut the Bar',
-    goal:'Erode a channel through the bar',
-    hint:'Raise the moon and the sun together and keep them high. The king tide is still too short at first. Watch the current cut the bar down, then the flood carries the boat through.',
-    base:6,Am:2.2,As:1.4,moon:0,sun:0,par:18,draft:1.05,
-    wave:1.7,oceanRow:22,cliffRow:4,beach:8.9,bluff:11.4,cliff:13.9,
-    boats:[{c:10,r:18}],
-    gate:{c0:9,c1:10,r0:12,r1:14,label:'Notch'},
-    marks:[{kind:'light',c:15,r:9},{kind:'staff',c:10,r:13}],
-    channel:function(r){
-      if(r<5||r>21)return null;
-      var cove=r<=10;
-      return {
-        c0:cove?8:9,c1:cove?12:10,bed:2.15,
-        harbor:function(c,rr){return rr>=5&&rr<=9&&c>=9&&c<=11}
-      };
-    },
-    stamp:function(M){
-      for(var r=11;r<=15;r++)for(var c=7;c<=13;c++){
-        var i=idx(c,r);
-        var saddle=r>=12&&r<=14&&c>=9&&c<=10;
-        var lip=(r===11||r===15)&&c>=9&&c<=10;
-        var bank=r>=11&&r<=15&&(c===7||c===8||c===11||c===12||c===13);
-        if(saddle){M.bed[i]=6.7;M.sand[i]=1.9}
-        else if(lip){M.bed[i]=4.65;M.sand[i]=0.15}
-        else if(bank){M.bed[i]=10.4;M.sand[i]=0.9}
-        M.harbor[i]=0;M.ocean[i]=0;
-      }
-      for(var rr=5;rr<=10;rr++)for(var cc=8;cc<=11;cc++){
-        var h=idx(cc,rr);
-        if(M.ocean[h])continue;
-        M.bed[h]=2.25;M.sand[h]=0;M.harbor[h]=1;
-      }
-      for(var cc2=9;cc2<=10;cc2++){
-        var lipN=idx(cc2,11);
-        if(!M.ocean[lipN])M.harbor[lipN]=1;
-      }
-    }
-  });
-}
-
-return [ride(),ebb(),king(),cut()];
+return [lumen()];
 })();
 
-var TK_SOLUTIONS=[
-  [[0.5,0.5,14]],
-  [[0,0.25,36]],
-  [[0.5,0.5,14]],
-  [[0.5,0.5,20]]
-];
+var TK_SOLUTIONS=[];
 
 if(typeof module!=='undefined'){
   module.exports=TK_LEVELS;

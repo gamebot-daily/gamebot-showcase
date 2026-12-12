@@ -1,233 +1,279 @@
-/* Tidekeeper shores. sim.js owns the water. scene.js draws it.
-   st.pieces stays on the sim state for sandbags, sluices, seawalls, and a tidal mill. */
-import { createView } from './scene.js?v=tk-3d5';
+/* Tidekeeper sailing. sim.js holds the tide plane, scene.js draws the bay,
+   sail.js drives the boat, the hold, and the yard. */
+import { createView } from './scene.js?v=tk-sail1';
 
 const core = window.TKCore;
 const levels = window.TK_LEVELS;
+const Sail = window.TKSail;
 const $ = (id) => document.getElementById(id);
-
-const COPY = [
-  {
-    hint: 'Raise the moon. With the sun high beside it, the king tide floods the cove.',
-    win: (st) => 'The flood carried her into the cove in ' + Math.round(st.t) + 's.',
-    lose: 'The ebb carried the boat out of the bay. Raise the moon with the sun and ride the flood in.'
-  },
-  {
-    hint: 'Lower the moon. Leave the sun off to the side so the water can fall and the ebb can run.',
-    win: (st) => 'The ebb carried her out to the anchorage in ' + Math.round(st.t) + 's.',
-    lose: 'She slipped out to sea. Keep the sun off to the side and let the ebb ease her into the anchorage.'
-  },
-  {
-    hint: 'The moon alone cannot clear the bar. Raise the sun and the moon together for a king tide.',
-    win: (st) => 'The king tide lifted her over the shoal in ' + Math.round(st.t) + 's.',
-    lose: 'She washed out of the bay. Line the sun up with the moon and float over the bar.'
-  },
-  {
-    hint: 'Hold the sun and the moon high. The king tide cuts the bar until she can pass.',
-    win: (st) => 'The tide cut a channel and carried her through in ' + Math.round(st.t) + 's.',
-    lose: 'She was carried out before the cut was deep. Hold a king tide on the bar.'
-  }
-];
+const SAVE = 'tidekeeper.sail1';
 
 const canvas = $('view');
 const view = createView(canvas, core);
-let index = 0;
-let st = null;
-let mode = 'play';
-let acc = 0;
+const audio = makeAudio();
+const keys = {};
+const stick = { id: null, ox: 0, oy: 0, x: 0, y: 0, on: false };
+let run = null;
+let shownGold = 0;
+let hintOn = true;
+let cardOpen = false;
 let last = 0;
 let time = 0;
-let endT = 0;
-let hintOn = true;
-let regimeName = '';
-let heard = 0;
-const audio = makeAudio();
+let toastT = 0;
 
-const moon = $('moon');
-const sun = $('sun');
-const hint = $('hint');
-const shores = $('shores');
+function level() { return levels[0]; }
 
-function level() { return levels[index]; }
+function loadSave() {
+  try { return JSON.parse(localStorage.getItem(SAVE) || 'null') || {}; }
+  catch (e) { return {}; }
+}
+function persist() {
+  try { localStorage.setItem(SAVE, JSON.stringify(Sail.snapshot(run))); }
+  catch (e) {}
+}
 
 function layout() {
-  const top = $('top').getBoundingClientRect();
-  const dock = $('dock').getBoundingClientRect();
-  view.resize(window.innerWidth, window.innerHeight, {
-    top: top.bottom,
-    bottom: window.innerHeight - dock.top
-  });
-  placeShores();
+  view.resize(window.innerWidth, window.innerHeight, { top: 0, bottom: 0 });
 }
 
-function placeShores() {
-  const pill = $('levelBtn').getBoundingClientRect();
-  const dock = $('dock').getBoundingClientRect();
-  shores.style.top = Math.round(pill.bottom + 8) + 'px';
-  shores.style.left = Math.round(pill.left) + 'px';
-  shores.style.maxHeight = Math.max(96, Math.round(dock.top - pill.bottom - 20)) + 'px';
+function num(v) {
+  return Math.abs(v - Math.round(v)) < 0.05 ? String(Math.round(v)) : v.toFixed(1);
 }
 
-function setPhase(name) {
-  const el = $('phase');
-  el.textContent = name;
-  el.className = 'phase ' + name.toLowerCase().replace(/\s+/g, '-');
-}
-
-function setRegime(name) {
-  if (name === regimeName) return;
-  const prev = regimeName;
-  regimeName = name;
-  const el = $('regime');
-  el.hidden = !name;
-  el.textContent = name === 'king' ? 'King Tide' : name === 'neap' ? 'Neap Tide' : '';
-  el.className = 'regime ' + (name || '');
-  if (name === 'king' && prev !== '\0') audio.king();
-}
-
-function updateHud() {
-  const b = st.boats[0];
-  const lv = level();
-  let phase = 'Slack';
-  if (b && b.docked) phase = 'Docked';
-  else if (b && b.out) phase = 'At sea';
-  else if (st.phase === 'flood') phase = 'Flood';
-  else if (st.phase === 'ebb') phase = 'Ebb';
-  $('tide').textContent = 'Tide ' + st.L.toFixed(1);
-  setPhase(phase);
-  setRegime(lv.As ? core.regime(st.sm, st.ss) : '');
-  if (mode === 'play' && b && !b.docked && !lv.boatExit && lv.harbor[core.cellAt(b.x, b.y)]) {
-    hint.textContent = 'She is in the cove. Let the water calm.';
-    if (!hintOn) {
-      hintOn = true;
-      hint.hidden = false;
-      layout();
-    }
-  }
-}
-
-function showEnd(kind) {
-  mode = kind;
-  const n = kind === 'win' ? core.stars(level(), st) : 0;
-  const copy = COPY[index];
-  $('ovKicker').textContent = (index + 1) + ' · ' + level().name;
-  $('ovTitle').textContent = kind === 'win' ? (n === 3 ? 'Perfect tide' : n === 2 ? 'Nice tide' : 'Anchored') : 'Out to sea';
-  $('ovMsg').textContent = kind === 'win' ? copy.win(st) : copy.lose;
-  const stars = $('ovStars');
-  stars.innerHTML = '';
-  if (kind === 'win') {
-    for (let i = 0; i < 3; i++) {
-      const s = document.createElement('i');
-      s.textContent = i < n ? '★' : '☆';
-      if (i < n) s.className = 'on';
-      stars.appendChild(s);
-    }
-    audio.win();
+function upView(id) {
+  const tier = run.tiers[id];
+  const maxed = tier >= 3;
+  const names = { engine: 'Sails', hold: 'Cargo hold', hull: 'Shoal hull' };
+  let desc = '';
+  if (id === 'engine') {
+    const a = Sail.ENGINE[tier];
+    const b = Sail.ENGINE[Math.min(3, tier + 1)];
+    desc = maxed ? a.name : 'Speed ' + num(a.speed) + ' → ' + num(b.speed);
+  } else if (id === 'hold') {
+    desc = maxed ? 'Sixteen aboard' : 'Carry ' + Sail.HOLDS[tier] + ' → ' + Sail.HOLDS[tier + 1];
   } else {
-    audio.lose();
+    const a = Sail.DRAFTS[tier];
+    const b = Sail.DRAFTS[Math.min(3, tier + 1)];
+    desc = maxed ? 'Skims the reefs' : 'Draft ' + a.toFixed(2) + ' → ' + b.toFixed(2);
   }
-  $('next').hidden = kind !== 'win';
-  $('next').textContent = index < levels.length - 1 ? 'Next shore' : 'First shore';
-  $('overlay').hidden = false;
-  moon.disabled = true;
-  sun.disabled = true;
+  const cost = maxed ? 0 : Sail.COSTS[id][tier];
+  return {
+    name: names[id],
+    desc: desc,
+    cost: cost,
+    maxed: maxed,
+    afford: !maxed && run.gold >= cost,
+    pips: [0, 1, 2, 3].map((i) => (i < tier ? '●' : '○')).join(''),
+    tier: tier
+  };
 }
 
-function loadLevel(i) {
-  index = (i + levels.length) % levels.length;
-  const lv = level();
-  st = core.newState(lv);
-  if (!Array.isArray(st.pieces)) st.pieces = [];
-  view.build(lv, st);
-  moon.value = String(st.sm);
-  sun.value = String(st.ss);
-  moon.disabled = false;
-  sun.disabled = false;
-  $('sunSlider').hidden = !(lv.As > 0);
-  acc = 0;
-  endT = 0;
-  heard = 0;
-  mode = 'play';
-  hint.textContent = COPY[index].hint;
-  hint.hidden = false;
-  hintOn = true;
-  regimeName = '\0';
-  setRegime('');
-  $('moonSlider').classList.add('pulse');
-  $('sunSlider').classList.toggle('pulse', index === 0 || index >= 2);
-  $('overlay').hidden = true;
-  $('hName').textContent = (index + 1) + ' · ' + lv.name;
-  $('hGoal').textContent = lv.goal;
-  closeShores();
-  markShores();
-  view.resetCamera();
-  layout();
-}
-
-function fillShores() {
-  shores.innerHTML = '';
-  levels.forEach((lv, i) => {
+function renderUps() {
+  const root = $('ups');
+  root.innerHTML = '';
+  ['engine', 'hold', 'hull'].forEach((id) => {
     const b = document.createElement('button');
     b.type = 'button';
-    b.className = 'shore';
-    b.setAttribute('role', 'option');
-    b.dataset.shore = String(i);
-    b.innerHTML = '<b>' + (i + 1) + ' · ' + lv.name + '</b><span>' + lv.goal + '</span>';
-    b.addEventListener('click', () => {
-      audio.unlock();
-      audio.tap();
-      loadLevel(i);
-    });
-    shores.appendChild(b);
+    b.className = 'up';
+    b.dataset.id = id;
+    b.innerHTML = '<span class="nm"></span><span class="ds"></span><b class="cost"></b>';
+    b.addEventListener('click', () => onBuy(id));
+    root.appendChild(b);
   });
+  paintUps();
 }
 
-function markShores() {
-  const buttons = shores.querySelectorAll('.shore');
+function paintUps() {
+  const buttons = $('ups').querySelectorAll('.up');
   for (let i = 0; i < buttons.length; i++) {
-    const on = Number(buttons[i].dataset.shore) === index;
-    buttons[i].classList.toggle('on', on);
-    buttons[i].setAttribute('aria-selected', on ? 'true' : 'false');
+    const id = buttons[i].dataset.id;
+    const v = upView(id);
+    buttons[i].querySelector('.nm').innerHTML = v.name + ' <i>' + v.pips + '</i>';
+    buttons[i].querySelector('.ds').textContent = v.desc;
+    buttons[i].querySelector('.cost').textContent = v.maxed ? 'Max' : v.cost + 'g';
+    buttons[i].disabled = !v.afford;
+  }
+  $('statline').textContent = 'Speed ' + num(run.maxSp) + '  ·  Hold ' + run.hold.length + '/' + run.cap + '  ·  Draft ' + run.draft.toFixed(2);
+}
+
+function openCard() {
+  cardOpen = true;
+  $('card').hidden = false;
+  $('yard').hidden = true;
+  if (!$('ups').children.length) renderUps();
+  paintUps();
+}
+function closeCard() {
+  cardOpen = false;
+  $('card').hidden = true;
+}
+
+function floater(text, x, y) {
+  const el = document.createElement('div');
+  el.className = 'floater';
+  el.textContent = text;
+  el.style.left = x + 'px';
+  el.style.top = y + 'px';
+  $('fx').appendChild(el);
+  setTimeout(() => { if (el.parentNode) el.parentNode.removeChild(el); }, 950);
+}
+
+function project(x, z, y) {
+  return view.projectPoint(x, y == null ? run.st.L + 1.4 : y, z);
+}
+
+function handleEvents(events) {
+  for (let i = 0; i < events.length; i++) {
+    const ev = events[i];
+    if (ev.type === 'pop') {
+      audio.chime();
+      const p = project(ev.x, ev.z, run.st.L + 1.6);
+      if (p && !p.behind) floater('+' + ev.value + 'g', p.x, p.y);
+    } else if (ev.type === 'bank') {
+      audio.coins(ev.amount);
+      const p = project(ev.x, ev.z, run.st.L + 2);
+      if (p && !p.behind) floater('+' + ev.amount + 'g', p.x, p.y);
+      persist();
+    } else if (ev.type === 'yard') {
+      openCard();
+    } else if (ev.type === 'milestone') {
+      toastT = 3.2;
+      $('toast').hidden = false;
+      $('toast').textContent = '500g. The bay is yours.';
+      audio.win();
+      persist();
+    } else if (ev.type === 'full') {
+      const b = run.st.boats[0];
+      const p = project(b.x, b.y, run.st.L + 2.2);
+      if (p && !p.behind) floater('Hold full', p.x, p.y);
+    } else if (ev.type === 'scrape') {
+      audio.scrape();
+    } else if (ev.type === 'tow') {
+      persist();
+    }
   }
 }
 
-function openShores() {
-  shores.hidden = false;
-  $('levelBtn').setAttribute('aria-expanded', 'true');
-  markShores();
-  placeShores();
+function readInput() {
+  if (stick.on) {
+    return { throttle: stick.y, steer: stick.x, boost: !!(keys[' '] || keys['shift']) };
+  }
+  const throttle = (keys['w'] || keys['arrowup'] ? 1 : 0) - (keys['s'] || keys['arrowdown'] ? 1 : 0);
+  const steer = (keys['d'] || keys['arrowright'] ? 1 : 0) - (keys['a'] || keys['arrowleft'] ? 1 : 0);
+  return { throttle: throttle, steer: steer, boost: !!(keys[' '] || keys['shift']) };
 }
 
-function closeShores() {
-  shores.hidden = true;
-  $('levelBtn').setAttribute('aria-expanded', 'false');
-}
-
-function onSlider() {
-  audio.unlock();
-  $('moonSlider').classList.remove('pulse');
-  $('sunSlider').classList.remove('pulse');
-  if (hintOn) {
-    hintOn = false;
-    hint.hidden = true;
-    layout();
+function paintHud(dt) {
+  shownGold += (run.gold - shownGold) * Math.min(1, (dt || 0.016) * 9);
+  if (Math.abs(run.gold - shownGold) < 0.4) shownGold = run.gold;
+  $('gold').textContent = Math.round(shownGold) + '';
+  const fortune = Math.min(1, run.earned / Sail.GOAL);
+  $('goalFill').style.width = (fortune * 100) + '%';
+  $('goldPill').title = Math.round(run.earned) + ' / ' + Sail.GOAL + ' fortune';
+  $('cargo').textContent = run.hold.length + '/' + run.cap;
+  const phase = run.st.phase || 'Low';
+  $('phase').textContent = phase;
+  $('tideBadge').className = 'tide ' + phase.toLowerCase();
+  $('tideFill').style.width = ((run.st.tide01 || 0) * 100) + '%';
+  const stuck = run.groundedT > 0.75 && !run.inRing;
+  $('shallow').hidden = !(run.shallow > 0.28 && !stuck);
+  $('stuck').hidden = !stuck;
+  $('home').textContent = stuck ? 'Tow' : 'Port';
+  $('yard').hidden = cardOpen || !run.inRing;
+  if (cardOpen) paintUps();
+  if (toastT > 0) {
+    toastT -= dt || 0;
+    if (toastT <= 0) $('toast').hidden = true;
   }
 }
 
-fillShores();
-loadLevel(0);
+function hideHint() {
+  if (!hintOn) return;
+  hintOn = false;
+  $('hint').hidden = true;
+}
 
-moon.addEventListener('input', onSlider);
-sun.addEventListener('input', onSlider);
-$('levelBtn').addEventListener('click', () => {
+function onBuy(id) {
   audio.unlock();
-  if (shores.hidden) openShores();
-  else closeShores();
-});
-$('reset').addEventListener('click', () => { audio.unlock(); audio.tap(); loadLevel(index); });
-$('replay').addEventListener('click', () => { audio.unlock(); audio.tap(); loadLevel(index); });
-$('next').addEventListener('click', () => { audio.unlock(); audio.tap(); loadLevel(index + 1); });
-$('cam').addEventListener('click', () => { audio.unlock(); audio.tap(); view.resetCamera(); });
+  const res = Sail.buy(run, id);
+  if (!res.ok) { audio.tap(); paintUps(); return; }
+  audio.buy();
+  persist();
+  paintUps();
+  paintHud(0.016);
+}
+
+function onHome() {
+  audio.unlock();
+  audio.tap();
+  hideHint();
+  handleEvents(Sail.tow(run));
+}
+
+function onReset() {
+  audio.unlock();
+  audio.tap();
+  try { localStorage.removeItem(SAVE); } catch (e) {}
+  closeCard();
+  bootRun({});
+}
+
+function bootRun(saved) {
+  run = Sail.create(level(), core, saved || {});
+  shownGold = run.gold;
+  view.build(level(), run.st);
+  layout();
+  view.update(run.st, level(), 0.2, 0);
+  view.render();
+  hintOn = !saved || !saved.earned;
+  const coarse = window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
+  $('hint').textContent = coarse
+    ? 'Drag the left side to sail. Low tide bares the wrecks. High tide opens the reef.'
+    : 'WASD or arrows to sail. Low tide bares the wrecks. High tide opens the north reef.';
+  $('hint').hidden = !hintOn;
+  closeCard();
+  renderUps();
+  paintHud(0.016);
+}
+
+function frame(now) {
+  requestAnimationFrame(frame);
+  const raw = last ? (now - last) / 1000 : 0;
+  last = now;
+  // A slow frame still plays the time that passed, in short bites, so a
+  // hitch does not freeze the tide or the helm. Cap the catch-up.
+  let pending = Math.min(0.45, Math.max(0, raw));
+  const input = readInput();
+  if (hintOn && (input.throttle || input.steer || input.boost)) hideHint();
+  const events = [];
+  let guard = 0;
+  while (pending > 0.0001 && guard < 10) {
+    const dt = Math.min(0.05, pending);
+    const ev = Sail.step(run, input, dt, core, level());
+    for (let i = 0; i < ev.length; i++) events.push(ev[i]);
+    pending -= dt;
+    time += dt;
+    guard++;
+  }
+  const frameDt = Math.min(0.12, Math.max(0.001, raw || 0.016));
+  if (cardOpen && !run.inRing) closeCard();
+  view.update(run.st, level(), time, frameDt);
+  view.render();
+  handleEvents(events);
+  const b = run.st.boats[0];
+  audio.wash(Math.hypot(b.vx, b.vy));
+  paintHud(frameDt);
+}
+
+const saved = loadSave();
+bootRun(saved);
+$('boot').hidden = true;
+
+$('home').addEventListener('click', onHome);
+$('yard').addEventListener('click', () => { audio.unlock(); openCard(); });
+$('close').addEventListener('click', () => { audio.tap(); closeCard(); });
+$('reset').addEventListener('click', onReset);
+$('card').addEventListener('pointerdown', (e) => { if (e.target.id === 'card') closeCard(); });
 $('mute').addEventListener('click', () => {
   audio.unlock();
   audio.toggle();
@@ -236,80 +282,109 @@ $('mute').addEventListener('click', () => {
 });
 $('mute').classList.toggle('off', audio.muted);
 
-document.addEventListener('pointerdown', (e) => {
-  if (shores.hidden) return;
-  if (e.target.closest('#shores') || e.target.closest('#levelBtn')) return;
-  closeShores();
+window.addEventListener('keydown', (e) => {
+  const k = e.key.toLowerCase();
+  if (k === 'arrowup' || k === 'arrowdown' || k === 'arrowleft' || k === 'arrowright' || k === ' ') e.preventDefault();
+  keys[k] = true;
+  audio.unlock();
 });
+window.addEventListener('keyup', (e) => { keys[e.key.toLowerCase()] = false; });
+window.addEventListener('blur', () => { for (const k in keys) keys[k] = false; });
 
-canvas.addEventListener('pointerdown', (e) => { audio.unlock(); view.orbitDown(e); });
-canvas.addEventListener('pointermove', (e) => view.orbitMove(e));
-canvas.addEventListener('pointerup', (e) => view.orbitUp(e));
-canvas.addEventListener('pointercancel', (e) => view.orbitUp(e));
-document.addEventListener('contextmenu', (e) => e.preventDefault());
-
+function uiTarget(e) {
+  return e.target && e.target.closest && e.target.closest('button, a, #card, .sheet');
+}
+window.addEventListener('pointerdown', (e) => {
+  audio.unlock();
+  if (uiTarget(e)) return;
+  if (e.pointerType === 'mouse') return;
+  if (e.button != null && e.button !== 0) return;
+  stick.id = e.pointerId;
+  stick.ox = e.clientX;
+  stick.oy = e.clientY;
+  stick.x = 0;
+  stick.y = 0;
+  stick.on = true;
+  const joy = $('joy');
+  joy.style.left = e.clientX + 'px';
+  joy.style.top = e.clientY + 'px';
+  joy.classList.add('on');
+  $('knob').style.transform = 'translate(0px, 0px)';
+  if (e.target.setPointerCapture) {
+    try { e.target.setPointerCapture(e.pointerId); } catch (err) {}
+  }
+});
+window.addEventListener('pointermove', (e) => {
+  if (!stick.on || e.pointerId !== stick.id) return;
+  let dx = (e.clientX - stick.ox) / 48;
+  let dy = (e.clientY - stick.oy) / 48;
+  const m = Math.hypot(dx, dy);
+  if (m > 1) { dx /= m; dy /= m; }
+  stick.x = Math.abs(dx) < 0.14 ? 0 : dx;
+  stick.y = Math.abs(dy) < 0.14 ? 0 : -dy;
+  $('knob').style.transform = 'translate(' + (dx * 34) + 'px, ' + (dy * 34) + 'px)';
+});
+function endStick(e) {
+  if (!stick.on || (e && e.pointerId !== stick.id)) return;
+  stick.on = false;
+  stick.id = null;
+  stick.x = 0;
+  stick.y = 0;
+  $('joy').classList.remove('on');
+}
+window.addEventListener('pointerup', endStick);
+window.addEventListener('pointercancel', endStick);
 window.addEventListener('resize', layout);
 if (window.visualViewport) window.visualViewport.addEventListener('resize', layout);
-
-function frame(now) {
-  requestAnimationFrame(frame);
-  const raw = Math.min(0.5, Math.max(0, (now - (last || now)) / 1000));
-  const dt = Math.min(0.05, raw);
-  last = now;
-  time += dt;
-  if (mode === 'play' && !st.won && !st.lost) {
-    st.smT = parseFloat(moon.value);
-    st.ssT = parseFloat(sun.value);
-    acc += dt;
-    let steps = 0;
-    while (acc >= core.DT && steps < 4) {
-      core.step(level(), st, core.DT);
-      acc -= core.DT;
-      steps++;
-    }
-    if (steps >= 4) acc = 0;
-    audio.wash(st.speed);
-    while (st.events && heard < st.events.length) {
-      const ev = st.events[heard++];
-      if (ev === 'dock') audio.dock();
-    }
-  }
-  if (mode === 'play' && st.won) {
-    endT += raw;
-    if (endT > 0.55) showEnd('win');
-  } else if (mode === 'play' && st.lost) {
-    endT += raw;
-    if (endT > 0.35) showEnd('lose');
-  }
-  updateHud();
-  view.update(st, level(), time, dt);
-  view.render();
-}
-
-$('boot').hidden = true;
+document.addEventListener('contextmenu', (e) => e.preventDefault());
 
 window.TK = {
-  version: 'tk-3d5',
-  core,
-  levels,
+  version: 'tk-sail1',
+  run: () => run,
   level: () => level(),
-  index: () => index,
-  state: () => st,
-  mode: () => mode,
-  loadLevel,
-  view
+  boat: () => {
+    const b = run.st.boats[0];
+    const pose = view.boatPose();
+    return {
+      x: b.x, z: b.y, vx: b.vx, vy: b.vy, hd: b.hd, sp: b.sp,
+      grounded: !!b.grounded, shallow: run.shallow,
+      y: pose && pose.y, water: pose && pose.water,
+      cam: pose && pose.cam, camY: pose && pose.camY
+    };
+  },
+  tide: () => ({ L: run.st.L, phase: run.st.phase, t: run.st.t, tide01: run.st.tide01 }),
+  gold: () => run.gold,
+  earned: () => run.earned,
+  cargo: () => run.hold.length,
+  cap: () => run.cap,
+  tiers: () => ({ engine: run.tiers.engine, hold: run.tiers.hold, hull: run.tiers.hull }),
+  draft: () => run.draft,
+  maxSp: () => run.maxSp,
+  inRing: () => run.inRing,
+  loot: () => run.loot.map((it) => ({ id: it.id, kind: it.kind, alive: it.alive, hot: it.hot, value: it.value })),
+  seek: (s) => Sail.seek(run, s, core, level()),
+  buy: (id) => {
+    const res = Sail.buy(run, id);
+    if (res.ok) persist();
+    paintHud(0.016);
+    return res;
+  },
+  tow: () => { handleEvents(Sail.tow(run)); return { gold: run.gold, cargo: run.hold.length }; },
+  closeCard: () => closeCard(),
+  water: (x, z) => view.waterAt(x, z),
+  gl: () => view.renderer.getContext().getError()
 };
 
 requestAnimationFrame(frame);
 
 function makeAudio() {
-  const KEY = 'tidekeeper.tk3d';
+  const KEY = 'tidekeeper.sail1.mute';
   let muted = false;
   try { muted = JSON.parse(localStorage.getItem(KEY) || 'null') === true; } catch (e) { muted = false; }
   let ac = null;
   let master = null;
   let wash = null;
-  function persist() { try { localStorage.setItem(KEY, JSON.stringify(muted)); } catch (e) {} }
+  function persistMute() { try { localStorage.setItem(KEY, JSON.stringify(muted)); } catch (e) {} }
   function unlock() {
     if (ac) {
       if (ac.state === 'suspended' && ac.resume) ac.resume();
@@ -349,11 +424,10 @@ function makeAudio() {
       src.loop = true;
       const hp = ac.createBiquadFilter();
       hp.type = 'highpass';
-      hp.frequency.value = 140;
+      hp.frequency.value = 180;
       const lp = ac.createBiquadFilter();
       lp.type = 'lowpass';
-      lp.frequency.value = 880;
-      lp.Q.value = 0.4;
+      lp.frequency.value = 900;
       wash = ac.createGain();
       wash.gain.value = 0;
       src.connect(hp);
@@ -363,45 +437,53 @@ function makeAudio() {
       src.start();
     } catch (e) { ac = null; }
   }
-  function partial(freq, when, dur, peak) {
+  function partial(freq, when, dur, peak, type) {
     const t = ac.currentTime + when;
     const o = ac.createOscillator();
     const gn = ac.createGain();
-    o.type = 'sine';
+    o.type = type || 'sine';
     o.frequency.setValueAtTime(freq, t);
-    o.frequency.exponentialRampToValueAtTime(Math.max(40, freq * 0.985), t + dur);
+    o.frequency.exponentialRampToValueAtTime(Math.max(40, freq * 0.97), t + dur);
     gn.gain.setValueAtTime(0.0001, t);
-    gn.gain.exponentialRampToValueAtTime(Math.max(0.0002, peak), t + 0.05);
+    gn.gain.exponentialRampToValueAtTime(Math.max(0.0002, peak), t + 0.02);
     gn.gain.exponentialRampToValueAtTime(0.0001, t + dur);
     o.connect(gn);
     gn.connect(master);
     o.start(t);
-    o.stop(t + dur + 0.04);
+    o.stop(t + dur + 0.03);
   }
   function bell(freq, when, dur, peak) {
     if (!ac || muted) return;
     try {
-      partial(freq, when || 0, dur, peak);
-      partial(freq * 2.01, when || 0, dur * 0.42, peak * 0.14);
+      partial(freq, when || 0, dur, peak, 'sine');
+      partial(freq * 2.01, when || 0, dur * 0.35, peak * 0.12, 'triangle');
     } catch (e) {}
   }
   return {
     get muted() { return muted; },
-    unlock,
-    toggle() { muted = !muted; persist(); if (master) master.gain.value = muted ? 0 : 0.8; },
-    tap() { bell(494, 0, 0.09, 0.02); },
-    dock() { bell(392, 0, 0.7, 0.04); },
-    king() { bell(349.2, 0, 0.85, 0.042); bell(440, 0.12, 0.75, 0.028); },
-    win() {
-      bell(329.6, 0, 0.55, 0.036);
-      bell(392, 0.16, 0.6, 0.032);
-      bell(493.9, 0.34, 0.95, 0.028);
+    unlock: unlock,
+    toggle() { muted = !muted; persistMute(); if (master) master.gain.value = muted ? 0 : 0.8; },
+    tap() { bell(494, 0, 0.09, 0.03); },
+    chime() {
+      bell(523.25, 0, 0.16, 0.05);
+      bell(659.25, 0.06, 0.18, 0.04);
+      bell(783.99, 0.12, 0.22, 0.032);
     },
-    lose() { bell(196, 0, 0.45, 0.03); },
+    coins(amount) {
+      const n = Math.max(2, Math.min(6, Math.round((amount || 20) / 18)));
+      for (let i = 0; i < n; i++) bell(740 + i * 70, i * 0.055, 0.14, 0.035);
+    },
+    buy() { bell(587, 0, 0.12, 0.04); bell(880, 0.08, 0.18, 0.03); },
+    scrape() { bell(96, 0, 0.12, 0.02); },
+    win() {
+      bell(523, 0, 0.2, 0.04);
+      bell(659, 0.12, 0.22, 0.035);
+      bell(784, 0.24, 0.32, 0.03);
+    },
     wash(speed) {
       if (!wash || !ac) return;
-      const g = muted ? 0 : 0.014 + Math.min(0.04, (speed || 0) * 0.01);
-      wash.gain.setTargetAtTime(g, ac.currentTime, 0.45);
+      const g = muted ? 0 : 0.012 + Math.min(0.07, (speed || 0) * 0.0045);
+      wash.gain.setTargetAtTime(g, ac.currentTime, 0.18);
     }
   };
 }

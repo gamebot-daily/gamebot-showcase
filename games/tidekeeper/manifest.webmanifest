@@ -1,8 +1,8 @@
 {
   "name": "Tidekeeper: Coral Bay",
   "short_name": "Tidekeeper",
-  "description": "Move the moon and the sun across four shores, from a flood tide to a bar the sea can cut.",
-  "start_url": "./game.html?v=tk-3d5",
+  "description": "Sail Lumen Bay. The tide rises and falls on its own. Salvage wrecks and upgrade your boat.",
+  "start_url": "./game.html?v=tk-sail1",
   "scope": "./",
   "id": "./",
   "display": "fullscreen",

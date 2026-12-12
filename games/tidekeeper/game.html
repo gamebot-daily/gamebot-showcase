@@ -6,29 +6,23 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="theme-color" content="#1a3c52">
-<meta name="tk-version" content="tk-3d5">
+<meta name="tk-version" content="tk-sail1">
 <title>Tidekeeper</title>
 <link rel="icon" href="data:,">
 <style>
 :root {
-  --glass: rgba(12, 18, 28, 0.62);
+  --glass: rgba(12, 22, 32, 0.55);
   --line: rgba(255, 255, 255, 0.16);
   --ink: #f4f7fb;
-  --muted: rgba(244, 247, 251, 0.72);
-  --flood: #7ee0c8;
-  --ebb: #f0c27a;
-  --slack: #d5deea;
-  --docked: #9be7b8;
+  --muted: rgba(244, 247, 251, 0.68);
 }
 * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
 html, body {
   width: 100%; height: 100%; overflow: hidden; background: #8fb8cc;
   font-family: "Avenir Next", "Segoe UI", system-ui, sans-serif;
-  color: var(--ink); touch-action: none; overscroll-behavior: none;
+  color: var(--ink); touch-action: none; overscroll-behavior: none; user-select: none;
 }
-canvas#view {
-  position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none;
-}
+canvas#view { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
 #boot {
   position: fixed; left: 50%; top: 46%; transform: translate(-50%, -50%);
   z-index: 8; background: var(--glass); border: 1px solid var(--line);
@@ -36,186 +30,186 @@ canvas#view {
 }
 #boot[hidden] { display: none; }
 #top {
-  position: fixed; z-index: 4; left: 0; right: 0; top: 0; pointer-events: none;
-  display: flex; justify-content: space-between; align-items: flex-start; gap: 10px;
+  position: fixed; z-index: 5; left: 0; right: 0; top: 0; pointer-events: none;
+  display: flex; justify-content: space-between; align-items: flex-start; gap: 8px;
   padding: calc(env(safe-area-inset-top) + 10px) 12px 0;
 }
-.badge, .tools, .dock, .card, .tool, .shores {
+#status { display: flex; flex-wrap: wrap; gap: 6px; max-width: calc(100vw - 124px); pointer-events: none; }
+.pill, .tide, .tool, #home, #yard, .sheet, #hint, #stuck, #toast {
   background: var(--glass);
   border: 1px solid var(--line);
-  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.22);
-  backdrop-filter: blur(16px) saturate(1.2);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.18);
+  backdrop-filter: blur(16px) saturate(1.15);
 }
-.badge {
-  pointer-events: auto; cursor: pointer; text-align: left; color: inherit; font: inherit;
-  border-radius: 16px; padding: 8px 12px 9px; max-width: min(280px, calc(100vw - 188px));
+.pill, .tide {
+  border-radius: 14px; padding: 7px 10px 8px; pointer-events: none;
+  display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px;
 }
-.badge b { display: block; font-size: 14px; font-weight: 650; letter-spacing: 0.01em; line-height: 1.2; }
-.badge small { display: block; margin-top: 2px; color: var(--muted); font-size: 12px; line-height: 1.3; }
-.badge[aria-expanded="true"] { border-color: rgba(255,255,255,0.34); }
-.shores {
-  position: fixed; z-index: 5; width: min(248px, calc(100vw - 24px));
-  border-radius: 16px; padding: 6px; overflow: auto; pointer-events: auto;
+#goldPill { min-width: 92px; }
+#tideBadge { min-width: 116px; }
+.pill span, .tide span {
+  font-size: 10px; font-weight: 750; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted);
 }
-.shores[hidden] { display: none; }
-.shore {
-  display: block; width: 100%; text-align: left; border: 0; background: transparent;
-  color: inherit; font: inherit; border-radius: 12px; padding: 8px 10px; cursor: pointer;
+.pill b, .tide b { font-size: 15px; font-weight: 700; font-variant-numeric: tabular-nums; letter-spacing: -0.02em; }
+#goalBar, .tide .bar {
+  flex-basis: 100%; height: 4px; border-radius: 99px; background: rgba(255,255,255,0.14); overflow: hidden;
 }
-.shore b { display: block; font-size: 13px; font-weight: 700; line-height: 1.25; }
-.shore span { display: block; margin-top: 2px; font-size: 11.5px; line-height: 1.3; color: var(--muted); }
-.shore.on { background: rgba(255,255,255,0.12); }
-.shore:active { background: rgba(255,255,255,0.08); }
-.tools { display: flex; gap: 6px; pointer-events: auto; background: transparent; border: 0; box-shadow: none; backdrop-filter: none; }
-.tool, #reset, #replay {
-  border: 1px solid var(--line); color: var(--ink); background: var(--glass);
-  border-radius: 999px; font: inherit; font-weight: 650; cursor: pointer;
-  backdrop-filter: blur(16px);
+#goalFill, #tideFill { display: block; height: 100%; width: 0%; background: #f0d48a; }
+.tide.low b { color: #f0c27a; }
+.tide.low #tideFill { background: #f0c27a; }
+.tide.rising b { color: #b7dcff; }
+.tide.rising #tideFill { background: #9fd4ff; }
+.tide.high b { color: #9af0d0; }
+.tide.high #tideFill { background: #8ef0c8; }
+.tide.falling b { color: #f0b89a; }
+.tide.falling #tideFill { background: #f0b089; }
+#tideFill { background: #9fd4ff; }
+#shallow {
+  flex-basis: 100%; font-style: normal; font-size: 11px; font-weight: 750;
+  letter-spacing: 0.04em; color: #ffd7b0;
 }
-.tool { width: 40px; height: 40px; display: grid; place-items: center; padding: 0; }
-.tool.off { opacity: 0.55; }
+#shallow[hidden] { display: none; }
+.tools { display: flex; gap: 6px; pointer-events: auto; }
+.tool, #home, #yard, #close, #reset, .up {
+  color: var(--ink); font: inherit; font-weight: 680; cursor: pointer; border: 1px solid var(--line);
+}
+.tool, #home {
+  background: var(--glass); backdrop-filter: blur(16px); border-radius: 999px; height: 40px;
+}
+.tool { width: 40px; display: grid; place-items: center; padding: 0; }
+.tool.off { opacity: 0.5; }
 .tool svg { width: 18px; height: 18px; display: block; }
-#reset { height: 40px; padding: 0 14px; font-size: 13px; letter-spacing: 0.02em; }
-.tool:active, #reset:active, #replay:active, #next:active, .badge:active { transform: translateY(1px); }
-#dock {
-  position: fixed; z-index: 4; left: 50%; bottom: calc(env(safe-area-inset-bottom) + 10px);
-  transform: translateX(-50%); width: min(560px, calc(100% - 16px));
-  border-radius: 22px; padding: 10px 12px 11px; pointer-events: auto;
+#home { padding: 0 14px; font-size: 13px; letter-spacing: 0.02em; }
+.tool:active, #home:active, #yard:active, .up:active, #close:active, #reset:active { transform: translateY(1px); }
+#hint, #stuck, #toast {
+  position: fixed; z-index: 5; left: 50%; transform: translateX(-50%);
+  width: min(460px, calc(100% - 28px)); text-align: center;
+  border-radius: 999px; padding: 8px 12px; font-size: 13px; line-height: 1.35; color: var(--ink);
+  pointer-events: none;
 }
-.sliders { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 14px; }
-.slider { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
-.slider span { font-size: 11px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
-.slider.moon span { color: #d7e6f8; }
-.slider.sun span { color: #ffd89a; }
-.slider.pulse span { text-shadow: 0 0 12px rgba(190, 220, 255, 0.9); }
-input[type="range"] {
-  -webkit-appearance: none; appearance: none; width: 100%; height: 28px;
-  background: transparent; margin: 0; touch-action: none;
+#hint { top: calc(env(safe-area-inset-top) + 92px); color: var(--muted); }
+#stuck {
+  bottom: calc(env(safe-area-inset-bottom) + 22px); top: auto; color: #ffe0c2;
 }
-input[type="range"]:focus { outline: none; }
-input[type="range"]::-webkit-slider-runnable-track {
-  height: 8px; border-radius: 99px; background: linear-gradient(90deg, #243246, #d5e4f6);
+#toast {
+  top: 42%; background: rgba(18, 24, 16, 0.72); color: #ffe7a8; font-weight: 700; letter-spacing: -0.02em;
 }
-.sun input[type="range"]::-webkit-slider-runnable-track {
-  background: linear-gradient(90deg, #5a3d28, #ffd27a);
+#hint[hidden], #stuck[hidden], #toast[hidden] { display: none; }
+#yard {
+  position: fixed; z-index: 5; left: 50%; bottom: calc(env(safe-area-inset-bottom) + 18px);
+  transform: translateX(-50%); height: 42px; padding: 0 16px; border-radius: 999px;
+  background: rgba(232, 255, 244, 0.92); color: #173028; border-color: transparent; font-size: 14px;
 }
-input[type="range"]::-webkit-slider-thumb {
-  -webkit-appearance: none; width: 22px; height: 22px; margin-top: -7px; border-radius: 50%;
-  background: #fff; border: 0; box-shadow: 0 2px 6px rgba(0,0,0,.35), inset 0 0 0 3px #c5d4e8;
+#yard[hidden] { display: none; }
+#joy {
+  position: fixed; z-index: 6; width: 112px; height: 112px; margin: -56px 0 0 -56px;
+  border-radius: 50%; border: 1px solid rgba(255,255,255,0.22);
+  background: rgba(255,255,255,0.08); backdrop-filter: blur(8px);
+  pointer-events: none; display: none;
 }
-.sun input[type="range"]::-webkit-slider-thumb { box-shadow: 0 2px 6px rgba(0,0,0,.35), inset 0 0 0 3px #f0c36a; }
-input[type="range"]::-moz-range-track {
-  height: 8px; border: 0; border-radius: 99px; background: linear-gradient(90deg, #243246, #d5e4f6);
+#joy.on { display: block; }
+#knob {
+  position: absolute; left: 50%; top: 50%; width: 48px; height: 48px; margin: -24px 0 0 -24px;
+  border-radius: 50%; background: rgba(255,255,255,0.88);
+  box-shadow: 0 4px 14px rgba(0,0,0,0.25);
 }
-.sun input[type="range"]::-moz-range-track { background: linear-gradient(90deg, #5a3d28, #ffd27a); }
-input[type="range"]::-moz-range-thumb {
-  width: 22px; height: 22px; border: 0; border-radius: 50%; background: #fff;
-  box-shadow: inset 0 0 0 3px #c5d4e8;
+#fx { position: fixed; inset: 0; z-index: 6; pointer-events: none; overflow: hidden; }
+.floater {
+  position: absolute; font-weight: 780; font-size: 18px; letter-spacing: -0.03em; color: #ffe7a8;
+  text-shadow: 0 2px 8px rgba(0,0,0,0.45); animation: rise 0.9s ease forwards;
 }
-.readout { display: flex; justify-content: center; align-items: center; gap: 8px; margin-top: 4px; }
-#tide { font-size: 13px; font-weight: 700; font-variant-numeric: tabular-nums; }
-.phase {
-  font-style: normal; font-size: 11px; font-weight: 750; letter-spacing: 0.06em;
-  text-transform: uppercase; border-radius: 999px; padding: 3px 8px;
-  background: rgba(255,255,255,0.08);
+@keyframes rise {
+  from { transform: translate(-50%, 0); opacity: 1; }
+  to { transform: translate(-50%, -42px); opacity: 0; }
 }
-.phase.flood { color: var(--flood); }
-.phase.ebb { color: var(--ebb); }
-.phase.slack { color: var(--slack); }
-.phase.docked { color: var(--docked); }
-.phase.at-sea { color: #f0b0a4; }
-.regime {
-  font-style: normal; font-size: 11px; font-weight: 750; letter-spacing: 0.08em;
-  text-transform: uppercase; border-radius: 999px; padding: 3px 8px;
+#card {
+  position: fixed; inset: 0; z-index: 8; display: flex; align-items: flex-end; justify-content: center;
+  padding: 12px 12px calc(env(safe-area-inset-bottom) + 12px); background: rgba(6, 12, 18, 0.28);
 }
-.regime.king { color: #ffe1a3; background: rgba(255, 186, 72, 0.2); }
-.regime.neap { color: #d5e2f2; background: rgba(190, 208, 230, 0.16); }
-.slider[hidden] { display: none; }
-#hint { margin-top: 4px; text-align: center; font-size: 12.5px; line-height: 1.35; color: var(--muted); }
-#hint[hidden] { display: none; }
-.overlay {
-  position: fixed; inset: 0; z-index: 6; display: flex; align-items: center; justify-content: center;
-  padding: 20px; background: rgba(8, 14, 22, 0.42);
+#card[hidden] { display: none; }
+.sheet {
+  width: min(420px, 100%); max-height: min(560px, 74vh); overflow: auto;
+  border-radius: 22px; padding: 14px 14px 12px;
 }
-.overlay[hidden] { display: none; }
-.card { width: min(380px, 100%); border-radius: 22px; padding: 22px 20px 18px; text-align: center; }
-.card .kicker { font-size: 12px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); font-weight: 700; }
-.card h2 { font-size: 32px; font-weight: 650; letter-spacing: -0.03em; margin: 6px 0 8px; }
-.card p { color: var(--muted); font-size: 15px; line-height: 1.4; }
-.stars { margin: 10px 0 14px; font-size: 22px; letter-spacing: 4px; color: #ffd56a; min-height: 1.2em; }
-.stars i { font-style: normal; }
-#next, #replay {
-  width: 100%; height: 46px; border-radius: 14px; font-size: 15px; margin-top: 8px;
+.sheet header { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 4px; }
+.sheet header p { font-size: 12px; font-weight: 750; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+#close {
+  height: 34px; padding: 0 12px; border-radius: 999px; background: transparent; color: var(--ink); font-size: 13px;
 }
-#next { background: #f4f7fb; color: #172033; border-color: transparent; }
-#replay { background: transparent; color: var(--ink); }
-#next[hidden] { display: none; }
-@media (max-width: 560px) {
-  .sliders { grid-template-columns: 1fr; gap: 6px; }
-  .badge b { font-size: 13px; }
-  .shores { width: min(188px, 48vw); }
+#statline { font-size: 13px; color: var(--muted); margin: 2px 0 10px; font-variant-numeric: tabular-nums; }
+.up {
+  width: 100%; display: grid; grid-template-columns: 1fr auto; grid-template-areas: "nm cost" "ds cost";
+  gap: 2px 12px; text-align: left; padding: 10px 12px; margin-bottom: 8px; border-radius: 16px;
+  background: rgba(255,255,255,0.06); color: inherit;
+}
+.up .nm { grid-area: nm; font-weight: 720; font-size: 15px; }
+.up .nm i { font-style: normal; letter-spacing: 0.12em; color: #f0d48a; margin-left: 6px; font-size: 11px; }
+.up .ds { grid-area: ds; color: var(--muted); font-size: 13px; }
+.up .cost { grid-area: cost; align-self: center; font-size: 15px; font-variant-numeric: tabular-nums; }
+.up:disabled { opacity: 0.42; cursor: default; }
+#reset {
+  width: 100%; height: 40px; margin-top: 4px; border-radius: 12px; background: transparent; color: var(--muted); font-size: 13px;
 }
 </style>
 </head>
 <body>
 <canvas id="view"></canvas>
-<p id="boot">Loading the cove…</p>
+<p id="boot">Raising sail…</p>
 <header id="top">
-  <button class="badge" id="levelBtn" type="button" aria-expanded="false" aria-controls="shores">
-    <b id="hName">1 · Ride the Flood</b>
-    <small id="hGoal">Carry the boat into the cove</small>
-  </button>
-  <div id="shores" class="shores" hidden role="listbox" aria-label="Shores"></div>
+  <div id="status">
+    <div class="pill" id="goldPill">
+      <span>Gold</span>
+      <b id="gold">0</b>
+      <i id="goalBar" title="Fortune toward 500"><i id="goalFill"></i></i>
+    </div>
+    <div class="pill">
+      <span>Hold</span>
+      <b id="cargo">0/4</b>
+    </div>
+    <div class="tide low" id="tideBadge">
+      <span>Tide</span>
+      <b id="phase">Low</b>
+      <i class="bar"><i id="tideFill"></i></i>
+      <em id="shallow" hidden>Shallow</em>
+    </div>
+  </div>
   <div class="tools">
-    <button class="tool" id="cam" type="button" aria-label="Reset camera">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><path d="M12 3.5v2.2M12 18.3v2.2M3.5 12h2.2M18.3 12h2.2"/><circle cx="12" cy="12" r="7.2"/></svg>
-    </button>
     <button class="tool" id="mute" type="button" aria-label="Sound" aria-pressed="false">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 10h3.2L12 6.2v11.6L7.2 14H4v-4z"/><path d="M15.5 9.2a3.6 3.6 0 0 1 0 5.6M17.8 7a6.2 6.2 0 0 1 0 10"/></svg>
     </button>
-    <button id="reset" type="button">Reset</button>
+    <button id="home" type="button">Port</button>
   </div>
 </header>
-<section id="dock" aria-label="Tide controls">
-  <div class="sliders">
-    <label id="moonSlider" class="slider moon pulse">
-      <span>Moon</span>
-      <input id="moon" type="range" min="0" max="1" step="0.001" value="0" aria-label="Moon">
-    </label>
-    <label id="sunSlider" class="slider sun">
-      <span>Sun</span>
-      <input id="sun" type="range" min="0" max="1" step="0.001" value="0.5" aria-label="Sun">
-    </label>
-  </div>
-  <div class="readout">
-    <span id="tide">Tide 3.8</span>
-    <em id="phase" class="phase slack">Slack</em>
-    <em id="regime" class="regime" hidden></em>
-  </div>
-  <p id="hint">Raise the moon. The flood runs into the cove.</p>
-</section>
-<div id="overlay" class="overlay" hidden>
-  <div class="card">
-    <p class="kicker" id="ovKicker">1 · Ride the Flood</p>
-    <h2 id="ovTitle">Anchored</h2>
-    <p id="ovMsg"></p>
-    <div class="stars" id="ovStars"></div>
-    <button id="next" type="button" hidden>Next shore</button>
-    <button id="replay" type="button">Replay</button>
+<p id="hint"></p>
+<p id="stuck" hidden>Aground. Tow home, or wait for the water.</p>
+<button id="yard" type="button" hidden>Port upgrades</button>
+<div id="joy" aria-hidden="true"><div id="knob"></div></div>
+<div id="fx"></div>
+<p id="toast" hidden></p>
+<div id="card" hidden>
+  <div class="sheet" role="dialog" aria-label="Port upgrades">
+    <header>
+      <p>Port yard</p>
+      <button id="close" type="button">Close</button>
+    </header>
+    <p id="statline"></p>
+    <div id="ups"></div>
+    <button id="reset" type="button">Reset voyage</button>
   </div>
 </div>
 <script>
 window.addEventListener('error', function (e) {
   var b = document.getElementById('boot');
   if (!b || b.hidden) return;
-  b.textContent = 'The cove failed to start. ' + (e.message || '');
+  b.textContent = 'The bay failed to start. ' + (e.message || '');
 });
 </script>
-<script src="sim.js?v=tk-3d5"></script>
-<script src="levels.js?v=tk-3d5"></script>
+<script src="sim.js?v=tk-sail1"></script>
+<script src="levels.js?v=tk-sail1"></script>
+<script src="sail.js?v=tk-sail1"></script>
 <script type="importmap">
-{ "imports": { "three": "./vendor/three.module.min.js?v=tk-3d5" } }
+{ "imports": { "three": "./vendor/three.module.min.js?v=tk-sail1" } }
 </script>
-<script type="module" src="main.js?v=tk-3d5"></script>
+<script type="module" src="main.js?v=tk-sail1"></script>
 </body>
 </html>
