@@ -1,8 +1,17 @@
-/* Tidekeeper 3D cove (tk-3d1).
-   The sim in sim.js stays the source of truth for tide, current, and the boat.
-   This view only samples that height field. st.pieces is left untouched so
-   Step 3 (sandbag, sluice, seawall, mill) can build on an empty list. */
+/* Tidekeeper 3D shores (tk-3d2).
+   The sim in sim.js stays the source of truth for tide, current, sand, and the boat.
+   This view samples that height field into the terrain mesh: vertex heights,
+   vertex colors, and normals refresh as the bar erodes and sand settles.
+   st.pieces is left untouched so the building step (sandbag, sluice, seawall,
+   mill) can build on an empty list. */
 import * as THREE from 'three';
+
+const _eye = new THREE.Vector3();
+const _z = new THREE.Vector3();
+const _x = new THREE.Vector3();
+const _y = new THREE.Vector3();
+const _dir = new THREE.Vector3();
+const _up = new THREE.Vector3(0, 1, 0);
 
 const TERRAIN = { x0: -140, x1: 220, z0: -210, z1: 168, segX: 144, segZ: 132 };
 const WATER = { x0: -6, x1: 86, z0: 8, z1: 124, segX: 64, segZ: 78 };
@@ -60,8 +69,8 @@ export function createView(canvas, core) {
   scene.add(sky.mesh);
   const stars = buildStars();
   scene.add(stars);
-  const sunOrb = buildOrb(0xfff4c8, 2.8, glowTexture(255, 214, 140), 12);
-  const moonOrb = buildOrb(0xfff7e4, 2.3, glowTexture(220, 230, 255), 10);
+  const sunOrb = buildOrb(0xfff4c8, 2.15, glowTexture(255, 214, 140), 4.4);
+  const moonOrb = buildOrb(0xfff7e4, 1.7, glowTexture(220, 230, 255), 3.6);
   scene.add(sunOrb, moonOrb);
 
   const scratch = { bed: 0, sand: 0, extra: 0, ground: 0, eta: 0, u: 0, v: 0, visual: 0, surface: 0, depth: 0 };
@@ -114,14 +123,27 @@ export function createView(canvas, core) {
 
   function refreshTerrain(st) {
     const pos = terrain.geo.attributes.position;
+    const col = terrain.geo.attributes.color;
     const xz = terrain.xz;
-    for (let i = 0; i < xz.length / 2; i++) {
-      const h = heightAt(st, xz[i * 2], xz[i * 2 + 1]);
-      pos.setY(i, h);
+    const sand = terrain.sand;
+    const depth = terrain.depth;
+    const n = xz.length / 2;
+    for (let i = 0; i < n; i++) {
+      const f = fieldAt(st, xz[i * 2], xz[i * 2 + 1], scratch);
+      pos.setY(i, f.visual);
+      sand[i] = f.sand;
+      depth[i] = f.depth;
     }
     pos.needsUpdate = true;
     terrain.geo.computeVertexNormals();
     ensureUp(terrain.geo);
+    const normal = terrain.geo.attributes.normal;
+    for (let i = 0; i < n; i++) {
+      const slope = 1 - clamp(normal.getY(i), 0, 1);
+      writeTerrainColor(col, i, pos.getY(i), sand[i], slope, st.L, depth[i], xz[i * 2], xz[i * 2 + 1]);
+    }
+    col.needsUpdate = true;
+    normal.needsUpdate = true;
   }
 
   function refreshWater(st) {
@@ -141,9 +163,13 @@ export function createView(canvas, core) {
     vel.needsUpdate = true;
   }
 
-  let terrainT = 0;
+  const _lift = new THREE.Vector3();
+  const SUN_HOT = new THREE.Color(0xfff6e2);
+  const SUN_WARM = new THREE.Color(0xff6e2a);
+  const HEMI_SKY = new THREE.Color(0xc5e6ff);
 
   function build(level, st) {
+    cam.frame = frameFor(level);
     while (props.children.length) props.remove(props.children[0]);
     dress(level, st);
     boat = makeBoat();
@@ -189,10 +215,25 @@ export function createView(canvas, core) {
     props.add(ring);
 
     staff = makeStaff();
-    const spot = findStaffSpot(st, harbor);
-    staff.position.set(spot.x, spot.y, spot.z);
+    const staffMark = marks.filter((m) => m.kind === 'staff')[0];
+    let sx;
+    let sz;
+    if (staffMark && level.name !== 'Cut the Bar') {
+      sx = (staffMark.c + 0.35) * core.DX;
+      sz = (staffMark.r + 0.55) * core.DX;
+    } else if (level.name === 'Cut the Bar') {
+      // East bank of the notch, so the pole sinks with the shore beside the cut
+      // instead of standing in the channel the tide is digging.
+      sx = 12.2 * core.DX;
+      sz = 13.2 * core.DX;
+    } else {
+      const spot = findStaffSpot(st, harbor);
+      sx = spot.x;
+      sz = spot.z;
+    }
+    staff.position.set(sx, heightAt(st, sx, sz), sz);
     props.add(staff);
-    avoid.push({ x: spot.x, z: spot.z, r: 2.2 });
+    avoid.push({ x: sx, z: sz, r: 2.2 });
 
     scatterNature(st, level, avoid, marks);
   }
@@ -241,14 +282,15 @@ export function createView(canvas, core) {
         }
       }
     }
-    // A few shoreline rocks placed by hand so the cove mouth feels composed.
-    [[28, 46], [54, 58], [24, 52], [58, 40]].forEach((p, n) => {
+    shoreRocks(level).forEach((p, n) => {
       const y = heightAt(st, p[0], p[1]);
-      if (y < 3 || y > 12) return;
+      if (y < 2.4 || y > 13.4) return;
       rocks.push({
-        x: p[0], y: y - 0.2, z: p[1],
-        sx: 0.7 + n * 0.12, sy: 0.48, sz: 0.66,
-        rot: n
+        x: p[0], y: y - 0.25, z: p[1],
+        sx: (p[2] || 0.85) + n * 0.04,
+        sy: p[3] || 0.55,
+        sz: p[4] || 0.78,
+        rot: n * 0.7 + 0.2
       });
     });
     for (let i = 0; i < 16; i++) {
@@ -267,17 +309,29 @@ export function createView(canvas, core) {
     syncPieces(st);
     const sunH = Math.sin(Math.PI * clamp01(st.ss));
     const moonH = Math.sin(Math.PI * clamp01(st.sm));
-    placeBody(sunOrb, st.ss, 1);
-    placeBody(moonOrb, st.sm, -1);
-    sun.position.set(sunOrb.position.x + 28, Math.max(34, sunOrb.position.y), sunOrb.position.z + 16);
-    sun.target.position.set(40, 3, 50);
+    placeBody(sunOrb, st.ss, 1, camera, cam);
+    const lifted = _lift.copy(_dir);
+    placeBody(moonOrb, st.sm, -1, camera, cam);
+    const focus = cam.target;
+    const flat = Math.hypot(lifted.x, lifted.z) || 1;
+    const minY = 0.38 * flat;
+    if (lifted.y < minY) lifted.set(lifted.x, minY, lifted.z);
+    lifted.normalize();
+    sun.position.copy(focus).addScaledVector(lifted, 180);
+    sun.target.position.set(focus.x, 3.2, focus.z);
     moonFill.position.copy(moonOrb.position);
-    moonFill.target.position.set(40, 2, 48);
+    moonFill.target.position.set(focus.x, 2, focus.z);
     const low = 1 - sunH;
-    sun.color.set(0xfff3d6).lerp(new THREE.Color(0xffa15e), low * 0.72);
-    sun.intensity = 2.7 + sunH * 1.5;
+    sun.color.copy(SUN_HOT).lerp(SUN_WARM, Math.pow(low, 1.05) * 0.9);
+    sun.intensity = 1.05 + sunH * 3.25;
+    hemi.intensity = 0.18 + sunH * 0.32;
+    hemi.color.copy(HEMI_SKY).lerp(SUN_WARM, low * 0.35);
+    renderer.toneMappingExposure = 0.94 + sunH * 0.2;
+    if (sunOrb.children[0] && sunOrb.children[0].material && sunOrb.children[0].material.color) {
+      sunOrb.children[0].material.color.set(0xfff3c4).lerp(SUN_WARM, low * 0.72);
+    }
     moonFill.color.set(0xc9d8ff);
-    moonFill.intensity = moonH * (0.15 + low * 0.55);
+    moonFill.intensity = moonH * (0.1 + low * 0.95);
     paintSky(sky, sunOrb.position, moonOrb.position, sunH, moonH);
     stars.material.opacity = clamp01((0.55 - sunH) * 1.6) * 0.85;
     const horizon = sky.horizon;
@@ -299,11 +353,7 @@ export function createView(canvas, core) {
       wSh.uniforms.uZenith.value.copy(sky.zenith);
     }
 
-    terrainT += dt;
-    if (terrainT > 0.45) {
-      terrainT = 0;
-      refreshTerrain(st);
-    }
+    refreshTerrain(st);
     refreshWater(st);
 
     const b = st.boats[0];
@@ -339,6 +389,8 @@ export function createView(canvas, core) {
       ring.material.opacity = 0.28 + (1 - p) * 0.4;
     }
     if (staff) {
+      const gy = heightAt(st, staff.position.x, staff.position.z);
+      staff.position.y += (gy - staff.position.y) * Math.min(1, dt * 6);
       const waterY = st.L;
       const base = staff.position.y;
       const mark = staff.userData.marker;
@@ -352,7 +404,7 @@ export function createView(canvas, core) {
       const speed = 0.28 + i * 0.07;
       const a = time * speed + phase;
       const y = 23 + i * 3.4 + Math.sin(time * 1.2 + phase) * 0.7;
-      g.position.set(40 + Math.cos(a) * radius, y, 40 + Math.sin(a) * radius * 0.72);
+      g.position.set(cam.target.x + Math.cos(a) * radius, y, cam.target.z + Math.sin(a) * radius * 0.72);
       g.rotation.y = -a;
       const flap = Math.sin(time * (6.5 + i) + phase);
       g.userData.wings[0].rotation.z = 0.2 + flap * 0.5;
@@ -386,8 +438,9 @@ export function createView(canvas, core) {
     camera.updateProjectionMatrix();
     const top = (insets && insets.top) || 0;
     const bot = (insets && insets.bottom) || 0;
-    cam.yaw0 = portrait ? 0.34 : 0.48;
-    cam.pitch0 = portrait ? 0.56 : 0.46;
+    const f = cam.frame || frameFor(null);
+    cam.yaw0 = portrait ? f.yawP : f.yaw;
+    cam.pitch0 = portrait ? f.pitchP : f.pitch;
     if (!cam.userOrbit) {
       cam.yaw = cam.yaw0;
       cam.pitch = cam.pitch0;
@@ -397,9 +450,10 @@ export function createView(canvas, core) {
     const halfW = portrait ? 30 : 34;
     const halfD = portrait ? 40 : 44;
     const dist = Math.max(halfW / Math.tan(Math.max(0.2, hFov / 2)), halfD / Math.tan(fov / 2));
-    cam.dist = dist * (portrait ? 1.02 : 0.9);
+    cam.dist = dist * (portrait ? 1.02 : 0.9) * (f.dist || 1);
     const lift = (bot - top) / Math.max(1, h);
-    cam.target.set(40, portrait ? 4.2 : 5.2, portrait ? 56 - lift * 8 : 52 - lift * 6);
+    const tz = (portrait ? f.z + (f.zP || 4) : f.z) - lift * 6;
+    cam.target.set(f.x, portrait ? 4.2 : 5.2, tz);
     camera.clearViewOffset();
     placeCamera(0);
   }
@@ -441,9 +495,55 @@ export function createView(canvas, core) {
     renderer.render(scene, camera);
   }
 
+  function meshSample(x, z) {
+    const pos = terrain.geo.attributes.position;
+    const col = terrain.geo.attributes.color;
+    const xz = terrain.xz;
+    let best = 1e9;
+    let idx = 0;
+    for (let i = 0; i < xz.length / 2; i++) {
+      const dx = xz[i * 2] - x;
+      const dz = xz[i * 2 + 1] - z;
+      const d = dx * dx + dz * dz;
+      if (d < best) { best = d; idx = i; }
+    }
+    const normal = terrain.geo.attributes.normal;
+    return {
+      y: pos.getY(idx),
+      sand: terrain.sand[idx],
+      depth: terrain.depth[idx],
+      color: [col.getX(idx), col.getY(idx), col.getZ(idx)],
+      ny: normal.getY(idx)
+    };
+  }
+
+  function skyBodies() {
+    return {
+      sun: { x: sunOrb.position.x, y: sunOrb.position.y, z: sunOrb.position.z },
+      moon: { x: moonOrb.position.x, y: moonOrb.position.y, z: moonOrb.position.z },
+      intensity: sun.intensity,
+      exposure: renderer.toneMappingExposure,
+      color: sun.color.getHexString()
+    };
+  }
+
+  function projectPoint(x, y, z) {
+    _eye.set(x, y, z).project(camera);
+    const w = renderer.domElement.clientWidth || window.innerWidth;
+    const h = renderer.domElement.clientHeight || window.innerHeight;
+    return {
+      x: (_eye.x * 0.5 + 0.5) * w,
+      y: (-_eye.y * 0.5 + 0.5) * h,
+      behind: _eye.z > 1
+    };
+  }
+
   slopeAt.height = heightAt;
 
-  return { build, update, resize, render, resetCamera, orbitDown, orbitMove, orbitUp, camera, scene };
+  return {
+    build, update, resize, render, resetCamera, orbitDown, orbitMove, orbitUp,
+    camera, scene, meshSample, skyBodies, projectPoint, renderer
+  };
 }
 
 function syncPieces(st) {
@@ -454,8 +554,12 @@ function syncPieces(st) {
 
 function buildTerrain() {
   const g = gridGeometry(TERRAIN.x0, TERRAIN.x1, TERRAIN.z0, TERRAIN.z1, TERRAIN.segX, TERRAIN.segZ);
-  const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.9, metalness: 0 });
-  mat.customProgramCacheKey = function () { return 'tk-terrain-1'; };
+  const count = g.xz.length / 2;
+  const colors = new Float32Array(count * 3);
+  colors.fill(1);
+  g.geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.9, metalness: 0, vertexColors: true });
+  mat.customProgramCacheKey = function () { return 'tk-terrain-2'; };
   mat.onBeforeCompile = function (shader) {
     shader.uniforms.uWater = { value: 4 };
     shader.vertexShader = 'varying vec3 vTkP;\nvarying vec3 vTkN;\n' + shader.vertexShader;
@@ -497,6 +601,10 @@ function buildTerrain() {
         '  vec3 alb = mix(sand, wetSand, wet * (1.0 - rock));',
         '  alb = mix(alb, rockC, rock);',
         '  alb = mix(alb, grassC, clamp(grass, 0.0, 1.0));',
+        '  alb *= mix(0.94, 1.06, n);',
+        '#ifdef USE_COLOR',
+        '  alb = mix(alb, vColor, 0.86);',
+        '#endif',
         '  diffuseColor.rgb = alb;',
         '}'
       ].join('\n')
@@ -519,7 +627,11 @@ function buildTerrain() {
   mesh.receiveShadow = true;
   mesh.castShadow = true;
   mesh.frustumCulled = false;
-  return { mesh, geo: g.geo, xz: g.xz, mat };
+  return {
+    mesh, geo: g.geo, xz: g.xz, mat,
+    sand: new Float32Array(count),
+    depth: new Float32Array(count)
+  };
 }
 
 function buildCoast(waterMat) {
@@ -1421,7 +1533,7 @@ function buildStars() {
 function buildOrb(color, radius, map, glowScale) {
   const g = new THREE.Group();
   const sphere = new THREE.Mesh(new THREE.SphereGeometry(radius, 20, 16), new THREE.MeshBasicMaterial({
-    color, toneMapped: false, fog: false
+    color, toneMapped: false, fog: false, depthWrite: false
   }));
   const sprite = new THREE.Sprite(new THREE.SpriteMaterial({
     map,
@@ -1432,8 +1544,64 @@ function buildOrb(color, radius, map, glowScale) {
     toneMapped: false
   }));
   sprite.scale.set(glowScale, glowScale, glowScale);
+  sprite.renderOrder = 4;
+  sphere.renderOrder = 4;
   g.add(sphere, sprite);
   return g;
+}
+
+function placeBody(group, s, side, camera, cam) {
+  const t = clamp01(s);
+  const elev = Math.sin(Math.PI * t);
+  const swing = (t - 0.5) * 2;
+  const narrow = (camera.aspect || 1) < 0.95;
+  let ndcX;
+  let ndcY;
+  if (narrow) {
+    // Right of the shore menu. Stacked so the discs stay apart on a tall phone.
+    if (side > 0) {
+      ndcX = 0.40 + swing * 0.16;
+      ndcY = 0.20 + elev * 0.40;
+    } else {
+      ndcX = 0.16 + swing * 0.06;
+      ndcY = 0.06 + elev * 0.28;
+    }
+  } else if (side > 0) {
+    ndcX = 0.08 + swing * 0.40;
+    ndcY = 0.10 + elev * 0.50;
+  } else {
+    ndcX = -0.20 - swing * 0.26;
+    ndcY = 0.18 + elev * 0.40;
+  }
+  const eye = _eye.copy(camera.position);
+  // Fall back to the orbit pose if the camera has not been placed yet.
+  if (eye.lengthSq() < 1) {
+    const cp = Math.cos(cam.pitch);
+    const sp = Math.sin(cam.pitch);
+    eye.set(
+      cam.target.x + Math.sin(cam.yaw) * cam.dist * cp,
+      cam.target.y + cam.dist * sp,
+      cam.target.z + Math.cos(cam.yaw) * cam.dist * cp
+    );
+  }
+  _z.copy(eye).sub(cam.target);
+  if (_z.lengthSq() < 1e-6) _z.set(0, 0.4, 1);
+  _z.normalize();
+  _x.crossVectors(_up, _z);
+  if (_x.lengthSq() < 1e-6) _x.set(1, 0, 0);
+  _x.normalize();
+  _y.crossVectors(_z, _x).normalize();
+  const vFov = camera.fov * Math.PI / 180;
+  const hFov = 2 * Math.atan(Math.tan(vFov / 2) * Math.max(0.2, camera.aspect || 1));
+  const vx = Math.tan(hFov / 2) * ndcX;
+  const vy = Math.tan(vFov / 2) * ndcY;
+  _dir.set(0, 0, 0).addScaledVector(_x, vx).addScaledVector(_y, vy).addScaledVector(_z, -1).normalize();
+  // Close to the camera, so the disc sits in the open sky instead of
+  // burying itself in the far shore along a downward view ray.
+  group.position.copy(eye).addScaledVector(_dir, narrow ? 58 : 78);
+  const sc = (narrow ? 0.78 : 1) * (0.9 + elev * 0.28);
+  group.scale.setScalar(sc);
+  return _dir;
 }
 
 function glowTexture(r, g, b) {
@@ -1451,16 +1619,6 @@ function glowTexture(r, g, b) {
   return tex;
 }
 
-function placeBody(group, s, side) {
-  const elev = Math.sin(Math.PI * clamp01(s));
-  const along = Math.cos(Math.PI * clamp01(s));
-  group.position.set(
-    40 + side * 14 + along * 6 * side,
-    30 + elev * 6,
-    32
-  );
-}
-
 function dampAngle(cur, tgt, dt) {
   let d = tgt - cur;
   while (d > Math.PI) d -= Math.PI * 2;
@@ -1471,6 +1629,90 @@ function dampAngle(cur, tgt, dt) {
 
 function clamp(v, a, b) { return v < a ? a : v > b ? b : v; }
 function clamp01(v) { return v < 0 ? 0 : v > 1 ? 1 : v; }
+function mix(a, b, t) { return a + (b - a) * t; }
+function smoothstep(e0, e1, x) {
+  const t = clamp((x - e0) / ((e1 - e0) || 1e-6), 0, 1);
+  return t * t * (3 - 2 * t);
+}
+
+function frameFor(level) {
+  const name = level && level.name;
+  if (name === 'Ebb Away') return { x: 46, z: 46, yaw: 0.64, pitch: 0.42, yawP: 0.42, pitchP: 0.54, dist: 1.18, zP: 2 };
+  if (name === 'Sun and Moon') return { x: 42, z: 50, yaw: 0.5, pitch: 0.48, yawP: 0.34, pitchP: 0.58, dist: 1.05, zP: 3 };
+  if (name === 'Cut the Bar') return { x: 42, z: 54, yaw: 0.42, pitch: 0.5, yawP: 0.3, pitchP: 0.6, dist: 1.06, zP: 2 };
+  return { x: 40, z: 52, yaw: 0.48, pitch: 0.46, yawP: 0.34, pitchP: 0.56, dist: 1, zP: 4 };
+}
+
+function shoreRocks(level) {
+  const name = level && level.name;
+  if (name === 'Ebb Away') {
+    return [
+      [18, 38, 1.55, 0.95, 1.35],
+      [22, 46, 1.85, 1.1, 1.55],
+      [16, 54, 1.4, 0.85, 1.25],
+      [26, 60, 1.65, 0.98, 1.4],
+      [20, 66, 1.25, 0.72, 1.1],
+      [30, 50, 1.15, 0.68, 1.0],
+      [14, 44, 0.95, 0.58, 0.85]
+    ];
+  }
+  if (name === 'Sun and Moon') {
+    return [
+      [26, 48, 1.1, 0.62, 0.95],
+      [58, 50, 1.2, 0.66, 1.0],
+      [24, 64, 0.95, 0.52, 0.82],
+      [60, 66, 1.05, 0.58, 0.9],
+      [30, 42, 0.8, 0.46, 0.72]
+    ];
+  }
+  if (name === 'Cut the Bar') {
+    return [
+      [22, 46, 1.25, 0.72, 1.08],
+      [62, 48, 1.3, 0.74, 1.12],
+      [20, 66, 1.08, 0.62, 0.92],
+      [64, 68, 1.18, 0.68, 1.02],
+      [30, 42, 0.84, 0.5, 0.74]
+    ];
+  }
+  return [
+    [28, 46, 0.85, 0.5, 0.74],
+    [54, 58, 0.95, 0.52, 0.8],
+    [24, 52, 0.8, 0.48, 0.7],
+    [58, 40, 0.9, 0.5, 0.76]
+  ];
+}
+
+function writeTerrainColor(attr, i, h, sand, slope, water, depth, x, z) {
+  const n = noise(x * 0.075, z * 0.075);
+  const n2 = noise(x * 0.2 + 3, z * 0.2);
+  const wet = smoothstep(water + 0.65, water - 0.55, h);
+  const rock = smoothstep(0.16, 0.48, slope);
+  const grassT = smoothstep(10.6, 12.3, h) * (1 - rock) * (1 - wet * 0.75);
+  const pile = clamp(sand / 1.15, 0, 1) * (1 - rock);
+  let r = mix(0.93, 0.82, n);
+  let g = mix(0.78, 0.64, n);
+  let b = mix(0.52, 0.40, n);
+  r = mix(r, 0.98, pile * 0.82);
+  g = mix(g, 0.88, pile * 0.82);
+  b = mix(b, 0.58, pile * 0.82);
+  const wetK = Math.max(smoothstep(0.3, 3.0, Math.max(0, water - h)), clamp(depth / 1.6, 0, 1));
+  const wetMix = wet * (1 - rock);
+  r = mix(r, mix(0.55, 0.30, wetK), wetMix);
+  g = mix(g, mix(0.42, 0.24, wetK), wetMix);
+  b = mix(b, mix(0.28, 0.18, wetK), wetMix);
+  r = mix(r, mix(0.72, 0.42, n2), rock);
+  g = mix(g, mix(0.66, 0.40, n2), rock);
+  b = mix(b, mix(0.58, 0.38, n2), rock);
+  const gk = clamp(grassT, 0, 1);
+  r = mix(r, mix(0.40, 0.58, n), gk);
+  g = mix(g, mix(0.60, 0.74, n), gk);
+  b = mix(b, mix(0.26, 0.32, n), gk);
+  const scour = clamp((0.22 - sand) / 0.22, 0, 1) * clamp((depth - 0.15) / 0.45, 0, 1) * (1 - rock) * (1 - gk);
+  r = mix(r, 0.18, scour * 0.62);
+  g = mix(g, 0.16, scour * 0.62);
+  b = mix(b, 0.14, scour * 0.62);
+  attr.setXYZ(i, Math.pow(Math.max(0, r), 2.2), Math.pow(Math.max(0, g), 2.2), Math.pow(Math.max(0, b), 2.2));
+}
 
 // slopeAt and the dock/staff helpers need the live height function. Wire it
 // once createView exists by replacing slopeAt.height from the module init below.

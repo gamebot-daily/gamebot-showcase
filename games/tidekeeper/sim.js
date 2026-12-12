@@ -16,7 +16,14 @@ var FLOOD_TIME=1.15,BODY_SPEED=1.05,CLIFF=12.5;
 var EX=C-1,EY=R-1;
 
 function pull(s){return -Math.cos(2*Math.PI*s)}
-function tideOf(lv,sm,ss){return lv.base+lv.Am*pull(sm)+(lv.As?lv.As*pull(ss):0)}
+function tideOf(lv,sm,ss){return lv.base+lv.Am*pull(sm)+(lv.As||0)*pull(ss)}
+/* King: sun and moon both high, pulls add. Neap: they oppose, the sun dampens. */
+function regime(sm,ss){
+  var pm=pull(sm),ps=pull(ss);
+  if(pm>0.72&&ps>0.72)return 'king';
+  if(pm*ps<-0.42)return 'neap';
+  return '';
+}
 function ground(st,i){return st.bed[i]+st.sand[i]+st.extra[i]}
 function cellAt(x,y){
   var c=Math.floor(x/DX),r=Math.floor(y/DX);
@@ -332,7 +339,7 @@ function step(lv,st,dt){
   if(!(dt>0))return;
   st.t+=dt;
   st.sm=moveBody(st.sm,st.smT,dt);
-  if(lv.As)st.ss=moveBody(st.ss,st.ssT,dt);
+  st.ss=moveBody(st.ss,st.ssT,dt);
   var L=tideOf(lv,st.sm,st.ss);
   applyPieces(st);
   var sub=dt/SUB;
@@ -420,6 +427,6 @@ function ascii(st){
   return rows.join('\n');
 }
 
-return{C:C,R:R,DX:DX,N:N,DT:DT,DRAFT:DRAFT,DOCKV:DOCKV,pull:pull,tideOf:tideOf,newState:newState,ground:ground,cellAt:cellAt,center:center,sample:sample,sampleInto:sampleInto,depthAt:depthAt,step:step,pearlOpen:pearlOpen,collectPearl:collectPearl,stars:stars,snap:snap,restore:restore,barDone:barDone,ascii:ascii,applyPieces:applyPieces};
+return{C:C,R:R,DX:DX,N:N,DT:DT,DRAFT:DRAFT,DOCKV:DOCKV,pull:pull,tideOf:tideOf,regime:regime,newState:newState,ground:ground,cellAt:cellAt,center:center,sample:sample,sampleInto:sampleInto,depthAt:depthAt,step:step,pearlOpen:pearlOpen,collectPearl:collectPearl,stars:stars,snap:snap,restore:restore,barDone:barDone,ascii:ascii,applyPieces:applyPieces};
 })();
 if(typeof module!=='undefined')module.exports=TKCore;
