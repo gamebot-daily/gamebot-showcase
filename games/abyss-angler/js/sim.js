@@ -1,17 +1,18 @@
 import {
-  HAZARDS, LANE, LEGEND_SPAWNS, M2W, SPECIES, ZONES,
-  dayKey, derbyTargets, hashString, medalFor, mulberry32, rollWeight,
-  upgradeValue, zoneIndex
-} from './data.js';
-import { creatureBounds } from './creatures.js';
-import { applyCurrents, activeBoss, findChest, phase2, tickLureSkills } from './future.js';
-import { saveGame } from './save.js';
+  DIVE_RELICS, HAZARDS, LANE, LEGEND_SPAWNS, M2W, REGION_BOXES, REGION_CLAMS, REGION_HZ, REGION_RELICS, SPECIES, ZONES,
+  dayKey, derbyTargets, hashString, medalFor, mulberry32, perkValue, rollWeight,
+  unlockedDiveDepth, upgradeValue, zoneIndex
+} from './data.js?v=aa3-p5';
+import { creatureBounds } from './creatures.js?v=aa3-p5';
+import { applyCurrents, activeBoss, findChest, phase2, tickLureSkills } from './future.js?v=aa3-p5';
+import { saveGame } from './save.js?v=aa3-p5';
 import {
-  clearField, installField, registerBosses, resetSkills, setSkillListener, stepTension, tensionPulse
-} from './phase2.js';
-import { bumpContracts, refreshUnlocks, rollDerbyDay } from './phase3.js';
+  clearField, installField, registerBosses, resetSkills, setSkillListener, stepTension, sweetBand, tensionPulse
+} from './phase2.js?v=aa3-p5';
+import { bumpContracts, refreshUnlocks, rollDerbyDay } from './phase3.js?v=aa3-p5';
+import { applyRegionField, beginSail } from './phase5.js?v=aa3-p5';
 
-const PLAY = new Set(['drop', 'descent', 'ascent', 'toss']);
+const PLAY = new Set(['drop', 'descent', 'ascent', 'toss', 'dive', 'rise']);
 let seq = 1;
 
 function clamp(v, a, b) { return v < a ? a : v > b ? b : v; }
@@ -80,8 +81,25 @@ export function createSim(save, audio) {
     dashT: 0,
     modeBefore: '',
     derbyRun: null,
-    debugFreeze: false
+    debugFreeze: false,
+    frenzy: 0,
+    frenzyMul: 1,
+    comboFlash: 0,
+    hitStop: 0,
+    startDepth: 0,
+    chestBonus: 0,
+    dive: null,
+    region: 'atoll',
+    sail: null
   };
+
+  function activeRegion() {
+    return save.region || 'atoll';
+  }
+
+  function inRegion(sp) {
+    return !!sp && (sp.reg || 'atoll') === activeRegion();
+  }
 
   function popup(x, depth, text, color, size) {
     sim.texts.push({
@@ -130,7 +148,13 @@ export function createSim(save, audio) {
       boss: false,
       struggle: false,
       secured: false,
-      ping: 0
+      ping: 0,
+      gold: false,
+      ambush: false,
+      predator: false,
+      lunge: 0,
+      linger: 0,
+      alert: 0
     };
   }
 
@@ -142,8 +166,9 @@ export function createSim(save, audio) {
     sim.texts = [];
     sim.banner = null;
     sim.ambient = true;
+    sim.region = activeRegion();
     clearField();
-    const school = SPECIES.filter(s => s.z === 0 && !s.leg);
+    const school = SPECIES.filter(s => inRegion(s) && !s.leg).sort((a, b) => a.min - b.min).slice(0, 5);
     for (let i = 0; i < 8; i++) {
       const sp = school[i % school.length];
       const depth = rand(1.6, 7.5);
@@ -174,6 +199,7 @@ export function createSim(save, audio) {
   function buildWorld(maxDepth) {
     sim.fish = [];
     sim.coins = [];
+    sim.region = activeRegion();
     if (sim.tutorial) {
       buildTutorial(maxDepth);
       clearField();
@@ -188,13 +214,16 @@ export function createSim(save, audio) {
       if (y >= maxDepth - 1) break;
       const x = rand(-LANE + 0.35, LANE - 0.35);
       if (rngFn() < zone.hp && y > 10) {
+        const table = activeRegion() === 'atoll' ? zone.hz : (REGION_HZ[activeRegion()] || zone.hz);
         const bag = [];
-        for (const k in zone.hz) bag.push({ k, w: zone.hz[k] });
-        const h = HAZARDS[pickW(bag).k];
-        sim.fish.push(makeFish(h, x, y, rngFn() < 0.5 ? -1 : 1));
-        continue;
+        for (const k in table) if (table[k] > 0 && HAZARDS[k]) bag.push({ k, w: table[k] });
+        if (bag.length) {
+          const h = HAZARDS[pickW(bag).k];
+          sim.fish.push(makeFish(h, x, y, rngFn() < 0.5 ? -1 : 1));
+          continue;
+        }
       }
-      const cands = SPECIES.filter(s => y >= s.min && y <= s.max && !s.leg);
+      const cands = SPECIES.filter(s => inRegion(s) && y >= s.min && y <= s.max && !s.leg);
       if (!cands.length) continue;
       const s = pickW(cands);
       const dir = rngFn() < 0.5 ? -1 : 1;
@@ -233,17 +262,54 @@ export function createSim(save, audio) {
         });
       }
     }
+    if (maxDepth > 90) {
+      const schools = maxDepth > 700 ? 2 : 1;
+      for (let s = 0; s < schools; s++) {
+        const lo = Math.min(48, maxDepth * 0.25);
+        const hi = Math.max(lo + 8, maxDepth * 0.72);
+        spawnFrenzy(rand(lo, hi));
+      }
+    }
+    spawnAmbush(maxDepth);
     for (const spot of LEGEND_SPAWNS) {
       if (spot.depth > maxDepth - 2) continue;
       const sp = SPECIES.find(s => s.id === spot.id);
-      if (!sp) continue;
+      if (!sp || !inRegion(sp)) continue;
       const fish = makeFish(sp, spot.x, spot.depth, spot.x > 0 ? -1 : 1, { home: spot.x, span: 0.42 });
       fish.boss = true;
       sim.fish.push(fish);
     }
     installField(sim, rngFn);
+    applyRegionField(sim);
     registerBosses(sim);
     sim.worldGen++;
+  }
+
+  function spawnFrenzy(depth) {
+    const pool = SPECIES.filter(s => inRegion(s) && !s.leg && !s.ambush && depth >= s.min && depth <= s.max);
+    if (!pool.length) return;
+    const sp = pickW(pool);
+    const cx = rand(-1.1, 1.1);
+    const dir = rngFn() < 0.5 ? -1 : 1;
+    for (let k = 0; k < 4; k++) {
+      const f = makeFish(sp, clamp(cx + rand(-0.5, 0.5), -LANE + 0.3, LANE - 0.3), depth + rand(-0.8, 0.8), dir);
+      f.gold = true;
+      sim.fish.push(f);
+    }
+  }
+
+  function spawnAmbush(maxDepth) {
+    const pool = SPECIES.filter(s => inRegion(s) && s.ambush);
+    const sp = pool[0] || (activeRegion() === 'atoll' ? SPECIES.find(s => s.id === 'angler') : null);
+    if (!sp) return;
+    const depths = activeRegion() === 'atoll' ? [400, 640, 900, 1320, 1580] : [180, 420, 760, 1100, 1500];
+    for (const depth of depths) {
+      if (depth > maxDepth - 6) continue;
+      const x = rand(-1.4, 1.4);
+      const f = makeFish(sp, x, depth, x > 0 ? -1 : 1, { home: x, span: 0.55 });
+      f.ambush = true;
+      sim.fish.push(f);
+    }
   }
 
   function gear() {
@@ -256,11 +322,24 @@ export function createSim(save, audio) {
     sim.magR = (save.up.magnet | 0) * 3.4 * M2W;
     sim.coinMul = 1 + (save.up.magnet | 0) * 0.25;
     sim.maxDepth = upgradeValue(save, 'line');
+    sim.startDepth = perkValue(save, 'drop') || 0;
+    sim.chestBonus = (save.perks && save.perks.chest) | 0;
+    sim.region = activeRegion();
   }
 
   function hookFish(f) {
+    if (f.gold && sim.mode === 'ascent') {
+      sim.frenzy = 7;
+      sim.frenzyMul = 2;
+      if (!save.stats) save.stats = { trapsHauled: 0, treasureDives: 0, relics: 0, frenzy: 0 };
+      save.stats.frenzy = (save.stats.frenzy | 0) + 1;
+      popup(f.x, f.depth, 'GOLDEN FRENZY x2', '#ffd76a', 20);
+      audio.play('fanfare');
+    }
     f.caught = true;
-    f.mult = 1 + Math.min(sim.combo, 10) * 0.1;
+    let mult = 1 + Math.min(sim.combo, 10) * 0.1;
+    if (sim.frenzy > 0) mult *= sim.frenzyMul || 2;
+    f.mult = mult;
     sim.hooked.push(f);
     audio.play('catch', sim.hooked.length);
     bubbles(f.x, f.depth, 8);
@@ -269,10 +348,14 @@ export function createSim(save, audio) {
     popup(f.x, f.depth, tag, f.sp.leg ? '#ffd76a' : '#ffffff', f.sp.leg ? 20 : 15);
     if (f.sp.leg) {
       f.secured = true;
-      shake(0.7);
+      shake(0.48);
+      sim.hitStop = Math.max(sim.hitStop || 0, 0.1);
       audio.play('legend');
       burst(f.x, f.depth, '#ffd76a', 28, 3.4);
       popup(0, sim.hook.depth, 'LEGENDARY', '#ffd76a', 28);
+    } else if (f.gold || f.sp.val >= 180) {
+      shake(0.3);
+      sim.hitStop = Math.max(sim.hitStop || 0, 0.07);
     } else shake(0.16);
   }
 
@@ -300,7 +383,8 @@ export function createSim(save, audio) {
     if (f.sp.id === 'mine') {
       f.dead = true;
       audio.play('boom');
-      shake(0.85);
+      shake(0.42);
+      sim.hitStop = Math.max(sim.hitStop || 0, 0.11);
       burst(f.x, f.depth, '#ffb040', 36, 4);
       burst(f.x, f.depth, '#fff2a0', 16, 2.4);
       bubbles(f.x, f.depth, 14);
@@ -369,6 +453,35 @@ export function createSim(save, audio) {
         f.depth = f.base + Math.sin(sim.t * 1.5 + f.phase) * 0.12;
         continue;
       }
+      if ((f.ambush || f.sp.ambush) && !f.predator && !f.gone && !sim.ambient && (sim.mode === 'descent' || sim.mode === 'ascent')) {
+        const dx = sim.hook.x - f.x;
+        const dy = sim.hook.depth - f.depth;
+        const dist = Math.hypot(dx, dy * M2W);
+        const reach = 0.9 + (sim.lantern || 90) / 200;
+        const dark = zoneIndex(Math.max(f.depth, sim.hook.depth)) >= 2;
+        if (dark && dist < reach && !(f.lunge > 0)) {
+          f.linger = (f.linger || 0) + dt;
+          f.alert = f.linger;
+          if (f.linger > 1.15) {
+            f.lunge = 0.72;
+            f.linger = 0;
+            f.alert = 1;
+            burst(f.x, f.depth, '#fff27a', 10, 2.2);
+            popup(f.x, f.depth, 'LUNGE', '#ffb070', 15);
+          }
+        } else if (!(f.lunge > 0)) {
+          f.linger = Math.max(0, (f.linger || 0) - dt * 0.65);
+          f.alert = f.linger;
+        }
+        if (f.lunge > 0) {
+          f.lunge -= dt;
+          const step = Math.min(1, dt * 3.6);
+          f.x = clamp(f.x + dx * step, -LANE, LANE);
+          f.base += dy * step;
+          f.depth = f.base;
+          continue;
+        }
+      }
       if (f.stun > 0) {
         f.stun -= dt;
         f.x = clamp(f.x + f.kx * dt, -LANE, LANE);
@@ -401,7 +514,8 @@ export function createSim(save, audio) {
       }
       if (dist < sim.hookR + 0.26) {
         c.got = true;
-        const v = Math.round(c.v * sim.coinMul);
+        const frenzy = sim.frenzy > 0 ? (sim.frenzyMul || 2) : 1;
+        const v = Math.round(c.v * sim.coinMul * frenzy);
         sim.coinGot += v;
         audio.play('coin');
         burst(c.x, c.depth, c.pearl ? '#f4fbff' : '#ffd76a', c.pearl ? 16 : 8, 1.6);
@@ -490,6 +604,7 @@ export function createSim(save, audio) {
       if (!before[i] && zoneDone(i)) pages.push(zone.name);
     });
     save.casts++;
+    const trapHot = (save.traps || []).some(t => !t.held && (save.casts - (t.castAt | 0)) === (t.needCasts || 0));
     save.coins += total;
     save.earned = (save.earned || 0) + total;
     const dm = sim.deep;
@@ -577,6 +692,7 @@ export function createSim(save, audio) {
     if (pages.length) notes.push(pages.join(', ') + ' is fully logged.');
     if (heavy && heavy.kg > 0) notes.push('Heaviest: ' + heavy.name + ', ' + heavy.kg + ' kg.');
     if (gained.length) notes.push('Unlocked: ' + gained.join(', ') + '.');
+    if (trapHot) notes.push('A seafloor trap is ready to haul.');
     if (derbyInfo && derbyInfo.done) {
       const label = derbyInfo.medal === 'gold' ? 'Gold' : derbyInfo.medal === 'silver' ? 'Silver' : derbyInfo.medal === 'bronze' ? 'Bronze' : 'No medal';
       notes.push('Derby score ' + fmt(derbyInfo.score) + '. ' + label + '.');
@@ -617,6 +733,7 @@ export function createSim(save, audio) {
           item.vz = rand(0.25, 0.7);
           audio.play('toss');
           bubbles(0, 0.1, 6);
+          sim.fx.push({ k: 'splash', x: item.x, y: 0.35, z: item.z, n: 22 });
         }
         continue;
       }
@@ -664,13 +781,16 @@ export function createSim(save, audio) {
       h.vy += 24 * dt;
       h.depth += h.vy * dt;
       if (h.depth >= 0) {
-        h.depth = 0;
+        const jump = Math.min(sim.startDepth || 0, Math.max(0, sim.maxDepth - 8));
+        h.depth = jump > 1 ? jump : 0;
         sim.mode = 'descent';
         sim.modeT = 0;
         audio.play('splash');
-        burst(h.x, 0, '#e8f8ff', 16, 2.4);
+        burst(h.x, h.depth, '#e8f8ff', 16, 2.4);
+        sim.fx.push({ k: 'splash', x: h.x, y: 0.12, z: 0.15, n: 32 });
         bubbles(h.x, 0.4, 12);
         shake(0.2);
+        if (jump > 1) popup(h.x, h.depth, 'Quick drop ' + Math.round(jump) + 'm', '#8affc8', 16);
       }
       return;
     }
@@ -784,7 +904,10 @@ export function createSim(save, audio) {
           sim.comboT = 1.3;
           sim.maxCombo = Math.max(sim.maxCombo, sim.combo + 1);
           hookFish(f);
-          if (sim.combo >= 2) popup(h.x + 0.4, h.depth, 'COMBO x' + (sim.combo + 1), '#8affc8', 16);
+          if (sim.combo >= 1) {
+            sim.comboFlash = 0.45;
+            popup(h.x + 0.4, h.depth, 'COMBO x' + (sim.combo + 1), '#8affc8', 18);
+          }
           return false;
         });
         if (h.depth <= 0) {
@@ -816,7 +939,8 @@ export function createSim(save, audio) {
     f.struggle = true;
     audio.play('strain');
     popup(f.x, f.depth, f.sp.name, '#ffd76a', 20);
-    shake(0.35);
+    shake(0.36);
+    sim.hitStop = Math.max(sim.hitStop || 0, 0.08);
   }
 
   function resolveTension(ok, why) {
@@ -840,7 +964,8 @@ export function createSim(save, audio) {
       popup(sim.hook.x, sim.hook.depth, 'Trophy +' + bonus, '#ffd76a', 18);
       if (pearls) popup(sim.hook.x, sim.hook.depth - 1.5, '+' + pearls + (pearls === 1 ? ' pearl' : ' pearls'), '#f4fbff', 16);
       tensionPulse('win');
-      shake(0.55);
+      shake(0.5);
+      sim.hitStop = Math.max(sim.hitStop || 0, 0.09);
       if (back === 'ascent') sim.mode = 'ascent';
       else startAscent('hit');
     } else {
@@ -868,9 +993,10 @@ export function createSim(save, audio) {
       sim.mode = sim.modeBefore || 'descent';
       return;
     }
-    const prevSweet = tn.v >= 0.34 && tn.v <= 0.68;
+    const band = sweetBand();
+    const prevSweet = tn.v >= band.lo && tn.v <= band.hi;
     const result = stepTension(tn, dt);
-    const sweet = tn.v >= 0.34 && tn.v <= 0.68;
+    const sweet = tn.v >= band.lo && tn.v <= band.hi;
     if (sweet && !prevSweet) {
       audio.play('tick');
       tensionPulse('sweet');
@@ -884,6 +1010,15 @@ export function createSim(save, audio) {
 
   function update(dt) {
     if (sim.paused) return;
+    if (sim.hitStop > 0) {
+      sim.hitStop -= dt;
+      return;
+    }
+    if (sim.comboFlash > 0) sim.comboFlash = Math.max(0, sim.comboFlash - dt);
+    if (sim.mode === 'ascent' && sim.frenzy > 0) {
+      sim.frenzy -= dt;
+      if (sim.frenzy < 0) sim.frenzy = 0;
+    }
     sim.t += dt;
     for (let i = sim.texts.length - 1; i >= 0; i--) {
       const q = sim.texts[i];
@@ -896,6 +1031,15 @@ export function createSim(save, audio) {
       if (sim.banner.t <= 0) sim.banner = null;
     }
     updateFish(dt);
+    if (sim.mode === 'sail') {
+      sim.modeT += dt;
+      if (sim.modeT >= 1.25) {
+        sim.mode = 'dock';
+        sim.modeT = 0;
+        audio.play('zone');
+      }
+      return;
+    }
     if (sim.mode === 'tension') {
       updateTension(dt);
       audio.setDepth(Math.max(0, sim.hook.depth));
@@ -910,6 +1054,7 @@ export function createSim(save, audio) {
       return;
     }
     if (sim.mode === 'toss') updateToss(dt);
+    else if (sim.mode === 'dive' || sim.mode === 'rise') updateDive(dt);
     else if (PLAY.has(sim.mode)) updatePlay(dt);
     audio.setDepth(Math.max(0, sim.hook.depth));
   }
@@ -918,7 +1063,7 @@ export function createSim(save, audio) {
     if (PLAY.has(sim.mode)) return;
     audio.init();
     gear();
-    sim.tutorial = save.casts === 0;
+    sim.tutorial = save.casts === 0 && activeRegion() === 'atoll';
     sim.hook = { x: 0.1, depth: -4.6, tx: 0.1, vx: 0, vy: 1.5 };
     sim.hooked = [];
     sim.toss = [];
@@ -944,6 +1089,11 @@ export function createSim(save, audio) {
     sim.ambient = false;
     sim.mode = 'drop';
     sim.modeT = 0;
+    sim.frenzy = 0;
+    sim.frenzyMul = 1;
+    sim.hitStop = 0;
+    sim.dive = null;
+    sim.fx.push({ k: 'splash', x: 0.15, y: 0.25, z: 0.25, n: 24 });
     resetSkills();
     if (save.derby && save.derby.runOn && !sim.derbyRun) beginDerby();
     if (sim.derbyRun) {
@@ -971,7 +1121,7 @@ export function createSim(save, audio) {
 
   function steer(dxWorld) {
     if (sim.paused) return;
-    if (sim.mode !== 'drop' && sim.mode !== 'descent' && sim.mode !== 'ascent') return;
+    if (sim.mode !== 'drop' && sim.mode !== 'descent' && sim.mode !== 'ascent' && sim.mode !== 'dive' && sim.mode !== 'rise') return;
     sim.hook.tx = clamp(sim.hook.tx + dxWorld * sim.sens, -LANE, LANE);
   }
 
@@ -984,6 +1134,7 @@ export function createSim(save, audio) {
     const wasAmbient = sim.ambient && (sim.mode === 'title' || sim.mode === 'dock');
     sim.mode = 'dock';
     sim.summary = null;
+    sim.dive = null;
     if (!wasAmbient) buildAmbient();
   }
 
@@ -1032,6 +1183,349 @@ export function createSim(save, audio) {
     if (sim.tension) sim.tension.hold = !!v;
   }
 
+  function diveBudget(maxDepth) {
+    const downSpeed = 22;
+    const upSpeed = 28;
+    const need = (maxDepth / downSpeed) * 4.2 + (maxDepth / upSpeed) * 2;
+    return Math.max(100, Math.round(need * 1.18));
+  }
+
+  function buildDiveWorld(maxDepth) {
+    sim.fish = [];
+    sim.coins = [];
+    sim.region = activeRegion();
+    installField(sim, rngFn);
+    applyRegionField(sim);
+    const reg = activeRegion();
+    for (let y = 18; y < maxDepth - 3; y += rand(26, 42)) {
+      const z = zoneIndex(y);
+      const x = rand(-LANE + 0.45, LANE - 0.45);
+      const roll = rngFn();
+      if (roll < 0.22) {
+        sim.coins.push({
+          id: seq++, x, depth: y, v: 0, pearl: true, got: false,
+          kind: 'clam', name: REGION_CLAMS[reg] || 'Pearl Clam', coins: 12 + z * 8, pearls: 1
+        });
+      } else if (roll < 0.38) {
+        sim.coins.push({
+          id: seq++, x, depth: y, v: 0, pearl: false, got: false,
+          kind: 'box', name: REGION_BOXES[reg] || 'Shipwreck Strongbox', coins: 36 + z * 28, pearls: z >= 3 ? 2 : 1
+        });
+      } else {
+        const regional = REGION_RELICS[reg];
+        const names = regional || DIVE_RELICS[Math.min(DIVE_RELICS.length - 1, z)] || DIVE_RELICS[0];
+        const name = names[Math.floor(rngFn() * names.length)];
+        sim.coins.push({
+          id: seq++, x, depth: y, v: 0, pearl: false, got: false,
+          kind: 'relic', name, coins: 18 + z * 16, pearls: 0
+        });
+      }
+    }
+    const hazard = reg === 'fjord' ? HAZARDS.ice : reg === 'ruins' ? HAZARDS.glyph : reg === 'caldera' ? HAZARDS.magma : HAZARDS.mine;
+    for (let y = 36; y < maxDepth - 4; y += rand(58, 86)) {
+      sim.fish.push(makeFish(hazard, rand(-LANE + 0.4, LANE - 0.4), y, 1));
+    }
+    if (maxDepth > 280) {
+      const lurkId = reg === 'fjord' ? 'beluga' : reg === 'ruins' ? 'relicang' : reg === 'caldera' ? 'brimshark' : 'angler';
+      const angler = SPECIES.find(s => s.id === lurkId);
+      if (angler) {
+        for (let y = 320; y < maxDepth - 6; y += rand(140, 190)) {
+          const x = rand(-1.5, 1.5);
+          const f = makeFish(angler, x, y, 1, { home: x, span: 1.1 });
+          f.predator = true;
+          sim.fish.push(f);
+        }
+      }
+    }
+    sim.worldGen++;
+  }
+
+  function bankDive(emergency) {
+    const d = sim.dive;
+    if (!d || sim.mode === 'summary') return;
+    const mul = emergency ? 0.5 : 1;
+    const coins = Math.floor((d.coins || 0) * mul);
+    const pearls = Math.floor((d.pearls || 0) * mul);
+    const before = save.maxDepth || 0;
+    const deep = d.deep || 0;
+    save.coins = (save.coins | 0) + coins;
+    save.pearls = (save.pearls || 0) + pearls;
+    save.earned = (save.earned || 0) + coins;
+    save.maxDepth = Math.max(before, deep);
+    if (!save.stats) save.stats = { trapsHauled: 0, treasureDives: 0, relics: 0, frenzy: 0 };
+    save.stats.treasureDives = (save.stats.treasureDives | 0) + 1;
+    if (!emergency) save.stats.relics = (save.stats.relics | 0) + (d.relics || 0);
+    const ready = bumpContracts(save, 'dive', 1, null, true);
+    saveGame(save);
+    const grouped = {};
+    for (const item of d.bag) {
+      if (!grouped[item.name]) grouped[item.name] = { name: item.name, n: 0, v: 0 };
+      grouped[item.name].n += 1;
+      grouped[item.name].v += Math.floor((item.coins || 0) * mul);
+    }
+    const extras = [];
+    if (pearls) extras.push(['Pearls', pearls]);
+    const notes = [];
+    if (emergency) notes.push('Oxygen ran out. Half the haul was lost on the emergency recall.');
+    else notes.push('The bell reached the boat. The haul is banked.');
+    if (!d.bag.length) notes.push('The bell came up empty.');
+    if (ready.length) notes.push('A contract is ready to claim.');
+    sim.summary = {
+      title: emergency ? 'Emergency recall' : 'Treasure banked',
+      rows: Object.values(grouped),
+      extras,
+      notes,
+      total: coins,
+      depth: Math.round(deep),
+      record: deep > before + 0.5,
+      maxCombo: 0,
+      lost: 0,
+      bestHaul: save.bestHaul || 0,
+      legends: 0,
+      pearls,
+      derby: null,
+      dive: { emergency: !!emergency, relics: d.relics || 0 }
+    };
+    sim.dive = null;
+    sim.mode = 'summary';
+    sim.paused = false;
+    audio.play(emergency ? 'snap' : 'fanfare');
+  }
+
+  function updateDive(dt) {
+    const h = sim.hook;
+    const d = sim.dive;
+    if (!d) {
+      sim.mode = 'dock';
+      return;
+    }
+    sim.modeT += dt;
+    const prev = h.x;
+    h.tx = clamp(h.tx, -LANE, LANE);
+    h.x += (h.tx - h.x) * Math.min(1, dt * 11);
+    h.vx = dt > 0 ? (h.x - prev) / dt : 0;
+    sim.inv = Math.max(0, sim.inv - dt);
+    if (d.thrust > 0) d.thrust = Math.max(0, d.thrust - dt);
+    const boosting = !!(d.boostHeld || d.thrust > 0);
+    const rising = sim.mode === 'rise' || d.rising;
+    const speed = rising ? (boosting ? 40 : 28) : (boosting ? 40 : 22);
+    h.depth += (rising ? -1 : 1) * speed * dt;
+    applyCurrents(h, dt);
+    h.tx = clamp(h.tx, -LANE, LANE);
+    h.depth = clamp(h.depth, 0, sim.maxDepth);
+    d.deep = Math.max(d.deep || 0, h.depth);
+    sim.deep = d.deep;
+    const drain = (rising ? 2 : 4.2) * (boosting ? 1.75 : 1);
+    d.o2 -= drain * dt;
+
+    const z = zoneIndex(h.depth);
+    if (!sim.zoneSeen[z]) {
+      sim.zoneSeen[z] = 1;
+      sim.banner = { z, name: ZONES[z].name, min: ZONES[z].min, t: 2.2, first: false };
+      audio.play('zone');
+    }
+
+    for (const v of phase2.vents) {
+      if (h.depth < v.min || h.depth > v.max) continue;
+      if (Math.abs(h.x - (v.x || 0)) > (v.radius || 1)) continue;
+      if (v.cold) {
+        d.o2 -= 3 * dt;
+        if (sim.inv <= 0) {
+          popup(h.x, h.depth, 'Ice water', '#d7fbff', 15);
+          sim.inv = 0.7;
+          shake(0.16);
+        }
+        continue;
+      }
+      const hot = String(v.color || '').indexOf('ff4') >= 0 || String(v.color || '').indexOf('ff6') >= 0;
+      d.o2 -= (hot ? 12 : 7) * dt;
+      if (sim.inv <= 0) {
+        popup(h.x, h.depth, hot ? 'Magma vent' : 'Vent heat', '#ff8d6a', 15);
+        sim.inv = 0.7;
+        shake(0.24);
+        sim.hitStop = Math.max(sim.hitStop || 0, 0.05);
+      }
+    }
+
+    for (const c of sim.coins) {
+      if (c.got) continue;
+      const dist = Math.hypot(h.x - c.x, (h.depth - c.depth) * M2W);
+      if (dist >= sim.hookR + 0.42) continue;
+      c.got = true;
+      d.coins += c.coins || 0;
+      d.pearls += c.pearls || 0;
+      if (c.kind === 'relic') d.relics += 1;
+      d.bag.push({ name: c.name || 'Relic', coins: c.coins || 0, pearls: c.pearls || 0, kind: c.kind || 'relic' });
+      audio.play(c.kind === 'box' ? 'chest' : 'coin');
+      burst(c.x, c.depth, c.kind === 'clam' ? '#f4fbff' : '#ffd76a', 14, 2);
+      popup(c.x, c.depth, c.name || 'Relic', '#ffd76a', 15);
+      if (c.kind === 'clam') d.o2 = Math.min(d.o2Max, d.o2 + d.o2Max * 0.04);
+    }
+
+    const chest = findChest(h);
+    if (chest) {
+      chest.opened = true;
+      const coins = chest.coins || 40;
+      const pearls = chest.pearls || 0;
+      d.coins += coins;
+      d.pearls += pearls;
+      d.bag.push({ name: 'Sunken Chest', coins, pearls, kind: 'box' });
+      audio.play('chest');
+      burst(h.x, h.depth, '#ffd76a', 18, 2.4);
+      popup(h.x, h.depth, 'Sunken Chest', '#ffd76a', 16);
+    }
+
+    if (sim.inv <= 0) {
+      for (const f of sim.fish) {
+        if (f.dead || f.caught || f.gone) continue;
+        if (f.predator) {
+          const dx = h.x - f.x;
+          const dy = h.depth - f.depth;
+          const distM = Math.hypot(dx, dy);
+          if (distM < 46 && f.stun <= 0) {
+            f.x = clamp(f.x + Math.sign(dx) * Math.min(Math.abs(dx), 8 * dt), -LANE, LANE);
+            f.base += Math.sign(dy) * Math.min(Math.abs(dy), 11 * dt);
+            f.depth = f.base;
+          }
+        }
+        if (!hits(f)) continue;
+        if (f.sp.id === 'mine' || (f.hz && !f.predator)) {
+          if (f.sp.id === 'mine') f.dead = true;
+          const bite = f.sp.id === 'mine' ? 0.18 : f.sp.id === 'magma' ? 0.16 : f.sp.id === 'ice' ? 0.12 : 0.1;
+          const loss = d.o2Max * bite;
+          d.o2 -= loss;
+          sim.inv = 0.85;
+          sim.hitStop = Math.max(sim.hitStop || 0, 0.09);
+          shake(0.4);
+          audio.play(f.sp.id === 'mine' ? 'boom' : 'sting');
+          burst(f.x, f.depth, '#ffb040', 22, 3);
+          popup(h.x, h.depth, '-' + Math.round(loss) + ' O2', '#ff8d9a', 16);
+          break;
+        }
+        if (f.predator) {
+          const loss = d.o2Max * 0.12;
+          d.o2 -= loss;
+          sim.inv = 0.8;
+          f.stun = 0.9;
+          f.kx = (f.x < h.x ? -1 : 1) * 3;
+          shake(0.32);
+          sim.hitStop = Math.max(sim.hitStop || 0, 0.07);
+          audio.play('bump');
+          burst(f.x, f.depth, '#ff8d9a', 12, 2);
+          popup(h.x, h.depth, f.sp.name + ' -' + Math.round(loss) + ' O2', '#ff8d9a', 16);
+          break;
+        }
+      }
+    }
+
+    if (d.o2 <= 0 && !d.rising) {
+      d.o2 = 0;
+      d.rising = true;
+      d.emergency = true;
+      d.bankFull = false;
+      sim.mode = 'rise';
+      audio.play('snap');
+      popup(h.x, h.depth, 'Oxygen gone', '#ff8d9a', 18);
+      shake(0.35);
+    }
+    if (d.o2 < 0) d.o2 = 0;
+
+    if ((sim.mode === 'rise' || d.rising) && h.depth <= 0) {
+      h.depth = 0;
+      bankDive(!!d.emergency && !d.bankFull);
+    }
+  }
+
+  function startDive() {
+    if (PLAY.has(sim.mode)) return false;
+    audio.init();
+    gear();
+    const cap = Math.max(24, Math.min(upgradeValue(save, 'line'), unlockedDiveDepth(save)));
+    sim.maxDepth = cap;
+    const jump = Math.min(sim.startDepth || 0, Math.max(0, cap - 8));
+    sim.tutorial = false;
+    sim.ambient = false;
+    sim.paused = false;
+    sim.hook = { x: 0, depth: jump > 1 ? jump : 0.6, tx: 0, vx: 0, vy: 0 };
+    sim.hooked = [];
+    sim.toss = [];
+    sim.texts = [];
+    sim.fx = [];
+    sim.banner = null;
+    sim.summary = null;
+    sim.tension = null;
+    sim.sonar = null;
+    sim.decoyT = 0;
+    sim.dashT = 0;
+    sim.inv = 0.4;
+    sim.ending = 0;
+    sim.deep = sim.hook.depth;
+    sim.coinGot = 0;
+    sim.pearlGot = 0;
+    sim.frenzy = 0;
+    sim.hitStop = 0;
+    sim.zoneSeen = {};
+    sim.zoneSeen[zoneIndex(sim.hook.depth)] = 1;
+    const o2Max = diveBudget(cap);
+    sim.dive = {
+      o2: o2Max,
+      o2Max,
+      bag: [],
+      coins: 0,
+      pearls: 0,
+      relics: 0,
+      thrust: 0,
+      rising: false,
+      bankFull: false,
+      emergency: false,
+      deep: sim.hook.depth,
+      boostHeld: false
+    };
+    sim.mode = 'dive';
+    sim.modeT = 0;
+    buildDiveWorld(cap);
+    sim.fx.push({ k: 'splash', x: 0, y: 0.16, z: 0.2, n: 30 });
+    audio.play('splash');
+    if (jump > 1) popup(0, jump, 'Quick drop ' + Math.round(jump) + 'm', '#8affc8', 16);
+    return true;
+  }
+
+  function sailTo(id) {
+    if (PLAY.has(sim.mode) || sim.mode === 'sail' || sim.mode === 'tension') return { ok: false, reason: 'busy' };
+    const res = beginSail(save, id);
+    if (!res.ok) return res;
+    sim.sail = { id: res.id, name: res.name, from: res.from };
+    sim.region = res.id;
+    sim.mode = 'sail';
+    sim.modeT = 0;
+    sim.paused = false;
+    sim.dive = null;
+    sim.summary = null;
+    audio.play('splash');
+    buildAmbient();
+    return res;
+  }
+
+  function surface() {
+    const d = sim.dive;
+    if (!d || (sim.mode !== 'dive' && sim.mode !== 'rise')) return false;
+    if (d.rising && d.bankFull) return true;
+    const safe = d.o2 > 0 && !d.emergency;
+    d.rising = true;
+    d.bankFull = safe;
+    d.emergency = !safe;
+    sim.mode = 'rise';
+    audio.play('reel');
+    popup(sim.hook.x, sim.hook.depth, safe ? 'Ascending' : 'Emergency recall', safe ? '#8affc8' : '#ff8d9a', 16);
+    return true;
+  }
+
+  function setBoost(v) {
+    if (!sim.dive) return;
+    sim.dive.boostHeld = !!v;
+    if (v) sim.dive.thrust = Math.max(sim.dive.thrust || 0, 0.35);
+  }
+
   setSkillListener((id) => {
     const ready = bumpContracts(save, 'skill', 1, id, false);
     if (ready.length) popup(sim.hook.x, Math.max(0, sim.hook.depth), 'Contract ready', '#8affc8', 16);
@@ -1051,7 +1545,21 @@ export function createSim(save, audio) {
     beginDerby,
     leaveDerby,
     setHold,
-    abandon() { finishCast(true); },
+    abandon() {
+      if (sim.mode === 'dive' || sim.mode === 'rise') {
+        sim.paused = false;
+        sim.dive = null;
+        sim.mode = 'dock';
+        sim.summary = null;
+        buildAmbient();
+        return;
+      }
+      finishCast(true);
+    },
+    startDive,
+    surface,
+    sailTo,
+    setBoost,
     togglePause() {
       if (!PLAY.has(sim.mode) && sim.mode !== 'tension') return false;
       sim.paused = !sim.paused;

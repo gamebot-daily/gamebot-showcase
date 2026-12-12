@@ -1,11 +1,12 @@
-import { M2W } from './data.js';
-import { loadSave } from './save.js';
-import { createAudio } from './audio.js';
-import { createWorld } from './world.js';
-import { createSim } from './sim.js';
-import { createUI } from './ui.js';
-import { bootSkills, skillState, triggerSkill } from './phase2.js';
-import { phase2 } from './future.js';
+import { M2W, REGIONS, SPECIES, ZONES, regionById } from './data.js?v=aa3-p5';
+import { loadSave } from './save.js?v=aa3-p5';
+import { createAudio } from './audio.js?v=aa3-p5';
+import { createWorld } from './world.js?v=aa3-p5';
+import { createSim } from './sim.js?v=aa3-p5';
+import { createUI } from './ui.js?v=aa3-p5';
+import { bootSkills, skillState, triggerSkill } from './phase2.js?v=aa3-p5';
+import { phase2 } from './future.js?v=aa3-p5';
+import { regionBoard } from './phase5.js?v=aa3-p5';
 
 const save = loadSave();
 const audio = createAudio(save);
@@ -114,7 +115,7 @@ window.addEventListener('keydown', (e) => {
     const changed = api.togglePause();
     if (changed !== false) ui.show(api.sim.paused ? 'pause' : 'play');
   }
-  if (api.sim.mode === 'drop' || api.sim.mode === 'descent' || api.sim.mode === 'ascent') {
+  if (api.sim.mode === 'drop' || api.sim.mode === 'descent' || api.sim.mode === 'ascent' || api.sim.mode === 'dive' || api.sim.mode === 'rise') {
     if (e.key === 'ArrowLeft' || e.key === 'ArrowRight' || e.key === 'a' || e.key === 'd') e.preventDefault();
   }
   if (api.sim.mode === 'tension' && (e.key === ' ' || e.code === 'Space')) e.preventDefault();
@@ -172,9 +173,34 @@ window.__AA = {
     return { x: api.sim.hook.x, depth: api.sim.hook.depth, y: -api.sim.hook.depth * M2W };
   },
   summary() { return api.sim.summary; },
-  version: 'aa3-phase3',
+  version: 'aa3-phase5',
+  catalog() {
+    return {
+      zones: ZONES.map(z => ({ id: z.id, name: z.name, min: z.min, colors: z.colors.slice() })),
+      regions: REGIONS.map(r => ({ id: r.id, name: r.name, unlock: r.unlock })),
+      species: SPECIES.length,
+      legends: SPECIES.filter(s => s.leg).map(s => ({ id: s.id, name: s.name, zone: s.z, region: s.reg || 'atoll' }))
+    };
+  },
+  region() {
+    const id = save.region || 'atoll';
+    const r = regionById(id);
+    return {
+      id,
+      name: r.name,
+      unlocked: (save.regions || []).slice(),
+      visited: (save.visited || []).slice()
+    };
+  },
+  map() { return regionBoard(save); },
+  sail(id) { return api.sailTo(id); },
+  startDive() { return api.startDive(); },
+  surface() { return api.surface(); },
+  setBoost(v) { api.setBoost(!!v); },
   show(name) { ui.show(name); },
   cast() { api.cast(); },
+  sailTo(id) { return api.sailTo(id); },
+  abandon() { api.abandon(); },
   goDock() { api.goDock(); },
   useSkill(id) { return triggerSkill(id, api.sim); },
   skills: skillState,

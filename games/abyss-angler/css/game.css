@@ -52,9 +52,49 @@ button { touch-action: manipulation; }
   line-height: 1.1;
 }
 .pill.full { color: #ffb070; }
+.pill.frenzy { color: #ffd76a; border-color: rgba(255, 215, 106, 0.7); }
+#o2 {
+  flex: 1 0 100%;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+#o2label { font-size: 12px; font-weight: 800; letter-spacing: 0.04em; width: 64px; flex: none; }
+.obar {
+  flex: 1;
+  height: 10px;
+  border-radius: 8px;
+  background: rgba(4, 16, 32, 0.72);
+  border: 1px solid rgba(160, 220, 255, 0.28);
+  overflow: hidden;
+}
+.obar span { display: block; height: 100%; width: 100%; background: #8affc8; }
+#combo {
+  position: fixed;
+  z-index: 5;
+  top: calc(env(safe-area-inset-top) + 112px);
+  left: 12px;
+  pointer-events: none;
+  font-weight: 900;
+  font-size: 18px;
+  color: #8affc8;
+  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
+}
+#combo.pop { animation: comboPop 0.28s ease; }
+@keyframes comboPop {
+  0% { transform: scale(0.8); }
+  60% { transform: scale(1.12); }
+  100% { transform: scale(1); }
+}
 #hCoins { color: #ffd76a; }
 #hZone {
   flex: 1 0 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 1px;
+  min-width: 0;
   color: #d7f1ff;
   font-size: 13px;
   font-weight: 700;
@@ -63,6 +103,13 @@ button { touch-action: manipulation; }
   pointer-events: none;
   padding: 2px 2px 0;
 }
+#hRegion {
+  font-size: 11px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: #ffd76a;
+}
+#hZoneName { font-size: 13px; }
 #hud .sp { flex: 1 1 8px; }
 .ib, #bMute {
   pointer-events: auto;
@@ -173,6 +220,16 @@ h2 { margin: 8px 0 10px; font-size: 28px; text-align: center; }
   letter-spacing: 0.04em;
 }
 .big:active { transform: translateY(3px); box-shadow: 0 2px 0 #a8661a; }
+.big.alt {
+  margin-top: 8px;
+  background: linear-gradient(#9aefff, #2f8fd0);
+  color: #042033;
+  box-shadow: 0 5px 0 #1a5f8a, 0 10px 24px rgba(0, 0, 0, 0.35);
+}
+.big.alt:active { box-shadow: 0 2px 0 #1a5f8a; }
+#tDive, #dDive, #tMap, #dMap, #mapSail, #sHaul .big, #sHaul .btn { width: min(100%, 440px); }
+#tMap, #dMap { margin-top: 8px; }
+#sHaul .btn { margin-top: 8px; }
 .btn {
   background: rgba(16, 52, 88, 0.9);
   border: 1px solid rgba(160, 220, 255, 0.32);
@@ -334,7 +391,9 @@ h2 { margin: 8px 0 10px; font-size: 28px; text-align: center; }
   background: rgba(8, 24, 40, 0.9);
   border: 1px solid rgba(160, 220, 255, 0.28);
   overflow: hidden;
+  transition: border-color 0.08s linear;
 }
+.tbar.hot { box-shadow: 0 0 16px rgba(138, 255, 200, 0.45); }
 .tsweet {
   position: absolute;
   left: 34%;
@@ -352,6 +411,7 @@ h2 { margin: 8px 0 10px; font-size: 28px; text-align: center; }
   border-radius: 8px;
   background: #fff6d0;
   box-shadow: 0 0 10px rgba(255, 230, 160, 0.8);
+  transition: left 0.05s linear;
 }
 .tprog {
   margin-top: 8px;
@@ -376,7 +436,29 @@ h2.sub { font-size: 18px; margin: 14px 0 8px; width: min(100%, 440px); }
   text-transform: uppercase;
   margin: 8px 0 4px;
 }
-#sList, #jList, #lookBoats, #lookLures, #jobList { width: min(100%, 440px); }
+#sList, #jList, #lookBoats, #lookLures, #jobList, #pList, #trapList, #trapShop, #achList { width: min(100%, 440px); }
+#diveBtns {
+  position: fixed;
+  z-index: 6;
+  left: 8px;
+  right: 8px;
+  bottom: calc(env(safe-area-inset-bottom) + 118px);
+  display: flex;
+  justify-content: center;
+  gap: 8px;
+  pointer-events: none;
+}
+#diveBtns button {
+  pointer-events: auto;
+  min-width: 120px;
+  min-height: 52px;
+  border-radius: 14px;
+  border: 1px solid rgba(160, 220, 255, 0.45);
+  background: rgba(4, 18, 36, 0.88);
+  font-weight: 800;
+  font-size: 16px;
+}
+#bSurface { background: linear-gradient(#9aefff, #2f8fd0); color: #042033; border: 0; }
 .jrow, .job {
   display: flex;
   gap: 10px;
@@ -440,6 +522,128 @@ button.jrow, button.job { cursor: pointer; font: inherit; color: inherit; }
 .bar span { display: block; height: 100%; background: #6fe0ff; }
 .card, .jrow, .job, .note, .tag { overflow-wrap: anywhere; }
 #sDerby .big { margin-top: 4px; }
+.region-line {
+  color: #ffd76a;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  font-size: 12px;
+  margin-bottom: 6px;
+}
+.tabs {
+  display: flex;
+  gap: 6px;
+  width: min(100%, 440px);
+  max-width: 100%;
+  min-width: 0;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  margin: 0 0 8px;
+  padding-bottom: 2px;
+}
+.tabs button {
+  flex: 0 0 auto;
+  min-height: 40px;
+  border-radius: 12px;
+  border: 1px solid rgba(160, 220, 255, 0.32);
+  background: rgba(8, 28, 52, 0.9);
+  padding: 6px 10px;
+  font-weight: 800;
+  font-size: 13px;
+}
+.tabs button.on { border-color: #ffd76a; color: #ffd76a; }
+.zh.reg { color: #ffd76a; letter-spacing: 0.06em; }
+#chart {
+  position: relative;
+  width: min(100%, 440px);
+  max-width: 100%;
+  min-width: 0;
+  height: 320px;
+  border-radius: 18px;
+  overflow: hidden;
+  margin: 0 0 12px;
+  border: 1px solid rgba(160, 220, 255, 0.28);
+  background:
+    radial-gradient(circle at 20% 30%, rgba(120, 210, 255, 0.18), transparent 42%),
+    radial-gradient(circle at 78% 70%, rgba(40, 120, 180, 0.28), transparent 46%),
+    linear-gradient(#0c4e78, #08243c 70%);
+}
+.isle {
+  position: absolute;
+  width: 44%;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.isle.atoll { left: 4%; top: 6%; }
+.isle.fjord { right: 4%; top: 6%; }
+.isle.ruins { left: 4%; bottom: 6%; }
+.isle.caldera { right: 4%; bottom: 6%; }
+.isle-pick {
+  text-align: left;
+  border-radius: 12px;
+  min-height: 64px;
+  padding: 6px 8px;
+  background: rgba(6, 24, 44, 0.9);
+  border: 1px solid rgba(160, 220, 255, 0.35);
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.isle-pick b { display: block; font-size: 14px; line-height: 1.15; }
+.isle-pick small { display: block; color: #9ec3dc; font-size: 11px; font-weight: 700; }
+.isle.on .isle-pick { border-color: #ffd76a; }
+.isle.locked .isle-pick { opacity: 0.88; }
+.mini {
+  min-height: 36px;
+  border-radius: 10px;
+  border: 0;
+  font-weight: 800;
+  font-size: 13px;
+  background: linear-gradient(#ffe08a, #f2a531);
+  color: #3a1d00;
+  cursor: pointer;
+}
+.mini.off, #mapSail.off { filter: grayscale(0.35); opacity: 0.8; }
+#sailOver {
+  position: fixed;
+  z-index: 8;
+  left: 12px;
+  top: 16%;
+  width: min(70vw, 340px);
+  text-align: left;
+  pointer-events: none;
+  background: rgba(4, 16, 32, 0.78);
+  border: 1px solid rgba(160, 220, 255, 0.35);
+  border-radius: 16px;
+  padding: 12px 14px 14px;
+}
+#sailOver small {
+  display: block;
+  color: #9fe6ff;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  font-size: 11px;
+}
+#sailOver b { display: block; font-size: 22px; margin: 2px 0 8px; }
+#sailBar {
+  height: 8px;
+  border-radius: 8px;
+  background: #16324c;
+  overflow: hidden;
+}
+#sailBar span {
+  display: block;
+  height: 100%;
+  width: 0;
+  background: linear-gradient(#9aefff, #2f8fd0);
+  animation: sailRun 1.25s linear forwards;
+}
+@keyframes sailRun {
+  from { width: 0; }
+  to { width: 100%; }
+}
 
 @media (min-width: 640px) {
   #gList {
@@ -453,13 +657,14 @@ button.jrow, button.job { cursor: pointer; font: inherit; color: inherit; }
   #hint { font-size: 17px; }
   h2 { font-size: 32px; }
   #sSum .card, #sHelp .card { width: min(100%, 640px); }
-  #sList, #jList, #lookBoats, #lookLures, #jobList {
+  #sList, #jList, #lookBoats, #lookLures, #jobList, #pList, #trapList, #trapShop, #achList {
     width: min(100%, 680px);
     display: grid;
     grid-template-columns: 1fr 1fr;
     gap: 10px;
   }
   #jList .zh { grid-column: 1 / -1; }
+  #chart, #mapDetail, #mapSail, #jTabs, #dMap, #tMap { width: min(100%, 680px); }
   .jrow, .job { margin: 0; }
   h2.sub { width: min(100%, 680px); }
 }
