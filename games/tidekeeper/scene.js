@@ -1,6 +1,6 @@
-/* Tidekeeper 3D bay (tk-sail2).
+/* Tidekeeper 3D bay (tk-sail3).
    The sim owns the tide plane. This view samples it into the terrain and the
-   water, keeps the hull riding dry, and follows the boat you steer.
+   water, locks the hull to that surface, and follows the boat you steer.
    Sun stays high and only warms a little as the tide falls, so the bay
    never crushes to black. st.pieces stays empty. */
 import * as THREE from 'three';
@@ -17,11 +17,10 @@ const _raycaster = new THREE.Raycaster();
 const TERRAIN = { x0: -140, x1: 220, z0: -210, z1: 168, segX: 144, segZ: 132 };
 const WATER = { x0: -6, x1: 86, z0: 8, z1: 124, segX: 64, segZ: 78 };
 const BOAT_SCALE = 1.22;
-// Sheer (local y = 0) above the drawn surface when the hull is upright.
-// The boot stripe is just clear, and the deck sits well above the water.
-const WATERLINE = 0.30;
-// Gunwale and deck stay at least this far above the visible surface under heel.
-const RAIL_AIR = 0.08;
+// Sheer (local y = 0) above the drawn water at the hull center.
+// The keel bottom sits about 0.83 below the origin, so this leaves the keel
+// in the water while the boot stripe, gunwales, and deck stay dry.
+const HULL_OFFSET = 0.30;
 
 export function createView(canvas, core) {
   const renderer = new THREE.WebGLRenderer({
@@ -129,8 +128,14 @@ export function createView(canvas, core) {
   function fieldAt(st, x, z, out) {
     sampleSim(st, x, z, out);
     out.visual = sculpt(out.ground, x, z);
-    const simWet = out.eta - out.ground > 0.08;
-    out.surface = simWet ? out.eta : st.L;
+    if (sailMode) {
+      // One flat tide. Interpolating eta onto a dry cell ramps a fake surface
+      // up the beach; the hull was following that sheet onto the land.
+      out.surface = st.L;
+    } else {
+      const simWet = out.eta - out.ground > 0.08;
+      out.surface = simWet ? out.eta : st.L;
+    }
     out.depth = out.surface - out.visual;
     return out;
   }
@@ -169,32 +174,12 @@ export function createView(canvas, core) {
     return { y: y, depth: depth };
   }
 
-  // Origin height so the sheer rides WATERLINE above the crest under the hull,
-  // and so pitch or roll cannot push the gunwale or deck through the surface.
-  function afloatOriginY(x, z, pitch, yaw, bank, time, bob) {
-    const center = waterSurfaceAt(x, z, time);
-    const simDepth = Math.max(0, scratch.eta - scratch.ground);
-    const centerY = center && center.depth > 0.08
-      ? center.y
-      : scratch.eta + swellAt(x, z, time, simDepth);
-    let origin = centerY + WATERLINE;
-    if (!HULL_DRY) return origin + bob;
-    _hullXform.rotation.set(pitch, yaw, bank);
-    _hullXform.updateMatrix();
-    const e = _hullXform.matrix.elements;
-    for (let i = 0; i < HULL_DRY.length; i += 3) {
-      const px = HULL_DRY[i];
-      const py = HULL_DRY[i + 1];
-      const pz = HULL_DRY[i + 2];
-      const ox = e[0] * px + e[4] * py + e[8] * pz;
-      const oy = e[1] * px + e[5] * py + e[9] * pz;
-      const oz = e[2] * px + e[6] * py + e[10] * pz;
-      const s = waterSurfaceAt(x + ox, z + oz, time);
-      if (!s || s.depth < 0.08) continue;
-      const need = s.y + RAIL_AIR - bob - oy;
-      if (need > origin) origin = need;
-    }
-    return origin + bob;
+  // Drawn water height, including the tide already stored in the mesh and the
+  // same swell the vertex shader adds. Null samples fall back to the tide plane.
+  function visualWaterY(x, z, time, tide) {
+    const s = waterSurfaceAt(x, z, time);
+    if (s) return s.y;
+    return tide + swellAt(x, z, time, 1);
   }
 
   function refreshTerrain(st) {
@@ -622,45 +607,36 @@ export function createView(canvas, core) {
       const simHd = b.hd == null ? Math.atan2(b.vx, b.vy) : b.hd;
       ud.heading = dampAngle(ud.heading == null ? simHd : ud.heading, simHd, dt);
       const hd = ud.heading;
-      const surge = b.vx * Math.sin(hd) + b.vy * Math.cos(hd);
-      const sway = b.vx * Math.cos(hd) - b.vy * Math.sin(hd);
       const prevHd = ud.prevHd == null ? hd : ud.prevHd;
       let yv = hd - prevHd;
       while (yv > Math.PI) yv -= Math.PI * 2;
       while (yv < -Math.PI) yv += Math.PI * 2;
       ud.prevHd = hd;
       const yawRate = dt > 1e-4 ? yv / dt : 0;
-      const bankT = clamp(-sway * 0.05 - yawRate * 0.08, -0.24, 0.24);
-      const prevSurge = ud.prevSurge || 0;
-      const surgeAcc = dt > 1e-4 ? (surge - prevSurge) / dt : 0;
-      ud.prevSurge = surge;
-      const pitchT = clamp(-surge * 0.028 - surgeAcc * 0.012, -0.1, 0.1) + (b.grounded ? 0 : Math.sin(time * 1.2 + 0.6) * 0.018);
+      const fx = Math.sin(hd);
+      const fz = Math.cos(hd);
+      const rx = -fz;
+      const rz = fx;
+      const span = 3.1;
+      const beam = 1.15;
+      const centerY = visualWaterY(ud.x, ud.z, time, st.L);
+      const bowY = visualWaterY(ud.x + fx * span, ud.z + fz * span, time, st.L);
+      const sternY = visualWaterY(ud.x - fx * span, ud.z - fz * span, time, st.L);
+      const portY = visualWaterY(ud.x - rx * beam, ud.z - rz * beam, time, st.L);
+      const starY = visualWaterY(ud.x + rx * beam, ud.z + rz * beam, time, st.L);
+      // Positive rotation.x lowers the bow, so a higher bow wave pitches nose-up.
+      const pitchT = clamp(Math.atan2(sternY - bowY, span * 2), -0.04, 0.04);
+      const bank = clamp(-yawRate * 0.035, -0.045, 0.045);
+      const rollT = clamp(Math.atan2(starY - portY, beam * 2) + bank, -0.06, 0.06);
       const poseK = dt > 0 ? 1 - Math.exp(-5 * Math.min(0.05, dt)) : 1;
-      ud.bank = (ud.bank || 0) + (bankT - (ud.bank || 0)) * poseK;
+      ud.bank = (ud.bank || 0) + (rollT - (ud.bank || 0)) * poseK;
       ud.pitch = (ud.pitch || 0) + (pitchT - (ud.pitch || 0)) * poseK;
       boat.rotation.y = hd;
       boat.rotation.z = ud.bank;
       boat.rotation.x = ud.pitch;
-      // eta - 0.08 put the sheer under the mean surface, and the shader's swell
-      // (up to 14cm) was added only to the mesh, so crests covered the deck on
-      // every tide. Y now reads that mesh plus the same swell. XZ still glides;
-      // a second filter on Y would let a flood rise through the hull.
-      const bob = b.grounded ? 0 : Math.sin(time * 1.45 + b.x * 0.12) * 0.03;
-      // Afloat, this is the drawn waterline. Aground, the same pose is the
-      // lowest the hull may sit: the old sheer-on-sand placement buried the
-      // deck in a low-tide puddle.
-      const floatY = afloatOriginY(ud.x, ud.z, ud.pitch, hd, ud.bank, time, bob);
-      let y;
-      if (b.grounded) {
-        const sand = heightAt(st, ud.x, ud.z) + KEEL_DROP + 0.04;
-        const sitTarget = Math.max(sand, floatY);
-        if (ud.sit == null || sitTarget >= ud.sit) ud.sit = sitTarget;
-        else ud.sit += (sitTarget - ud.sit) * follow;
-        y = ud.sit;
-      } else {
-        y = floatY;
-        ud.sit = y;
-      }
+      // Lock the sheer to the drawn surface. Never lift onto the seabed:
+      // a falling tide or a shoal keeps the hull flat on the water plane.
+      const y = centerY + HULL_OFFSET;
       boat.position.set(ud.x, y, ud.z);
       const sp = Math.hypot(b.vx, b.vy);
       ud.sp = ud.sp == null ? sp : ud.sp + (sp - ud.sp) * follow;
@@ -933,6 +909,8 @@ export function createView(canvas, core) {
       z: boat.position.z,
       water: w ? w.y : null,
       heading: boat.rotation.y,
+      pitch: boat.rotation.x,
+      roll: boat.rotation.z,
       cam: camera.position.distanceTo(boat.position),
       camY: camera.position.y
     };
@@ -1358,12 +1336,6 @@ function solid(geo, mat) {
   return m;
 }
 
-let HULL_DRY = null;
-let KEEL_DROP = 0.83;
-const _hullXform = new THREE.Object3D();
-_hullXform.scale.setScalar(BOAT_SCALE);
-_hullXform.rotation.order = 'XYZ';
-
 // Keep this identical to tkSwell in the water vertex shader.
 function swellAt(x, z, time, depth) {
   const amp = smoothstep(0.05, 1.4, depth) * 0.14;
@@ -1371,21 +1343,6 @@ function swellAt(x, z, time, depth) {
   const w2 = Math.sin(x * -0.075 + z * 0.16 - time * 0.92);
   const w3 = Math.sin(x * 0.12 - z * 0.09 + time * 1.5);
   return amp * (0.52 * w1 + 0.31 * w2 + 0.17 * w3);
-}
-
-function rememberDryHull(hullMesh, deckMesh) {
-  const pts = [];
-  const hp = hullMesh.geometry.attributes.position;
-  let keel = 0;
-  for (let i = 0; i < hp.count; i++) {
-    const y = hp.getY(i);
-    if (y < keel) keel = y;
-    if (y > -0.01) pts.push(hp.getX(i), y, hp.getZ(i));
-  }
-  KEEL_DROP = -keel * BOAT_SCALE;
-  const dp = deckMesh.geometry.attributes.position;
-  for (let i = 0; i < dp.count; i++) pts.push(dp.getX(i), dp.getY(i), dp.getZ(i));
-  HULL_DRY = new Float32Array(pts);
 }
 
 function makeBoat() {
@@ -1399,7 +1356,6 @@ function makeBoat() {
   deckGeo.translate(0, 0.04, 0.25);
   const deck = solid(deckGeo, std(0xd8b48a, 0.72));
   g.add(deck);
-  rememberDryHull(hull, deck);
   const benchMat = std(0xc49664, 0.7);
   [-0.35, 0.85].forEach((z) => {
     const bench = solid(new THREE.BoxGeometry(1.25, 0.08, 0.28), benchMat);
