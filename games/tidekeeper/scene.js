@@ -1,4 +1,4 @@
-/* Tidekeeper 3D shores (tk-3d4).
+/* Tidekeeper 3D shores (tk-3d5).
    The sim in sim.js stays the source of truth for tide, current, sand, and the boat.
    This view samples that height field into the terrain mesh: vertex heights,
    vertex colors, and normals refresh as the bar erodes and sand settles.
@@ -20,6 +20,12 @@ const _raycaster = new THREE.Raycaster();
 
 const TERRAIN = { x0: -140, x1: 220, z0: -210, z1: 168, segX: 144, segZ: 132 };
 const WATER = { x0: -6, x1: 86, z0: 8, z1: 124, segX: 64, segZ: 78 };
+const BOAT_SCALE = 1.22;
+// Sheer (local y = 0) above the drawn surface when the hull is upright.
+// The boot stripe is just clear, and the deck sits well above the water.
+const WATERLINE = 0.30;
+// Gunwale and deck stay at least this far above the visible surface under heel.
+const RAIL_AIR = 0.08;
 
 export function createView(canvas, core) {
   const renderer = new THREE.WebGLRenderer({
@@ -132,6 +138,64 @@ export function createView(canvas, core) {
 
   function heightAt(st, x, z) {
     return fieldAt(st, x, z, scratch).visual;
+  }
+
+  // Drawn water at a world XZ: the filtered mesh height plus the same swell
+  // the vertex shader adds. Null when the point is outside the bay grid.
+  function waterSurfaceAt(x, z, time) {
+    const segX = WATER.segX;
+    const segZ = WATER.segZ;
+    const fx = ((x - WATER.x0) / (WATER.x1 - WATER.x0)) * segX;
+    const fz = ((z - WATER.z0) / (WATER.z1 - WATER.z0)) * segZ;
+    if (fx < 0 || fz < 0 || fx > segX || fz > segZ) return null;
+    const ix = Math.min(segX - 1, Math.floor(fx));
+    const iz = Math.min(segZ - 1, Math.floor(fz));
+    const tx = fx - ix;
+    const tz = fz - iz;
+    const vx = segX + 1;
+    const pos = water.geo.attributes.position;
+    const depthA = water.geo.attributes.aDepth;
+    function corner(i, j) {
+      const idx = (iz + j) * vx + (ix + i);
+      const d = depthA.getX(idx);
+      const wy = pos.getY(idx) + swellAt(pos.getX(idx), pos.getZ(idx), time, d);
+      return { y: wy, d: d };
+    }
+    const a = corner(0, 0);
+    const b = corner(1, 0);
+    const c = corner(0, 1);
+    const d = corner(1, 1);
+    const y = (a.y * (1 - tx) + b.y * tx) * (1 - tz) + (c.y * (1 - tx) + d.y * tx) * tz;
+    const depth = (a.d * (1 - tx) + b.d * tx) * (1 - tz) + (c.d * (1 - tx) + d.d * tx) * tz;
+    return { y: y, depth: depth };
+  }
+
+  // Origin height so the sheer rides WATERLINE above the crest under the hull,
+  // and so pitch or roll cannot push the gunwale or deck through the surface.
+  function afloatOriginY(x, z, pitch, yaw, bank, time, bob) {
+    const center = waterSurfaceAt(x, z, time);
+    const simDepth = Math.max(0, scratch.eta - scratch.ground);
+    const centerY = center && center.depth > 0.08
+      ? center.y
+      : scratch.eta + swellAt(x, z, time, simDepth);
+    let origin = centerY + WATERLINE;
+    if (!HULL_DRY) return origin + bob;
+    _hullXform.rotation.set(pitch, yaw, bank);
+    _hullXform.updateMatrix();
+    const e = _hullXform.matrix.elements;
+    for (let i = 0; i < HULL_DRY.length; i += 3) {
+      const px = HULL_DRY[i];
+      const py = HULL_DRY[i + 1];
+      const pz = HULL_DRY[i + 2];
+      const ox = e[0] * px + e[4] * py + e[8] * pz;
+      const oy = e[1] * px + e[5] * py + e[9] * pz;
+      const oz = e[2] * px + e[6] * py + e[10] * pz;
+      const s = waterSurfaceAt(x + ox, z + oz, time);
+      if (!s || s.depth < 0.08) continue;
+      const need = s.y + RAIL_AIR - bob - oy;
+      if (need > origin) origin = need;
+    }
+    return origin + bob;
   }
 
   function refreshTerrain(st) {
@@ -421,17 +485,12 @@ export function createView(canvas, core) {
     const b = st.boats[0];
     if (b && boat) {
       core.sampleInto(st, b.x, b.y, scratch);
-      const sitTarget = b.grounded ? heightAt(st, b.x, b.y) + 0.12 : scratch.eta - 0.08;
       const follow = dt > 0 ? 1 - Math.exp(-14 * Math.min(0.05, dt)) : 1;
       const ud = boat.userData;
       ud.x = ud.x == null ? b.x : ud.x + (b.x - ud.x) * follow;
       ud.z = ud.z == null ? b.y : ud.z + (b.y - ud.z) * follow;
-      ud.sit = ud.sit == null ? sitTarget : ud.sit + (sitTarget - ud.sit) * follow;
-      const bob = b.grounded ? 0 : Math.sin(time * 1.45 + b.x * 0.12) * 0.03;
-      boat.position.set(ud.x, ud.sit + bob, ud.z);
       const simHd = b.hd == null ? Math.atan2(b.vx, b.vy) : b.hd;
       ud.heading = dampAngle(ud.heading == null ? simHd : ud.heading, simHd, dt);
-      boat.rotation.y = ud.heading;
       const hd = ud.heading;
       const surge = b.vx * Math.sin(hd) + b.vy * Math.cos(hd);
       const sway = b.vx * Math.cos(hd) - b.vy * Math.sin(hd);
@@ -449,8 +508,30 @@ export function createView(canvas, core) {
       const poseK = dt > 0 ? 1 - Math.exp(-5 * Math.min(0.05, dt)) : 1;
       ud.bank = (ud.bank || 0) + (bankT - (ud.bank || 0)) * poseK;
       ud.pitch = (ud.pitch || 0) + (pitchT - (ud.pitch || 0)) * poseK;
+      boat.rotation.y = hd;
       boat.rotation.z = ud.bank;
       boat.rotation.x = ud.pitch;
+      // eta - 0.08 put the sheer under the mean surface, and the shader's swell
+      // (up to 14cm) was added only to the mesh, so crests covered the deck on
+      // every tide. Y now reads that mesh plus the same swell. XZ still glides;
+      // a second filter on Y would let a flood rise through the hull.
+      const bob = b.grounded ? 0 : Math.sin(time * 1.45 + b.x * 0.12) * 0.03;
+      // Afloat, this is the drawn waterline. Aground, the same pose is the
+      // lowest the hull may sit: the old sheer-on-sand placement buried the
+      // deck in a low-tide puddle.
+      const floatY = afloatOriginY(ud.x, ud.z, ud.pitch, hd, ud.bank, time, bob);
+      let y;
+      if (b.grounded) {
+        const sand = heightAt(st, ud.x, ud.z) + KEEL_DROP + 0.04;
+        const sitTarget = Math.max(sand, floatY);
+        if (ud.sit == null || sitTarget >= ud.sit) ud.sit = sitTarget;
+        else ud.sit += (sitTarget - ud.sit) * follow;
+        y = ud.sit;
+      } else {
+        y = floatY;
+        ud.sit = y;
+      }
+      boat.position.set(ud.x, y, ud.z);
       const sp = Math.hypot(b.vx, b.vy);
       ud.sp = ud.sp == null ? sp : ud.sp + (sp - ud.sp) * follow;
       if (boat.userData.flag) boat.userData.flag.rotation.y = Math.sin(time * 4.2) * 0.45;
@@ -1094,6 +1175,36 @@ function solid(geo, mat) {
   return m;
 }
 
+let HULL_DRY = null;
+let KEEL_DROP = 0.83;
+const _hullXform = new THREE.Object3D();
+_hullXform.scale.setScalar(BOAT_SCALE);
+_hullXform.rotation.order = 'XYZ';
+
+// Keep this identical to tkSwell in the water vertex shader.
+function swellAt(x, z, time, depth) {
+  const amp = smoothstep(0.05, 1.4, depth) * 0.14;
+  const w1 = Math.sin(x * 0.155 + z * 0.06 + time * 1.15);
+  const w2 = Math.sin(x * -0.075 + z * 0.16 - time * 0.92);
+  const w3 = Math.sin(x * 0.12 - z * 0.09 + time * 1.5);
+  return amp * (0.52 * w1 + 0.31 * w2 + 0.17 * w3);
+}
+
+function rememberDryHull(hullMesh, deckMesh) {
+  const pts = [];
+  const hp = hullMesh.geometry.attributes.position;
+  let keel = 0;
+  for (let i = 0; i < hp.count; i++) {
+    const y = hp.getY(i);
+    if (y < keel) keel = y;
+    if (y > -0.01) pts.push(hp.getX(i), y, hp.getZ(i));
+  }
+  KEEL_DROP = -keel * BOAT_SCALE;
+  const dp = deckMesh.geometry.attributes.position;
+  for (let i = 0; i < dp.count; i++) pts.push(dp.getX(i), dp.getY(i), dp.getZ(i));
+  HULL_DRY = new Float32Array(pts);
+}
+
 function makeBoat() {
   const g = new THREE.Group();
   const hullGeo = buildHull();
@@ -1103,7 +1214,9 @@ function makeBoat() {
   deckGeo.rotateX(-Math.PI / 2);
   deckGeo.scale(0.78, 1, 2.05);
   deckGeo.translate(0, 0.04, 0.25);
-  g.add(solid(deckGeo, std(0xd8b48a, 0.72)));
+  const deck = solid(deckGeo, std(0xd8b48a, 0.72));
+  g.add(deck);
+  rememberDryHull(hull, deck);
   const benchMat = std(0xc49664, 0.7);
   [-0.35, 0.85].forEach((z) => {
     const bench = solid(new THREE.BoxGeometry(1.25, 0.08, 0.28), benchMat);
@@ -1169,7 +1282,8 @@ function makeBoat() {
       o.receiveShadow = true;
     }
   });
-  g.scale.setScalar(1.22);
+  g.scale.setScalar(BOAT_SCALE);
+  g.rotation.order = 'XYZ';
   return g;
 }
 
