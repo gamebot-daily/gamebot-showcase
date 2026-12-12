@@ -123,7 +123,15 @@ export function createAudio(save) {
     zone() { tone(110, 1.1, 'sine', 0.16, 0.8); tone(165, 1.1, 'sine', 0.08, 0.8, 0.1); },
     click() { tone(700, 0.04, 'sine', 0.07); },
     reel() { tone(1800, 0.02, 'square', 0.02); },
-    legend() { [392, 523, 659, 784, 1046, 1318].forEach((f, i) => tone(f, 0.28, 'triangle', 0.13, 1, i * 0.08)); }
+    legend() { [392, 523, 659, 784, 1046, 1318].forEach((f, i) => tone(f, 0.28, 'triangle', 0.13, 1, i * 0.08)); },
+    ping() { tone(880, 0.18, 'sine', 0.12, 1.8); tone(1320, 0.22, 'triangle', 0.06, 1.4, 0.04); },
+    dash() { noise(0.18, 900, 0.14, 0.7, 'highpass'); tone(240, 0.16, 'sawtooth', 0.08, 1.8); },
+    decoy() { tone(520, 0.2, 'sine', 0.1, 0.7); tone(780, 0.16, 'triangle', 0.05, 1.2, 0.05); },
+    tick() { tone(980, 0.03, 'square', 0.03); },
+    strain() { tone(110, 0.12, 'sawtooth', 0.05, 0.8); },
+    snap() { noise(0.25, 400, 0.3, 0.5, 'lowpass'); tone(180, 0.2, 'square', 0.12, 0.4); },
+    chest() { tone(660, 0.1, 'triangle', 0.12, 1.4); tone(880, 0.14, 'triangle', 0.1, 1.2, 0.06); tone(1180, 0.18, 'sine', 0.06, 1, 0.1); },
+    claim() { [523, 659, 784].forEach((f, i) => tone(f, 0.12, 'triangle', 0.1, 1, i * 0.06)); }
   };
 
   return {

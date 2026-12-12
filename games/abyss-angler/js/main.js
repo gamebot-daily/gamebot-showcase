@@ -4,6 +4,8 @@ import { createAudio } from './audio.js';
 import { createWorld } from './world.js';
 import { createSim } from './sim.js';
 import { createUI } from './ui.js';
+import { bootSkills, skillState, triggerSkill } from './phase2.js';
+import { phase2 } from './future.js';
 
 const save = loadSave();
 const audio = createAudio(save);
@@ -22,6 +24,7 @@ try {
   throw err;
 }
 
+bootSkills(save, audio);
 const api = createSim(save, audio);
 const ui = createUI({ save, audio, api, world });
 
@@ -34,6 +37,7 @@ function resize() {
   const w = Math.max(2, rect.width);
   const h = Math.max(2, rect.height);
   world.resize(w, h);
+  if (ui && ui.resize) ui.resize();
   const dpr = Math.min(window.devicePixelRatio || 1, 1.75);
   fx.width = Math.max(2, Math.round(w * dpr));
   fx.height = Math.max(2, Math.round(h * dpr));
@@ -69,11 +73,17 @@ function nearestToss(cx, cy) {
 }
 
 let ptr = null;
+let reelHold = false;
 touch.addEventListener('pointerdown', (e) => {
   e.preventDefault();
   audio.init();
   ptr = { id: e.pointerId, x: e.clientX, y: e.clientY };
   try { touch.setPointerCapture(e.pointerId); } catch (err) { /* some browsers */ }
+  if (api.sim.mode === 'tension') {
+    reelHold = true;
+    api.setHold(true);
+    return;
+  }
   if (api.sim.mode === 'toss' && !api.sim.paused) {
     const rect = canvas.getBoundingClientRect();
     const id = world.pickToss(e.clientX, e.clientY, rect) || nearestToss(e.clientX, e.clientY);
@@ -82,6 +92,7 @@ touch.addEventListener('pointerdown', (e) => {
 });
 touch.addEventListener('pointermove', (e) => {
   if (!ptr || e.pointerId !== ptr.id) return;
+  if (api.sim.mode === 'tension') return;
   e.preventDefault();
   const dx = e.clientX - ptr.x;
   ptr.x = e.clientX;
@@ -90,6 +101,8 @@ touch.addEventListener('pointermove', (e) => {
 });
 function endPtr(e) {
   if (ptr && e.pointerId === ptr.id) ptr = null;
+  reelHold = false;
+  api.setHold(false);
 }
 touch.addEventListener('pointerup', endPtr);
 touch.addEventListener('pointercancel', endPtr);
@@ -104,6 +117,7 @@ window.addEventListener('keydown', (e) => {
   if (api.sim.mode === 'drop' || api.sim.mode === 'descent' || api.sim.mode === 'ascent') {
     if (e.key === 'ArrowLeft' || e.key === 'ArrowRight' || e.key === 'a' || e.key === 'd') e.preventDefault();
   }
+  if (api.sim.mode === 'tension' && (e.key === ' ' || e.code === 'Space')) e.preventDefault();
 });
 window.addEventListener('keyup', (e) => keys.delete(e.key));
 
@@ -112,11 +126,14 @@ function frame(now) {
   const dt = Math.min(0.05, (now - last) / 1000);
   last = now;
   try {
-    if (!api.sim.paused) {
-      if (keys.has('ArrowLeft') || keys.has('a') || keys.has('A')) api.nudge(-1, dt);
-      if (keys.has('ArrowRight') || keys.has('d') || keys.has('D')) api.nudge(1, dt);
+    if (!api.sim.debugFreeze) {
+      if (!api.sim.paused && api.sim.mode !== 'tension') {
+        if (keys.has('ArrowLeft') || keys.has('a') || keys.has('A')) api.nudge(-1, dt);
+        if (keys.has('ArrowRight') || keys.has('d') || keys.has('D')) api.nudge(1, dt);
+      }
+      if (api.sim.mode === 'tension') api.setHold(reelHold || keys.has(' ') || keys.has('Shift'));
+      api.update(dt);
     }
-    api.update(dt);
     world.sync(api.sim, dt);
     world.render();
     ui.sync();
@@ -155,5 +172,57 @@ window.__AA = {
     return { x: api.sim.hook.x, depth: api.sim.hook.depth, y: -api.sim.hook.depth * M2W };
   },
   summary() { return api.sim.summary; },
-  version: 'aa3-phase1'
+  version: 'aa3-phase3',
+  show(name) { ui.show(name); },
+  cast() { api.cast(); },
+  goDock() { api.goDock(); },
+  useSkill(id) { return triggerSkill(id, api.sim); },
+  skills: skillState,
+  field() {
+    return {
+      currents: phase2.currents.map(c => ({ ...c })),
+      vents: phase2.vents.map(v => ({ ...v })),
+      chests: phase2.chests.map(c => ({ id: c.id, x: c.x, depth: c.depth, opened: !!c.opened, coins: c.coins, pearls: c.pearls, recharge: !!c.recharge, ping: c.ping || 0 })),
+      bosses: phase2.bosses.map(b => ({ id: b.id, name: b.name, min: b.min, max: b.max, fishId: b.fishId, defeated: !!b.defeated }))
+    };
+  },
+  setHold(v) { api.setHold(v); },
+  beginDerby() { return api.beginDerby(); },
+  leaveDerby() { api.leaveDerby(); },
+  freeze(v) { api.sim.debugFreeze = !!v; api.sim.paused = false; },
+  step(dt) { api.update(dt); world.sync(api.sim, dt); },
+  place(x, depth, mode) {
+    api.sim.debugFreeze = true;
+    api.sim.paused = false;
+    api.sim.hook.x = x;
+    api.sim.hook.tx = x;
+    api.sim.hook.depth = depth;
+    api.sim.hook.vx = 0;
+    api.sim.hook.vy = 0;
+    if (mode) api.sim.mode = mode;
+  },
+  look() { return world.look(); },
+  tankYaw() { return ui.tankYaw(); },
+  tankSample() { return ui.tankSample(); },
+  playOut(maxSec) {
+    api.sim.debugFreeze = true;
+    api.sim.paused = false;
+    let t = 0;
+    const stepDt = 0.05;
+    const cap = maxSec == null ? 40 : maxSec;
+    while (t < cap) {
+      const mode = api.sim.mode;
+      if (mode === 'summary' || mode === 'dock' || mode === 'title') break;
+      if (mode === 'tension' && api.sim.tension) {
+        const v = api.sim.tension.v;
+        if (v < 0.42) api.setHold(true);
+        else if (v > 0.58) api.setHold(false);
+      }
+      api.update(stepDt);
+      t += stepDt;
+    }
+    world.sync(api.sim, stepDt);
+    world.render();
+    return { mode: api.sim.mode, t, summary: api.sim.summary };
+  }
 };

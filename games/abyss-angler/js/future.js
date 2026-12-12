@@ -19,6 +19,8 @@ export const phase3 = {
 export function applyCurrents(hook, dt) {
   for (const c of phase2.currents) {
     if (hook.depth < c.min || hook.depth > c.max) continue;
+    if (c.xMin != null && hook.x < c.xMin) continue;
+    if (c.xMax != null && hook.x > c.xMax) continue;
     hook.tx += (c.vx || 0) * dt;
     hook.depth += (c.vy || 0) * dt;
   }

@@ -1,7 +1,8 @@
 import * as THREE from 'three';
-import { LANE, M2W, ZONES, skinById, upgradeValue } from './data.js';
+import { LANE, M2W, ZONES, boatById, skinById, upgradeValue } from './data.js';
 import { buildCreature } from './creatures.js';
 import { zoneRgb } from './data.js';
+import { createFieldView } from './fieldview.js';
 
 const FOV = 58;
 const reduced = typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -341,6 +342,40 @@ export function createWorld(canvas, save) {
   boat.add(rodTip);
   boat.position.set(0, 0, -1.35);
 
+  const boatBits = { coral: [], night: [], abyss: [], royal: [] };
+  for (let i = 0; i < 4; i++) {
+    const bulb = new THREE.Mesh(
+      new THREE.SphereGeometry(0.07, 8, 6),
+      new THREE.MeshBasicMaterial({ color: 0xffb199 })
+    );
+    bulb.position.set(-0.8 + i * 0.45, 0.52, 0.52);
+    boat.add(bulb);
+    boatBits.coral.push(bulb);
+  }
+  const nightLamp = new THREE.PointLight(0x7ee7ff, 0, 6, 2);
+  nightLamp.position.set(-0.35, 1.05, 0.2);
+  boat.add(nightLamp);
+  boatBits.night.push(nightLamp);
+  const nightBulb = new THREE.Mesh(new THREE.SphereGeometry(0.06, 8, 6), new THREE.MeshBasicMaterial({ color: 0x7ee7ff }));
+  nightBulb.position.copy(nightLamp.position);
+  boat.add(nightBulb);
+  boatBits.night.push(nightBulb);
+  const keel = new THREE.Mesh(
+    new THREE.BoxGeometry(1.6, 0.06, 0.2),
+    new THREE.MeshBasicMaterial({ color: 0xd08aff })
+  );
+  keel.position.set(0, 0.02, 0);
+  boat.add(keel);
+  boatBits.abyss.push(keel);
+  const goldTrim = new THREE.Mesh(
+    new THREE.BoxGeometry(2.2, 0.04, 0.08),
+    new THREE.MeshStandardMaterial({ color: 0xffd76a, metalness: 0.6, roughness: 0.3, emissive: 0x8a6a20, emissiveIntensity: 0.4 })
+  );
+  goldTrim.position.set(0, 0.5, 0.52);
+  boat.add(goldTrim);
+  boatBits.royal.push(goldTrim);
+  for (const key of Object.keys(boatBits)) for (const m of boatBits[key]) m.visible = false;
+
   const fishRoot = new THREE.Group();
   const coinRoot = new THREE.Group();
   scene.add(fishRoot);
@@ -376,6 +411,32 @@ export function createWorld(canvas, save) {
   );
   shield.visible = false;
   hook.add(shield);
+  const feather = new THREE.Mesh(
+    new THREE.SphereGeometry(0.12, 8, 6),
+    new THREE.MeshStandardMaterial({ color: 0xff7a6a, roughness: 0.6 })
+  );
+  feather.scale.set(1, 0.35, 0.7);
+  feather.position.set(0.02, 0.22, 0);
+  feather.visible = false;
+  hook.add(feather);
+  const trident = new THREE.Group();
+  const triMat = new THREE.MeshStandardMaterial({ color: 0xffd76a, metalness: 0.55, roughness: 0.3, emissive: 0x8a6a10, emissiveIntensity: 0.35 });
+  for (const z of [-0.08, 0, 0.08]) {
+    const prong = new THREE.Mesh(new THREE.ConeGeometry(0.025, 0.22, 5), triMat);
+    prong.position.set(0.02, -0.02, z);
+    trident.add(prong);
+  }
+  trident.visible = false;
+  hook.add(trident);
+  const glassBulb = new THREE.Mesh(
+    new THREE.SphereGeometry(0.16, 10, 8),
+    new THREE.MeshBasicMaterial({ color: 0xbffcf2, transparent: true, opacity: 0.55, depthWrite: false })
+  );
+  glassBulb.position.y = 0.5;
+  glassBulb.visible = false;
+  hook.add(glassBulb);
+
+  const fieldView = createFieldView(scene);
 
   const LINE_N = 12;
   const linePos = new Float32Array(LINE_N * 2 * 3);
@@ -583,11 +644,37 @@ export function createWorld(canvas, save) {
       linePos[i * 6 + 5] = z;
     }
     lineGeo.attributes.position.needsUpdate = true;
+    if (sim.mode === 'tension' && sim.tension) {
+      const v = sim.tension.v;
+      const sweet = v >= 0.34 && v <= 0.68;
+      line.material.color.set(sweet ? 0x8affc8 : v > 0.82 ? 0xff5a6a : 0xd7f6ff);
+    } else line.material.color.set(0xd7f6ff);
+  }
+
+  function applyLook() {
+    const boatSkin = boatById(save.boat);
+    hull.color.set(boatSkin.hull);
+    deck.color.set(boatSkin.deck);
+    cabinMat.color.set(boatSkin.cabin);
+    red.color.set(boatSkin.trim);
+    for (const key of Object.keys(boatBits)) {
+      const on = key === boatSkin.id;
+      for (const m of boatBits[key]) m.visible = on;
+    }
+    if (boatSkin.id === 'night') nightLamp.intensity = 4.5;
+    const skin = skinById(save.skin);
+    metal.color.set(skin.c);
+    const glowSkin = skin.id === 'lantern' || skin.id === 'ghost' || skin.id === 'tideglass';
+    bulbMat.color.set(glowSkin ? skin.c : '#ffe2b0');
+    feather.visible = skin.id === 'coral';
+    trident.visible = skin.id === 'trident';
+    glassBulb.visible = glowSkin;
+    if (glowSkin) glassBulb.material.color.set(skin.c);
   }
 
   function applyLight(sim) {
     const depth = Math.max(0, sim.hook.depth);
-    const playing = sim.mode === 'descent' || sim.mode === 'ascent' || sim.mode === 'drop';
+    const playing = sim.mode === 'descent' || sim.mode === 'ascent' || sim.mode === 'drop' || sim.mode === 'tension';
     const rgb = zoneRgb(playing ? depth : 0);
     const col = new THREE.Color().setRGB(rgb[0] / 255, rgb[1] / 255, rgb[2] / 255, THREE.SRGBColorSpace);
     const dark = playing ? clamp((depth - 90) / 340, 0, 1) : 0;
@@ -608,6 +695,13 @@ export function createWorld(canvas, save) {
     lantern.intensity = (36 + lv * 16) * (0.22 + dark * 2.1);
     lantern.distance = 6.2 + (reach / 90) * 3.4 + lv * 0.7;
     lantern.color.set(dark > 0.5 ? 0xffe0b0 : 0xfff4d8);
+    if (sim.sonar && sim.sonar.life > 0 && sim.sonar.maxLife) {
+      const k = sim.sonar.life / sim.sonar.maxLife;
+      scene.fog.density *= (1 - 0.55 * k);
+      ambient.intensity += 0.28 * k;
+      lantern.intensity *= (1 + 1.5 * k);
+      lantern.distance += 7 * k;
+    }
     sky.visible = camera.position.y > -0.35;
     water.visible = camera.position.y > -0.05;
   }
@@ -644,10 +738,7 @@ export function createWorld(canvas, save) {
       kelp[i].visible = sim.hook.depth < 80 || sim.mode === 'title' || sim.mode === 'dock';
     }
 
-    const skin = skinById(save.skin);
-    metal.color.set(skin.c);
-    if (skin.id === 'lantern' || skin.id === 'ghost') bulbMat.color.set(skin.c);
-    else bulbMat.color.set('#ffe2b0');
+    applyLook();
 
     const mode = sim.mode;
     const above = mode === 'title' || mode === 'dock' || mode === 'summary';
@@ -674,7 +765,8 @@ export function createWorld(canvas, save) {
     camera.lookAt(look);
     sky.position.copy(camera.position);
 
-    hook.scale.setScalar(1.55);
+    const dash = sim.dashT > 0 ? 1.22 : 1;
+    hook.scale.set(1.55 * dash, 1.55, 1.55);
     hook.position.set(sim.hook.x, hookWorldY(sim), 0.05);
     hook.rotation.z = clamp(-sim.hook.vx * 0.08, -0.45, 0.45);
     hook.visible = mode !== 'toss' && mode !== 'summary';
@@ -718,7 +810,9 @@ export function createWorld(canvas, save) {
       g.visible = near;
       if (!near) continue;
       g.position.set(f.x, -f.depth * M2W, f.z || 0);
-      if (f.caught && mode !== 'toss') {
+      if (f.struggle) {
+        g.rotation.set(Math.sin(time * 20) * 0.35, Math.sin(time * 14) * 0.45, Math.sin(time * 22) * 0.4);
+      } else if (f.caught && mode !== 'toss') {
         g.rotation.set(0, 0, -Math.PI / 2 + Math.sin(time * 6 + f.phase) * 0.18);
       } else if (!g.userData.radial) {
         g.rotation.set(0, f.dir < 0 ? Math.PI : 0, Math.sin(time * 2 + f.phase) * 0.08);
@@ -771,6 +865,7 @@ export function createWorld(canvas, save) {
 
     placeLine(sim, time);
     applyLight(sim);
+    fieldView.sync(sim, time);
   }
 
   function render() {
@@ -820,7 +915,15 @@ export function createWorld(canvas, save) {
     get fitDist() { return fitDist; },
     get sample() { return lastSample; },
     get width() { return width; },
-    get height() { return height; }
+    get height() { return height; },
+    look() {
+      return {
+        hull: '#' + hull.color.getHexString(),
+        lure: '#' + metal.color.getHexString(),
+        boat: save.boat,
+        skin: save.skin
+      };
+    }
   };
 }
 
