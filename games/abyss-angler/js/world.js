@@ -1,0 +1,831 @@
+import * as THREE from 'three';
+import { LANE, M2W, ZONES, skinById, upgradeValue } from './data.js';
+import { buildCreature } from './creatures.js';
+import { zoneRgb } from './data.js';
+
+const FOV = 58;
+const reduced = typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+function clamp(v, a, b) { return v < a ? a : v > b ? b : v; }
+function mulberry32(a) {
+  return function () {
+    a |= 0; a = a + 0x6D2B79F5 | 0;
+    let t = Math.imul(a ^ a >>> 15, 1 | a);
+    t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
+    return ((t ^ t >>> 14) >>> 0) / 4294967296;
+  };
+}
+
+function circleTex() {
+  const c = document.createElement('canvas');
+  c.width = c.height = 64;
+  const g = c.getContext('2d');
+  g.strokeStyle = 'rgba(255,255,255,0.9)';
+  g.lineWidth = 4;
+  g.beginPath();
+  g.arc(32, 32, 18, 0, Math.PI * 2);
+  g.stroke();
+  g.fillStyle = 'rgba(255,255,255,0.18)';
+  g.beginPath();
+  g.arc(32, 32, 16, 0, Math.PI * 2);
+  g.fill();
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
+function labelSprite(text) {
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 96;
+  const g = c.getContext('2d');
+  g.clearRect(0, 0, 256, 96);
+  g.font = '700 42px "Trebuchet MS", sans-serif';
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  g.lineWidth = 8;
+  g.strokeStyle = 'rgba(4,12,28,0.7)';
+  g.strokeText(text, 128, 48);
+  g.fillStyle = 'rgba(220,240,255,0.92)';
+  g.fillText(text, 128, 48);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false }));
+  s.scale.set(1.7, 0.64, 1);
+  return s;
+}
+
+function makePool(max, map, additive) {
+  const positions = new Float32Array(max * 3);
+  const colors = new Float32Array(max * 3);
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  const mat = new THREE.PointsMaterial({
+    size: additive ? 0.18 : 0.14,
+    map: map || null,
+    vertexColors: true,
+    transparent: true,
+    depthWrite: false,
+    blending: additive ? THREE.AdditiveBlending : THREE.NormalBlending,
+    sizeAttenuation: true,
+    opacity: 0.9
+  });
+  const pts = new THREE.Points(geo, mat);
+  pts.frustumCulled = false;
+  pts.renderOrder = 6;
+  return {
+    pts, positions, colors, geo, max,
+    base: new Float32Array(max * 3),
+    life: new Float32Array(max),
+    maxLife: new Float32Array(max),
+    vel: new Float32Array(max * 3),
+    cursor: 0
+  };
+}
+
+export function createWorld(canvas, save) {
+  const renderer = new THREE.WebGLRenderer({
+    canvas,
+    antialias: true,
+    alpha: false,
+    powerPreference: 'high-performance',
+    failIfMajorPerformanceCaveat: false
+  });
+  renderer.outputColorSpace = THREE.SRGBColorSpace;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.08;
+  renderer.setClearColor(0x123e62, 1);
+
+  const scene = new THREE.Scene();
+  scene.fog = new THREE.FogExp2(0x1c6ea3, 0.02);
+  const camera = new THREE.PerspectiveCamera(FOV, 1, 0.08, 500);
+  camera.position.set(0, 2.3, 8.6);
+
+  const hemi = new THREE.HemisphereLight(0xffc8a0, 0x123050, 0.85);
+  scene.add(hemi);
+  const sun = new THREE.DirectionalLight(0xfff0d2, 3.1);
+  sun.position.set(8, 14, 6);
+  scene.add(sun);
+  const ambient = new THREE.AmbientLight(0xbfd8ee, 0.38);
+  scene.add(ambient);
+  const fill = new THREE.DirectionalLight(0x7eb4d8, 0.6);
+  fill.position.set(-6, 2, -4);
+  scene.add(fill);
+
+  const sky = new THREE.Mesh(
+    new THREE.SphereGeometry(240, 24, 16),
+    new THREE.ShaderMaterial({
+      side: THREE.BackSide,
+      depthWrite: false,
+      fog: false,
+      uniforms: {},
+      vertexShader: `
+        varying vec3 vPos;
+        void main() {
+          vPos = position;
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        }
+      `,
+      fragmentShader: `
+        varying vec3 vPos;
+        void main() {
+          vec3 n = normalize(vPos);
+          float h = clamp(n.y * 0.5 + 0.5, 0.0, 1.0);
+          vec3 hor = vec3(1.0, 0.62, 0.34);
+          vec3 midc = vec3(0.55, 0.28, 0.48);
+          vec3 top = vec3(0.08, 0.14, 0.36);
+          vec3 col = mix(hor, midc, smoothstep(0.42, 0.58, h));
+          col = mix(col, top, smoothstep(0.5, 0.78, h));
+          vec3 sunDir = normalize(vec3(0.62, 0.22, -0.28));
+          float glow = pow(max(dot(n, sunDir), 0.0), 7.0);
+          float disc = pow(max(dot(n, sunDir), 0.0), 140.0);
+          col += vec3(1.0, 0.72, 0.4) * glow * 0.65;
+          col += vec3(1.0, 0.96, 0.85) * disc;
+          gl_FragColor = vec4(col, 1.0);
+        }
+      `
+    })
+  );
+  sky.frustumCulled = false;
+  scene.add(sky);
+  const sunBall = new THREE.Mesh(
+    new THREE.SphereGeometry(6, 16, 12),
+    new THREE.MeshBasicMaterial({ color: 0xfff1c4 })
+  );
+  sunBall.position.set(70, 26, -36);
+  sky.add(sunBall);
+  const clouds = [];
+  for (let i = 0; i < 5; i++) {
+    const cloud = new THREE.Mesh(
+      new THREE.SphereGeometry(1, 10, 8),
+      new THREE.MeshBasicMaterial({ color: 0xfff6ee, transparent: true, opacity: 0.78, depthWrite: false })
+    );
+    cloud.position.set(-30 + i * 18, 18 + (i % 2) * 6, -20 - (i % 3) * 8);
+    cloud.scale.set(10 + i * 2, 3.2, 6);
+    sky.add(cloud);
+    clouds.push(cloud);
+  }
+
+  const waterUniforms = { uTime: { value: 0 } };
+  const water = new THREE.Mesh(
+    new THREE.PlaneGeometry(120, 120, 40, 40),
+    new THREE.ShaderMaterial({
+      transparent: true,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+      uniforms: waterUniforms,
+      vertexShader: `
+        uniform float uTime;
+        varying vec2 vUv;
+        varying float vWave;
+        void main() {
+          vUv = uv;
+          vec3 p = position;
+          float w = sin(p.x * 0.42 + uTime * 1.45) * 0.11 + cos(p.z * 0.36 + uTime * 1.1) * 0.08;
+          w += sin((p.x + p.z) * 0.2 + uTime * 0.7) * 0.05;
+          vWave = w;
+          p.y += w;
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0);
+        }
+      `,
+      fragmentShader: `
+        uniform float uTime;
+        varying vec2 vUv;
+        varying float vWave;
+        void main() {
+          vec3 deep = vec3(0.02, 0.22, 0.38);
+          vec3 midc = vec3(0.10, 0.48, 0.64);
+          float rip = sin(vUv.x * 22.0 + uTime * 1.4) * sin(vUv.y * 18.0 - uTime * 1.1);
+          vec3 col = mix(deep, midc, 0.62 + rip * 0.06 + vWave * 0.8);
+          float spec = smoothstep(0.35, 0.92, rip);
+          col += vec3(1.0, 0.9, 0.7) * spec * 0.22;
+          gl_FragColor = vec4(col, 0.8);
+        }
+      `
+    })
+  );
+  water.rotation.x = -Math.PI / 2;
+  water.position.y = 0.02;
+  water.renderOrder = 2;
+  scene.add(water);
+
+  const wallRoot = new THREE.Group();
+  scene.add(wallRoot);
+  const bounds = [0, 120, 300, 550, 850, 1300];
+  for (let i = 0; i < 5; i++) {
+    const a = bounds[i];
+    const b = bounds[i + 1];
+    const h = (b - a) * M2W;
+    const y = -((a + b) / 2) * M2W;
+    const mat = new THREE.MeshStandardMaterial({ color: ZONES[i].wall, roughness: 1, metalness: 0, flatShading: true });
+    for (const side of [-1, 1]) {
+      const wall = new THREE.Mesh(new THREE.BoxGeometry(1.7, h, 6.2), mat);
+      wall.position.set(side * 4.55, y, -0.4);
+      wallRoot.add(wall);
+    }
+    const back = new THREE.Mesh(new THREE.BoxGeometry(10.6, h, 1.2), mat);
+    back.position.set(0, y, -3.3);
+    wallRoot.add(back);
+  }
+
+  const rng = mulberry32(0x0A11CE);
+  const rockGeo = new THREE.DodecahedronGeometry(1, 0);
+  const pebbleGeo = new THREE.IcosahedronGeometry(0.45, 0);
+  const rockCount = 220;
+  const rocks = new THREE.InstancedMesh(rockGeo, new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.92, metalness: 0.02, flatShading: true }), rockCount);
+  const pebbles = new THREE.InstancedMesh(pebbleGeo, new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.95, flatShading: true }), rockCount);
+  const dummy = new THREE.Object3D();
+  const tint = new THREE.Color();
+  for (let i = 0; i < rockCount; i++) {
+    const depth = 6 + rng() * 1260;
+    const found = ZONES.findIndex((z, idx) => depth < (bounds[idx + 1] || 9999));
+    const zi = found < 0 ? 4 : found;
+    const side = i % 2 === 0 ? -1 : 1;
+    const y = -depth * M2W;
+    dummy.position.set(side * (3.55 + rng() * 0.55), y + (rng() - 0.5) * 1.2, -1.6 + rng() * 2.4);
+    dummy.rotation.set(rng() * 3, rng() * 3, rng() * 3);
+    const s = 0.28 + rng() * 0.55;
+    dummy.scale.set(s, s * (0.7 + rng() * 0.5), s);
+    dummy.updateMatrix();
+    rocks.setMatrixAt(i, dummy.matrix);
+    tint.set(ZONES[Math.max(0, zi)].wall);
+    tint.offsetHSL(0, 0, (rng() - 0.6) * 0.08);
+    rocks.setColorAt(i, tint);
+    dummy.position.set(side * (3.35 + rng() * 0.4), y, -0.4 + rng() * 1.6);
+    dummy.rotation.set(rng() * 6, rng() * 6, 0);
+    const p = 0.18 + rng() * 0.28;
+    dummy.scale.set(p, p, p);
+    dummy.updateMatrix();
+    pebbles.setMatrixAt(i, dummy.matrix);
+    pebbles.setColorAt(i, tint);
+  }
+  rocks.instanceMatrix.needsUpdate = true;
+  pebbles.instanceMatrix.needsUpdate = true;
+  if (rocks.instanceColor) rocks.instanceColor.needsUpdate = true;
+  if (pebbles.instanceColor) pebbles.instanceColor.needsUpdate = true;
+  scene.add(rocks);
+  scene.add(pebbles);
+
+  const kelp = [];
+  const kelpMat = new THREE.MeshStandardMaterial({ color: 0x167544, roughness: 0.75, side: THREE.DoubleSide, flatShading: true });
+  for (let i = 0; i < 6; i++) {
+    const clump = new THREE.Group();
+    const side = i % 2 === 0 ? -1 : 1;
+    clump.position.set(side * 3.15, -1.1 - (i % 3) * 3.2, -0.15);
+    for (let b = 0; b < 3; b++) {
+      const blade = new THREE.Mesh(new THREE.PlaneGeometry(0.14, 1.7), kelpMat);
+      blade.position.set((b - 1) * 0.1, 0, b * 0.05);
+      blade.rotation.y = (b - 1) * 0.45;
+      clump.add(blade);
+    }
+    kelp.push(clump);
+    scene.add(clump);
+  }
+
+  const depthLabels = [];
+  for (let d = 100; d <= 1200; d += 100) {
+    const sprite = labelSprite(d + 'm');
+    sprite.position.set(LANE + 0.15, -d * M2W, 0.4);
+    sprite.userData.depthM = d;
+    scene.add(sprite);
+    depthLabels.push(sprite);
+  }
+
+  const endRing = new THREE.Mesh(
+    new THREE.TorusGeometry(LANE + 0.15, 0.035, 8, 28),
+    new THREE.MeshBasicMaterial({ color: 0xff8d8d })
+  );
+  endRing.rotation.x = Math.PI / 2;
+  scene.add(endRing);
+  const endLabel = labelSprite('Line end');
+  scene.add(endLabel);
+
+  const boat = new THREE.Group();
+  scene.add(boat);
+  const hull = new THREE.MeshStandardMaterial({ color: 0x8a4a2a, roughness: 0.72, flatShading: true });
+  const deck = new THREE.MeshStandardMaterial({ color: 0xc46a3a, roughness: 0.6, flatShading: true });
+  const cream = new THREE.MeshStandardMaterial({ color: 0xf4e4c0, roughness: 0.55, flatShading: true });
+  const cabinMat = new THREE.MeshStandardMaterial({ color: 0x2a6aa0, roughness: 0.45, flatShading: true });
+  const skinMat = new THREE.MeshStandardMaterial({ color: 0xf0c090, roughness: 0.6, flatShading: true });
+  const red = new THREE.MeshStandardMaterial({ color: 0xe04040, roughness: 0.4, flatShading: true });
+  const metal = new THREE.MeshStandardMaterial({ color: 0xd8dee8, roughness: 0.32, metalness: 0.55, flatShading: true });
+  boat.add(meshBox(2.6, 0.38, 1.05, hull, 0, 0.22, 0));
+  boat.add(meshBox(2.75, 0.1, 1.16, deck, 0, 0.42, 0));
+  const bow = new THREE.Mesh(new THREE.ConeGeometry(0.52, 0.7, 4), hull);
+  bow.rotation.z = -Math.PI / 2;
+  bow.position.set(1.45, 0.28, 0);
+  boat.add(bow);
+  boat.add(meshBox(0.7, 0.48, 0.62, cabinMat, -0.35, 0.72, 0));
+  boat.add(meshBox(0.28, 0.16, 0.08, cream, -0.05, 0.78, 0.32));
+  const person = new THREE.Group();
+  person.add(meshBox(0.28, 0.36, 0.22, cream, 0, 0.2, 0));
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.16, 10, 8), skinMat);
+  head.position.y = 0.48;
+  person.add(head);
+  const hat = new THREE.Mesh(new THREE.ConeGeometry(0.2, 0.16, 8), red);
+  hat.position.y = 0.66;
+  person.add(hat);
+  person.position.set(0.45, 0.5, 0);
+  boat.add(person);
+  const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.045, 1.1, 6), hull);
+  mast.position.set(-0.9, 1.0, 0);
+  boat.add(mast);
+  const rod = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.025, 1.35, 5), new THREE.MeshStandardMaterial({ color: 0x5a3a20, roughness: 0.5 }));
+  rod.position.set(0.95, 0.95, 0.15);
+  rod.rotation.z = -0.9;
+  rod.rotation.x = 0.25;
+  boat.add(rod);
+  const rodTip = new THREE.Object3D();
+  rodTip.position.set(1.45, 1.35, 0.42);
+  boat.add(rodTip);
+  boat.position.set(0, 0, -1.35);
+
+  const fishRoot = new THREE.Group();
+  const coinRoot = new THREE.Group();
+  scene.add(fishRoot);
+  scene.add(coinRoot);
+
+  const hook = new THREE.Group();
+  scene.add(hook);
+  const shank = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.03, 0.42, 6), metal);
+  shank.position.y = 0.05;
+  hook.add(shank);
+  const bend = new THREE.Mesh(new THREE.TorusGeometry(0.12, 0.025, 6, 10, Math.PI * 1.25), metal);
+  bend.position.set(-0.08, -0.12, 0);
+  bend.rotation.y = Math.PI / 2;
+  hook.add(bend);
+  const bobber = new THREE.Mesh(new THREE.SphereGeometry(0.09, 10, 8), red);
+  bobber.position.y = 0.32;
+  hook.add(bobber);
+  const bulbMat = new THREE.MeshBasicMaterial({ color: 0xffe2b0 });
+  const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.11, 10, 8), bulbMat);
+  bulb.position.y = 0.5;
+  hook.add(bulb);
+  const glow = new THREE.Mesh(new THREE.SphereGeometry(0.2, 10, 8), new THREE.MeshBasicMaterial({
+    color: 0xffe2b0, transparent: true, opacity: 0.28, depthWrite: false, blending: THREE.AdditiveBlending
+  }));
+  glow.position.y = 0.5;
+  hook.add(glow);
+  const lantern = new THREE.PointLight(0xffd7a4, 24, 10, 2);
+  lantern.position.y = 0.5;
+  hook.add(lantern);
+  const shield = new THREE.Mesh(
+    new THREE.SphereGeometry(1, 16, 12),
+    new THREE.MeshBasicMaterial({ color: 0xd7ecff, transparent: true, opacity: 0.16, depthWrite: false })
+  );
+  shield.visible = false;
+  hook.add(shield);
+
+  const LINE_N = 12;
+  const linePos = new Float32Array(LINE_N * 2 * 3);
+  const lineGeo = new THREE.BufferGeometry();
+  lineGeo.setAttribute('position', new THREE.BufferAttribute(linePos, 3));
+  const lineIdx = [];
+  for (let i = 0; i < LINE_N - 1; i++) {
+    const a = i * 2;
+    lineIdx.push(a, a + 2, a + 1, a + 1, a + 2, a + 3);
+  }
+  lineGeo.setIndex(lineIdx);
+  const line = new THREE.Mesh(lineGeo, new THREE.MeshBasicMaterial({
+    color: 0xd7f6ff, transparent: true, opacity: 0.8, side: THREE.DoubleSide, depthWrite: false
+  }));
+  line.frustumCulled = false;
+  line.renderOrder = 4;
+  scene.add(line);
+
+  const spark = makePool(280, null, true);
+  const bubbles = makePool(70, circleTex(), false);
+  scene.add(spark.pts);
+  scene.add(bubbles.pts);
+  const bubblePos = new Float32Array(48 * 3);
+  const bubbleGeo = new THREE.BufferGeometry();
+  bubbleGeo.setAttribute('position', new THREE.BufferAttribute(bubblePos, 3));
+  const bubblePts = new THREE.Points(bubbleGeo, new THREE.PointsMaterial({
+    size: 0.12, map: circleTex(), transparent: true, depthWrite: false, opacity: 0.75, color: 0xe7f7ff
+  }));
+  bubblePts.frustumCulled = false;
+  scene.add(bubblePts);
+  const bubbleSeed = [];
+  for (let i = 0; i < 48; i++) bubbleSeed.push({ a: Math.random() * 6.28, r: 0.15 + Math.random() * 0.45, y: Math.random(), s: 0.3 + Math.random() });
+
+  const snowPos = new Float32Array(180 * 3);
+  const snowCol = new Float32Array(180 * 3);
+  for (let i = 0; i < 180; i++) {
+    snowPos[i * 3] = (Math.random() - 0.5) * 10;
+    snowPos[i * 3 + 1] = (Math.random() - 0.5) * 18;
+    snowPos[i * 3 + 2] = (Math.random() - 0.5) * 6;
+    snowCol[i * 3] = snowCol[i * 3 + 1] = snowCol[i * 3 + 2] = 0.75;
+  }
+  const snowGeo = new THREE.BufferGeometry();
+  snowGeo.setAttribute('position', new THREE.BufferAttribute(snowPos, 3));
+  snowGeo.setAttribute('color', new THREE.BufferAttribute(snowCol, 3));
+  const snow = new THREE.Points(snowGeo, new THREE.PointsMaterial({
+    size: 0.045, vertexColors: true, transparent: true, depthWrite: false, opacity: 0.55
+  }));
+  snow.frustumCulled = false;
+  scene.add(snow);
+
+  const raycaster = new THREE.Raycaster();
+  const ndc = new THREE.Vector2();
+  const tmp = new THREE.Vector3();
+  const look = new THREE.Vector3();
+  const camWant = new THREE.Vector3();
+  const tipWorld = new THREE.Vector3();
+  let gen = -1;
+  const fishMap = new Map();
+  const coinMap = new Map();
+  let shakeT = 0;
+  let shakeM = 0;
+  let fitDist = 12;
+  let width = 2;
+  let height = 2;
+  let lastSample = { r: 0, g: 0, b: 0, variance: 0, triangles: 0, calls: 0, glError: 0 };
+  const coinGeo = new THREE.SphereGeometry(1, 10, 8);
+  const gold = () => new THREE.MeshStandardMaterial({ color: 0xffd23f, emissive: 0x8a5a10, emissiveIntensity: 0.45, roughness: 0.35, metalness: 0.45, flatShading: true });
+  const pearlMat = () => new THREE.MeshStandardMaterial({ color: 0xf7fbff, emissive: 0xc9e4ff, emissiveIntensity: 0.35, roughness: 0.25, metalness: 0.15 });
+
+  function clearRoot(root) {
+    for (const child of [...root.children]) {
+      root.remove(child);
+      child.traverse(obj => {
+        if (!obj.material) return;
+        const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+        mats.forEach(m => { if (!m.userData.shared) m.dispose(); });
+      });
+    }
+  }
+
+  function rebuild(sim) {
+    clearRoot(fishRoot);
+    clearRoot(coinRoot);
+    fishMap.clear();
+    coinMap.clear();
+    for (const f of sim.fish) {
+      const g = buildCreature(f.sp, f.phase);
+      g.userData.fishId = f.id;
+      fishRoot.add(g);
+      fishMap.set(f.id, g);
+    }
+    for (const c of sim.coins) {
+      const m = new THREE.Mesh(coinGeo, c.pearl ? pearlMat() : gold());
+      m.scale.set(c.pearl ? 0.16 : 0.15, c.pearl ? 0.16 : 0.15, c.pearl ? 0.16 : 0.05);
+      coinRoot.add(m);
+      coinMap.set(c.id, m);
+    }
+    gen = sim.worldGen;
+  }
+
+  function emit(pool, x, y, z, color, n, speed) {
+    const col = new THREE.Color(color);
+    for (let i = 0; i < n; i++) {
+      const p = pool.cursor % pool.max;
+      pool.cursor++;
+      const a = Math.random() * Math.PI * 2;
+      const b = Math.random() * Math.PI;
+      const v = (0.25 + Math.random()) * speed;
+      pool.positions[p * 3] = x;
+      pool.positions[p * 3 + 1] = y;
+      pool.positions[p * 3 + 2] = z;
+      pool.vel[p * 3] = Math.sin(b) * Math.cos(a) * v;
+      pool.vel[p * 3 + 1] = Math.cos(b) * v;
+      pool.vel[p * 3 + 2] = Math.sin(b) * Math.sin(a) * v;
+      pool.base[p * 3] = pool.colors[p * 3] = col.r;
+      pool.base[p * 3 + 1] = pool.colors[p * 3 + 1] = col.g;
+      pool.base[p * 3 + 2] = pool.colors[p * 3 + 2] = col.b;
+      pool.life[p] = 0.35 + Math.random() * 0.45;
+      pool.maxLife[p] = pool.life[p];
+    }
+    pool.geo.attributes.position.needsUpdate = true;
+    pool.geo.attributes.color.needsUpdate = true;
+  }
+
+  function stepPool(pool, dt, buoyancy) {
+    let alive = false;
+    for (let i = 0; i < pool.max; i++) {
+      if (pool.life[i] <= 0) continue;
+      alive = true;
+      pool.life[i] -= dt;
+      const fade = Math.max(0, pool.life[i] / pool.maxLife[i]);
+      pool.positions[i * 3] += pool.vel[i * 3] * dt;
+      pool.positions[i * 3 + 1] += pool.vel[i * 3 + 1] * dt;
+      pool.positions[i * 3 + 2] += pool.vel[i * 3 + 2] * dt;
+      pool.vel[i * 3] *= 0.96;
+      pool.vel[i * 3 + 1] = pool.vel[i * 3 + 1] * 0.96 + buoyancy * dt;
+      pool.vel[i * 3 + 2] *= 0.96;
+      pool.colors[i * 3] = pool.base[i * 3] * fade;
+      pool.colors[i * 3 + 1] = pool.base[i * 3 + 1] * fade;
+      pool.colors[i * 3 + 2] = pool.base[i * 3 + 2] * fade;
+      if (fade <= 0) {
+        pool.colors[i * 3] = 0;
+        pool.colors[i * 3 + 1] = 0;
+        pool.colors[i * 3 + 2] = 0;
+        pool.positions[i * 3 + 1] = -400;
+      }
+    }
+    if (alive) {
+      pool.geo.attributes.position.needsUpdate = true;
+      pool.geo.attributes.color.needsUpdate = true;
+    }
+  }
+
+  function frameDistance(aspect) {
+    const fovRad = (FOV * Math.PI) / 180;
+    const wantW = LANE * 2 + 1.9;
+    const dist = wantW / (2 * Math.tan(fovRad / 2) * Math.max(0.38, aspect));
+    return clamp(dist, 6.6, 16);
+  }
+
+  function resize(w, h) {
+    width = Math.max(2, w);
+    height = Math.max(2, h);
+    const pr = Math.min(window.devicePixelRatio || 1, 1.75);
+    renderer.setPixelRatio(pr);
+    renderer.setSize(width, height, false);
+    camera.aspect = width / height;
+    camera.updateProjectionMatrix();
+    fitDist = frameDistance(camera.aspect);
+  }
+
+  function project(x, y, z) {
+    tmp.set(x, y, z).project(camera);
+    return {
+      x: (tmp.x * 0.5 + 0.5) * width,
+      y: (-tmp.y * 0.5 + 0.5) * height,
+      behind: tmp.z > 1
+    };
+  }
+
+  function hookWorldY(sim) {
+    return -sim.hook.depth * M2W;
+  }
+
+  function placeLine(sim, time) {
+    const show = sim.mode !== 'toss' && sim.mode !== 'summary';
+    line.visible = show;
+    if (!show) return;
+    rodTip.getWorldPosition(tipWorld);
+    const hx = hook.position.x;
+    const hy = hook.position.y;
+    const hz = hook.position.z;
+    for (let i = 0; i < LINE_N; i++) {
+      const u = i / (LINE_N - 1);
+      const bow = Math.sin(u * Math.PI) * (0.18 + Math.sin(time * 3) * 0.05);
+      const x = tipWorld.x + (hx - tipWorld.x) * u + bow;
+      const y = tipWorld.y + (hy - tipWorld.y) * u;
+      const z = tipWorld.z + (hz - tipWorld.z) * u;
+      const half = 0.018;
+      linePos[i * 6] = x - half;
+      linePos[i * 6 + 1] = y;
+      linePos[i * 6 + 2] = z;
+      linePos[i * 6 + 3] = x + half;
+      linePos[i * 6 + 4] = y;
+      linePos[i * 6 + 5] = z;
+    }
+    lineGeo.attributes.position.needsUpdate = true;
+  }
+
+  function applyLight(sim) {
+    const depth = Math.max(0, sim.hook.depth);
+    const playing = sim.mode === 'descent' || sim.mode === 'ascent' || sim.mode === 'drop';
+    const rgb = zoneRgb(playing ? depth : 0);
+    const col = new THREE.Color().setRGB(rgb[0] / 255, rgb[1] / 255, rgb[2] / 255, THREE.SRGBColorSpace);
+    const dark = playing ? clamp((depth - 90) / 340, 0, 1) : 0;
+    if (camera.position.y > 0.15 && !playing) {
+      scene.fog.color.set(0xc98462);
+      scene.fog.density = 0.011;
+    } else {
+      scene.fog.color.copy(col);
+      scene.fog.density = 0.016 + dark * 0.07;
+    }
+    renderer.setClearColor(scene.fog.color, 1);
+    hemi.intensity = 0.85 * (1 - dark);
+    sun.intensity = 3.1 * (1 - dark);
+    sun.color.set(dark > 0.45 ? 0x9ec4e8 : 0xfff0d0);
+    ambient.intensity = 0.36 * (1 - dark * 0.94);
+    const lv = save.up.lantern | 0;
+    const reach = upgradeValue(save, 'lantern');
+    lantern.intensity = (36 + lv * 16) * (0.22 + dark * 2.1);
+    lantern.distance = 6.2 + (reach / 90) * 3.4 + lv * 0.7;
+    lantern.color.set(dark > 0.5 ? 0xffe0b0 : 0xfff4d8);
+    sky.visible = camera.position.y > -0.35;
+    water.visible = camera.position.y > -0.05;
+  }
+
+  function sync(sim, dt) {
+    const time = reduced ? sim.t * 0.2 : sim.t;
+    waterUniforms.uTime.value = time;
+    if (gen !== sim.worldGen) rebuild(sim);
+
+    for (const e of sim.fx) {
+      if (e.k === 'burst') emit(spark, e.x, e.y, e.z, e.color || '#ffffff', e.n || 10, e.speed || 2);
+      else if (e.k === 'bubbles') emit(bubbles, e.x, e.y, e.z || 0, '#e7f7ff', e.n || 8, 1.1);
+      else if (e.k === 'shake') { shakeM = Math.max(shakeM, e.m || 0.2); shakeT = Math.max(shakeT, 0.28); }
+    }
+    sim.fx.length = 0;
+    stepPool(spark, dt, 0.2);
+    stepPool(bubbles, dt, 1.4);
+    if (shakeT > 0) {
+      shakeT -= dt;
+      if (shakeT <= 0) shakeM = 0;
+    }
+
+    boat.position.y = Math.sin(time * 1.35) * 0.07;
+    boat.rotation.z = Math.sin(time * 1.05) * (reduced ? 0 : 0.035);
+    boat.rotation.x = Math.sin(time * 0.8) * 0.02;
+    if (!reduced) {
+      for (let i = 0; i < clouds.length; i++) clouds[i].position.x += dt * (0.35 + i * 0.05);
+      if (clouds[0].position.x > 50) {
+        for (const c of clouds) c.position.x -= 90;
+      }
+    }
+    for (let i = 0; i < kelp.length; i++) {
+      kelp[i].rotation.z = Math.sin(time * 1.3 + i) * 0.12;
+      kelp[i].visible = sim.hook.depth < 80 || sim.mode === 'title' || sim.mode === 'dock';
+    }
+
+    const skin = skinById(save.skin);
+    metal.color.set(skin.c);
+    if (skin.id === 'lantern' || skin.id === 'ghost') bulbMat.color.set(skin.c);
+    else bulbMat.color.set('#ffe2b0');
+
+    const mode = sim.mode;
+    const above = mode === 'title' || mode === 'dock' || mode === 'summary';
+    fitDist = frameDistance(camera.aspect);
+    if (above || mode === 'toss') {
+      const spin = reduced ? 0 : Math.sin(time * 0.25) * 0.7;
+      camWant.set(spin, mode === 'toss' ? 4.4 : 2.7, mode === 'toss' ? 8.4 : 8.6);
+      look.set(0, mode === 'toss' ? 2.5 : 0.85, mode === 'toss' ? 1.3 : -0.15);
+    } else {
+      const y = hookWorldY(sim);
+      const ahead = mode === 'ascent' ? 1 : -1;
+      const dist = fitDist;
+      camWant.set(sim.hook.x * 0.28 - sim.hook.vx * 0.05, y + dist * 0.06, dist);
+      look.set(sim.hook.x * 0.12, y + ahead * dist * 0.24, 0);
+    }
+    const k = 1 - Math.exp(-5.5 * Math.max(0.001, dt));
+    camera.position.lerp(camWant, k);
+    const roll = reduced ? 0 : clamp(-sim.hook.vx * 0.045, -0.16, 0.16);
+    camera.up.set(Math.sin(roll), Math.cos(roll), 0);
+    if (shakeT > 0 && !sim.paused) {
+      camera.position.x += (Math.random() - 0.5) * shakeM * 0.35;
+      camera.position.y += (Math.random() - 0.5) * shakeM * 0.35;
+    }
+    camera.lookAt(look);
+    sky.position.copy(camera.position);
+
+    hook.scale.setScalar(1.55);
+    hook.position.set(sim.hook.x, hookWorldY(sim), 0.05);
+    hook.rotation.z = clamp(-sim.hook.vx * 0.08, -0.45, 0.45);
+    hook.visible = mode !== 'toss' && mode !== 'summary';
+    const showShield = mode === 'descent' && sim.armor > 0;
+    shield.visible = showShield;
+      if (showShield) {
+      const s = (sim.hookR + 0.22 + Math.sin(time * 6) * 0.02) / 1.55;
+      shield.scale.setScalar(s);
+    }
+    glow.scale.setScalar(1 + Math.sin(time * 5) * 0.08);
+
+    endRing.position.set(0, -sim.maxDepth * M2W, 0);
+    endLabel.position.set(-0.2, -sim.maxDepth * M2W + 0.35, 0.6);
+    endRing.visible = mode === 'descent' || mode === 'ascent';
+    endLabel.visible = endRing.visible;
+    for (const sprite of depthLabels) sprite.visible = sprite.userData.depthM <= sim.maxDepth + 5;
+
+    const camDepth = sim.hook.depth;
+    for (const f of sim.fish) {
+      const g = fishMap.get(f.id);
+      if (!g) continue;
+      const toss = mode === 'toss' || mode === 'summary' ? sim.toss.find(t => t.f === f) : null;
+      if (toss) {
+        g.visible = !!toss.on && !f.dead;
+        if (!g.visible) continue;
+        if (toss.done && mode === 'summary') {
+          g.position.set(toss.x, 0.82, clamp(toss.z, 0.2, 1.8));
+          g.rotation.set(0, 0, 0);
+        } else if (!toss.done) {
+          g.position.set(toss.x, toss.y, toss.z);
+          g.rotation.set(toss.rot * 0.35, toss.rot, 0);
+        } else {
+          g.position.set(toss.x, toss.y, toss.z);
+        }
+        g.scale.setScalar(1.15);
+        g.userData.tick(time);
+        continue;
+      }
+      if (f.dead) { g.visible = false; continue; }
+      const near = Math.abs(f.depth - camDepth) < 120 || f.caught || sim.ambient;
+      g.visible = near;
+      if (!near) continue;
+      g.position.set(f.x, -f.depth * M2W, f.z || 0);
+      if (f.caught && mode !== 'toss') {
+        g.rotation.set(0, 0, -Math.PI / 2 + Math.sin(time * 6 + f.phase) * 0.18);
+      } else if (!g.userData.radial) {
+        g.rotation.set(0, f.dir < 0 ? Math.PI : 0, Math.sin(time * 2 + f.phase) * 0.08);
+      } else {
+        g.rotation.set(0, time * 0.2 + f.phase, 0);
+      }
+      const puff = 1 + Math.max(0, f.puff) * 0.45;
+      g.scale.setScalar(puff);
+      g.userData.tick(time);
+    }
+
+    for (const c of sim.coins) {
+      const m = coinMap.get(c.id);
+      if (!m) continue;
+      m.visible = !c.got && Math.abs(c.depth - camDepth) < 130;
+      if (!m.visible) continue;
+      m.position.set(c.x, -c.depth * M2W, 0.15);
+      m.rotation.z = time * 3 + c.depth;
+    }
+
+    const under = mode === 'descent' || mode === 'ascent';
+    for (let i = 0; i < bubbleSeed.length; i++) {
+      const b = bubbleSeed[i];
+      b.y += dt * b.s;
+      if (b.y > 1) b.y -= 1;
+      const y = hook.position.y + (b.y - 0.2) * 2.4;
+      bubblePos[i * 3] = hook.position.x + Math.cos(b.a + time) * b.r;
+      bubblePos[i * 3 + 1] = y;
+      bubblePos[i * 3 + 2] = Math.sin(b.a) * 0.2;
+    }
+    bubbleGeo.attributes.position.needsUpdate = true;
+    bubblePts.visible = under;
+
+    for (let i = 0; i < 180; i++) {
+      snowPos[i * 3 + 1] -= dt * (0.25 + (i % 5) * 0.05);
+      const localY = snowPos[i * 3 + 1];
+      if (localY < -9) snowPos[i * 3 + 1] = 9;
+    }
+    snow.position.set(camera.position.x, camera.position.y - 2, 2);
+    const drift = clamp(camDepth / 400, 0, 1);
+    const sc = snowGeo.attributes.color;
+    for (let i = 0; i < 180; i++) {
+      sc.array[i * 3] = 0.65 - drift * 0.2;
+      sc.array[i * 3 + 1] = 0.8;
+      sc.array[i * 3 + 2] = 0.85 + drift * 0.15;
+    }
+    sc.needsUpdate = true;
+    snowGeo.attributes.position.needsUpdate = true;
+    snow.visible = under || mode === 'drop';
+
+    placeLine(sim, time);
+    applyLight(sim);
+  }
+
+  function render() {
+    renderer.render(scene, camera);
+    if (!globalThis.__AA_SAMPLE) return;
+    const gl = renderer.getContext();
+    const w = renderer.drawingBufferWidth;
+    const h = renderer.drawingBufferHeight;
+    const px = new Uint8Array(4);
+    const spots = [];
+    for (const fy of [0.8, 0.55, 0.3]) {
+      gl.readPixels((w * 0.5) | 0, (h * fy) | 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
+      spots.push([px[0], px[1], px[2]]);
+    }
+    let spread = 0;
+    for (let i = 0; i < spots.length; i++) {
+      for (let j = i + 1; j < spots.length; j++) {
+        spread = Math.max(spread, Math.abs(spots[i][0] - spots[j][0]) + Math.abs(spots[i][1] - spots[j][1]) + Math.abs(spots[i][2] - spots[j][2]));
+      }
+    }
+    lastSample = {
+      r: spots[1][0], g: spots[1][1], b: spots[1][2],
+      spots, spread,
+      triangles: renderer.info.render.triangles,
+      calls: renderer.info.render.calls,
+      glError: gl.getError()
+    };
+  }
+
+  function pickToss(clientX, clientY, rect) {
+    ndc.x = ((clientX - rect.left) / rect.width) * 2 - 1;
+    ndc.y = -((clientY - rect.top) / rect.height) * 2 + 1;
+    raycaster.setFromCamera(ndc, camera);
+    const hits = raycaster.intersectObjects(fishRoot.children, true);
+    for (const hit of hits) {
+      let obj = hit.object;
+      while (obj && obj.userData.fishId == null) obj = obj.parent;
+      if (obj && obj.userData.fishId != null) return obj.userData.fishId;
+    }
+    return 0;
+  }
+
+  resize(canvas.clientWidth || 390, canvas.clientHeight || 700);
+
+  return {
+    renderer, scene, camera, resize, sync, render, project, pickToss,
+    get fitDist() { return fitDist; },
+    get sample() { return lastSample; },
+    get width() { return width; },
+    get height() { return height; }
+  };
+}
+
+function meshBox(w, h, d, material, x, y, z) {
+  const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), material);
+  m.position.set(x, y, z);
+  return m;
+}

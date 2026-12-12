@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#071422">
+<meta name="description" content="Abyss Angler 3D. Drag to dodge fish on the way down, snag them on the way up, and tap them in the air.">
+<title>Abyss Angler 3D</title>
+<link rel="icon" href="../../favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="css/game.css">
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js"
+  }
+}
+</script>
+</head>
+<body>
+<div id="app">
+  <canvas id="view"></canvas>
+  <canvas id="fx"></canvas>
+  <div id="vignette"></div>
+  <div id="touch"></div>
+
+  <header id="hud" hidden>
+    <span class="pill" id="hDepth">0m</span>
+    <span class="pill" id="hCatch">0/3</span>
+    <span class="pill coin" id="hCoins">+0</span>
+    <span class="pill" id="hArm" hidden>Shield 0</span>
+    <span class="sp"></span>
+    <button class="ib" id="bPause" type="button" aria-label="Pause">II</button>
+  </header>
+  <div id="hZone" hidden>Sunlit Shallows</div>
+  <button id="bMute" type="button" aria-label="Sound on">Sound</button>
+  <div id="hint" hidden></div>
+  <div id="banner" hidden><small id="bSub"></small><b id="bName"></b></div>
+
+  <section id="sTitle" class="scr">
+    <h1><small>DEEP SEA</small>Abyss<br>Angler</h1>
+    <p class="tag">Drag to dodge fish on the way down, then snag them on the way up. Tap fish in the air for a perfect catch.</p>
+    <button class="big" id="tStart" type="button">Start Fishing</button>
+    <button class="linkish" id="tHelp" type="button">How to play</button>
+    <p class="muted" id="tBest"></p>
+  </section>
+
+  <section id="sDock" class="scr" hidden>
+    <article class="card">
+      <div class="row"><span class="muted" id="dCastN">Cast 1</span><span class="coin" id="dCoins">0 coins</span></div>
+      <div class="row" style="margin-top:6px"><span class="muted" id="dLine"></span><span class="muted" id="dRec"></span></div>
+      <div class="muted" id="dLog" style="margin-top:4px"></div>
+    </article>
+    <p class="note" id="dFirst">First cast is a calm shallows with touch hints.</p>
+    <button class="big" id="dCast" type="button">CAST LINE</button>
+    <div class="grid2">
+      <button class="btn" id="dGear" type="button">Gear Shop</button>
+      <button class="btn" id="dHelp" type="button">How to play</button>
+    </div>
+  </section>
+
+  <section id="sGear" class="scr dim" hidden>
+    <button class="btn close" type="button" data-back>Back</button>
+    <h2>Gear Shop</h2>
+    <div class="coin" id="gCoins"></div>
+    <div id="gList"></div>
+  </section>
+
+  <section id="sHelp" class="scr dim" hidden>
+    <button class="btn close" type="button" data-back>Back</button>
+    <h2>How to play</h2>
+    <article class="card help">
+      <p><b>1. Going down.</b> Drag left and right anywhere to steer the lure. Dodge every fish. Bump one and it snags, then the line reels up. A steel leader shield can absorb a bump so you keep diving.</p>
+      <p><b>2. Coming up.</b> Steer into fish to fill the hook rack. Quick catches build a combo.</p>
+      <p><b>3. Hazards.</b> Jellyfish and puffers knock fish off the line. Sea mines blow off half the catch.</p>
+      <p><b>4. At the surface.</b> The haul flies into the air above the boat. Tap each fish before it lands for a perfect catch worth double.</p>
+      <p><b>5. Upgrades.</b> A longer line reaches darker, richer zones. The lantern lights the deep. The coin magnet pulls coins in.</p>
+    </article>
+    <button class="big" type="button" data-back>Got it</button>
+  </section>
+
+  <section id="sPause" class="scr dim" hidden>
+    <h2>Paused</h2>
+    <button class="big" id="pRes" type="button">Resume</button>
+    <button class="btn" id="pQuit" type="button">Abandon Cast</button>
+    <p class="muted">Abandoning loses the fish on the hook.</p>
+  </section>
+
+  <section id="sSum" class="scr dim" hidden>
+    <h2 id="sumT">Your haul</h2>
+    <article class="card" id="sumList"></article>
+    <div class="total" id="sumTot"></div>
+    <p class="muted center" id="sumNote"></p>
+    <button class="big" id="sumGo" type="button">Continue</button>
+  </section>
+
+  <div id="toast" role="status"></div>
+  <p id="boot" hidden></p>
+</div>
+<script type="module" src="js/main.js"></script>
+</body>
+</html>

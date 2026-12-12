@@ -8,6 +8,7 @@ A public showcase of hobby games I'm building and learning from, with help from 
 
 Playable HTML5 mobile games, each on its own page:
 
+- [Abyss Angler 3D](https://gamebot-daily.github.io/gamebot-showcase/games/abyss-angler/?v=aa3-p1) – a Three.js descent through five ocean zones. Dodge fish on the way down, snag them on the way up, and tap the haul out of the air
 - [Tidekeeper](https://gamebot-daily.github.io/gamebot-showcase/games/tidekeeper/?v=tk-3d1) – a full-screen 3D coastal diorama. Move the moon and the sun to make the tide: the flood current carries a wooden boat into the cove. Level 1, Ride the Flood
 - [Orbit Golf](https://gamebot-daily.github.io/gamebot-showcase/games/orbit-golf/) – space mini golf with planet gravity
 - [Kagenawa](https://gamebot-daily.github.io/gamebot-showcase/games/kagenawa/) – ink-rope ninja swing platformer
