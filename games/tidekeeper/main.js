@@ -1,6 +1,6 @@
 /* Tidekeeper sailing. sim.js holds the tide plane, scene.js draws the bay,
    sail.js drives the boat, the hold, and the yard. */
-import { createView } from './scene.js?v=tk-sail3';
+import { createView } from './scene.js?v=tk-sail4';
 
 const core = window.TKCore;
 const levels = window.TK_LEVELS;
@@ -22,8 +22,10 @@ let cardOpen = false;
 let last = 0;
 let time = 0;
 let toastT = 0;
+let chartSig = '';
 
-function level() { return levels[0]; }
+function level() { return levels[(run && run.bay) | 0] || levels[0]; }
+function bayTitle() { const lv = level(); return lv.title || lv.name; }
 
 function loadSave() {
   try { return JSON.parse(localStorage.getItem(SAVE) || 'null') || {}; }
@@ -98,12 +100,83 @@ function paintUps() {
   $('statline').textContent = 'Speed ' + num(run.maxSp) + '  ·  Hold ' + run.hold.length + '/' + run.cap + '  ·  Draft ' + run.draft.toFixed(2);
 }
 
+function paintCharts() {
+  const root = $('charts');
+  if (!root) return;
+  const sig = run.charts.join('') + '|' + run.bay + '|' + run.gold;
+  if (sig === chartSig && root.children.length) return;
+  chartSig = sig;
+  root.innerHTML = '';
+  levels.forEach((lv, i) => {
+    const here = run.bay === i;
+    const open = !!run.charts[i];
+    const cost = lv.unlock | 0;
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'chart' + (here ? ' here' : '');
+    b.dataset.bay = String(i);
+    b.innerHTML = '<span class="nm"></span><span class="ds"></span><b class="go"></b>';
+    b.querySelector('.nm').textContent = lv.title || lv.name;
+    b.querySelector('.ds').textContent = lv.blurb || lv.hint || '';
+    const go = b.querySelector('.go');
+    if (here) {
+      go.textContent = 'Here';
+      b.disabled = true;
+    } else if (open) {
+      go.textContent = 'Sail here';
+    } else {
+      go.textContent = 'Unlock ' + cost + 'g';
+      b.disabled = run.gold < cost;
+    }
+    b.addEventListener('click', () => onChart(i));
+    root.appendChild(b);
+  });
+}
+
+function onChart(index) {
+  audio.unlock();
+  if (!run.charts[index]) {
+    const res = Sail.unlockChart(run, index, levels);
+    if (!res.ok) { audio.tap(); chartSig = ''; paintCharts(); return; }
+    audio.buy();
+    persist();
+    chartSig = '';
+    paintCharts();
+    paintHud(0.016);
+    return;
+  }
+  if (index === run.bay) return;
+  const res = Sail.depart(run, index, levels, core);
+  if (!res.ok || !res.run) { audio.tap(); return; }
+  run = res.run;
+  shownGold = run.gold;
+  const lv = level();
+  view.build(lv, run.st);
+  layout();
+  view.update(run.st, lv, time, 0.2);
+  view.render();
+  persist();
+  chartSig = '';
+  closeCard();
+  renderUps();
+  hintOn = false;
+  $('hint').hidden = true;
+  toastT = 2.8;
+  $('toast').hidden = false;
+  $('toast').textContent = res.banked
+    ? ('Banked ' + res.banked + 'g · ' + bayTitle())
+    : bayTitle();
+  audio.tap();
+  paintHud(0.016);
+}
+
 function openCard() {
   cardOpen = true;
   $('card').hidden = false;
   $('yard').hidden = true;
   if (!$('ups').children.length) renderUps();
   paintUps();
+  paintCharts();
 }
 function closeCard() {
   cardOpen = false;
@@ -195,7 +268,13 @@ function paintHud(dt) {
   $('stuck').hidden = !stuck;
   $('home').textContent = stuck ? 'Tow' : 'Port';
   $('yard').hidden = cardOpen || !run.inRing;
-  if (cardOpen) paintUps();
+  const title = bayTitle();
+  if ($('bayName').textContent !== title) $('bayName').textContent = title;
+  if ($('bayTitle') && $('bayTitle').textContent !== title) $('bayTitle').textContent = title;
+  if (cardOpen) {
+    paintUps();
+    paintCharts();
+  }
   if (toastT > 0) {
     toastT -= dt || 0;
     if (toastT <= 0) $('toast').hidden = true;
@@ -234,9 +313,13 @@ function onReset() {
 }
 
 function bootRun(saved) {
-  run = Sail.create(level(), core, saved || {});
+  saved = saved || {};
+  const bay = Sail.bayIndex(saved);
+  const lv = levels[bay] || levels[0];
+  run = Sail.create(lv, core, saved);
   shownGold = run.gold;
-  view.build(level(), run.st);
+  chartSig = '';
+  view.build(lv, run.st);
   layout();
   view.update(run.st, level(), 0.2, 0);
   view.render();
@@ -351,9 +434,20 @@ if (window.visualViewport) window.visualViewport.addEventListener('resize', layo
 document.addEventListener('contextmenu', (e) => e.preventDefault());
 
 window.TK = {
-  version: 'tk-sail3',
+  version: 'tk-sail4',
   run: () => run,
   level: () => level(),
+  bay: () => run.bay,
+  bayName: () => bayTitle(),
+  charts: () => run.charts.slice(),
+  openYard: () => openCard(),
+  unlock: (i) => {
+    const res = Sail.unlockChart(run, i, levels);
+    if (res.ok) { persist(); chartSig = ''; paintCharts(); paintHud(0.016); }
+    return res;
+  },
+  sailTo: (i) => onChart(i),
+  depth: (x, z) => core.depthAt(run.st, x == null ? run.st.boats[0].x : x, z == null ? run.st.boats[0].y : z),
   boat: () => {
     const b = run.st.boats[0];
     const pose = view.boatPose();
@@ -374,8 +468,9 @@ window.TK = {
   draft: () => run.draft,
   maxSp: () => run.maxSp,
   inRing: () => run.inRing,
-  loot: () => run.loot.map((it) => ({ id: it.id, kind: it.kind, alive: it.alive, hot: it.hot, value: it.value })),
+  loot: () => run.loot.map((it) => ({ id: it.id, kind: it.kind, alive: it.alive, hot: it.hot, value: it.value, x: it.x, z: it.z })),
   seek: (s) => Sail.seek(run, s, core, level()),
+  hold: () => run.hold.map((h) => ({ kind: h.kind, value: h.value })),
   buy: (id) => {
     const res = Sail.buy(run, id);
     if (res.ok) persist();

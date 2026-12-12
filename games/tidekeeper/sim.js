@@ -26,6 +26,13 @@ function tideOf(lv,sm,ss){return lv.base+lv.Am*pull(sm)+(lv.As||0)*pull(ss)}
    The whole bay shares one plane: dry ground stays dry, everything
    under the tide line fills to it. Reefs and bars appear and vanish
    with that line instead of a slow river fill. */
+/* Day charts keep the original 0.24–0.46 sun. Later bays pass sunLo/sunHi. */
+function sunFor(lv,s){
+  var k=s*0.5+0.5;
+  var lo=lv.sunLo==null?0.24:lv.sunLo;
+  var hi=lv.sunHi==null?0.46:lv.sunHi;
+  return lo+(hi-lo)*k;
+}
 function tideLevel(lv,t){
   var period=lv.tidePeriod||52;
   var mid=lv.tideMid==null?lv.base:lv.tideMid;
@@ -48,8 +55,7 @@ function sailTide(lv,st,dt){
   var td=tideLevel(lv,st.t);
   st.L=td.L;st.Lv=td.v;st.prevL=td.L;
   st.phase=td.label;st.tide01=td.tide01;st.tideS=td.s;
-  var k=td.s*0.5+0.5;
-  var sunT=0.24+k*0.22;
+  var sunT=sunFor(lv,td.s);
   st.ss=sunT;st.ssT=sunT;st.ssV=0;
   st.sm=0;st.smT=0;st.smV=0;
   planeWater(st,st.L);
@@ -99,8 +105,7 @@ function newState(lv){
     var td=tideLevel(lv,st.t);
     st.L=td.L;st.prevL=td.L;st.Lv=td.v;
     st.phase=td.label;st.tide01=td.tide01;st.tideS=td.s;
-    var kk=td.s*0.5+0.5;
-    st.ss=0.24+kk*0.22;st.ssT=st.ss;st.sm=0;st.smT=0;
+    st.ss=sunFor(lv,td.s);st.ssT=st.ss;st.sm=0;st.smT=0;
     planeWater(st,st.L);
     if(st.boats[0]){st.boats[0].hd=Math.PI;st.boats[0].sp=0;st.boats[0].grounded=false}
   }

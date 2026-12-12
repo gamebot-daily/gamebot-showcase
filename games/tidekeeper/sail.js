@@ -62,6 +62,22 @@ function tierOf(saved,key){
   return n;
 }
 
+function chartsOf(saved){
+  var out=[1,0,0,0];
+  var src=saved&&saved.charts;
+  if(src&&src.length){
+    for(var i=0;i<4;i++)out[i]=src[i]?1:0;
+  }
+  out[0]=1;
+  return out;
+}
+function bayIndex(saved){
+  var charts=chartsOf(saved||{});
+  var bay=saved&&isFinite(saved.bay)?saved.bay|0:0;
+  if(bay<0||bay>3||!charts[bay])bay=0;
+  return bay;
+}
+
 function create(level,core,saved){
   saved=saved||{};
   var st=core.newState(level);
@@ -85,8 +101,11 @@ function create(level,core,saved){
     cycle:Math.floor((st.t+1e-4)/(level.tidePeriod||52)),
     milestone:!!saved.milestone,
     fullPing:false,
-    events:[]
+    events:[],
+    bay:level.index==null?0:level.index|0,
+    charts:chartsOf(saved)
   };
+  if(!run.charts[run.bay])run.charts[run.bay]=1;
   if(run.milestone)run.earned=Math.max(run.earned,GOAL);
   (level.crates||[]).forEach(function(c,i){
     var p=core.center(c.c,c.r);
@@ -145,8 +164,9 @@ function obstaclesFor(level,core){
   var h=harborOf(level,core);
   var z=h.y-0.2;
   var rocks=[];
-  for(var i=0;i<SHORE_ROCKS.length;i++){
-    var p=SHORE_ROCKS[i];
+  var src=(level&&level.rocks&&level.rocks.length)?level.rocks:SHORE_ROCKS;
+  for(var i=0;i<src.length;i++){
+    var p=src[i];
     var rad=0.62*Math.max(p[2],p[3])+0.18;
     rocks.push({x:p[0],z:p[1],r:rad});
   }
@@ -530,13 +550,47 @@ function snapshot(run){
     gold:run.gold,
     earned:run.earned,
     milestone:run.milestone,
-    tiers:{engine:run.tiers.engine,hold:run.tiers.hold,hull:run.tiers.hull}
+    tiers:{engine:run.tiers.engine,hold:run.tiers.hold,hull:run.tiers.hull},
+    bay:run.bay|0,
+    charts:(run.charts||[1,0,0,0]).slice()
   };
+}
+
+function unlockChart(run,index,levels){
+  if(!levels||!levels[index])return {ok:false,reason:'bad'};
+  if(run.charts[index])return {ok:false,reason:'open',index:index};
+  var cost=levels[index].unlock|0;
+  if(run.gold<cost)return {ok:false,reason:'gold',cost:cost,gold:run.gold};
+  run.gold-=cost;
+  run.charts[index]=1;
+  publish(run);
+  return {ok:true,index:index,cost:cost,gold:run.gold};
+}
+
+/* Bank whatever is aboard, then hand back a fresh run on the next chart.
+   Gold, charts, and hull tiers ride along in the snapshot. */
+function depart(run,index,levels,core){
+  if(!levels||!levels[index])return {ok:false,reason:'bad'};
+  if(!run.charts[index])return {ok:false,reason:'locked'};
+  if((run.bay|0)===index)return {ok:false,reason:'here'};
+  var banked=0;
+  for(var i=0;i<run.hold.length;i++)banked+=run.hold[i].value|0;
+  if(banked){
+    run.hold.splice(0,run.hold.length);
+    run.gold+=banked;
+    run.earned+=banked;
+    if(!run.milestone&&run.earned>=GOAL)run.milestone=true;
+  }
+  var snap=snapshot(run);
+  snap.bay=index;
+  var next=create(levels[index],core,snap);
+  return {ok:true,run:next,banked:banked};
 }
 
 return {
   ENGINE:ENGINE,HOLDS:HOLDS,DRAFTS:DRAFTS,COSTS:COSTS,GOAL:GOAL,
-  create:create,step:step,seek:seek,buy:buy,tow:tow,snapshot:snapshot
+  create:create,step:step,seek:seek,buy:buy,tow:tow,snapshot:snapshot,
+  unlockChart:unlockChart,depart:depart,bayIndex:bayIndex,chartsOf:chartsOf
 };
 })();
 if(typeof module!=='undefined'&&module.exports)module.exports=TKSail;
