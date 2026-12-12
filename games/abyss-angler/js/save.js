@@ -1,4 +1,6 @@
-import { BOATS, DEFAULT_SAVE, SAVE_KEY, SKILL_KEYS, SKINS, UPGRADES, UPGRADE_KEYS } from './data.js';
+import {
+  ACHIEVEMENTS, BOATS, DEFAULT_SAVE, PERK_KEYS, PERKS, SAVE_KEY, SKILL_KEYS, SKINS, TRAPS, UPGRADES, UPGRADE_KEYS, ZONES
+} from './data.js?v=aa3-p4';
 
 function blank() {
   return JSON.parse(JSON.stringify(DEFAULT_SAVE));
@@ -97,9 +99,54 @@ export function loadSave() {
     d.contracts = Array.isArray(o.contracts) ? o.contracts.filter(c => c && typeof c === 'object') : [];
     d.contractDeck = Array.isArray(o.contractDeck) ? o.contractDeck.filter(c => c && typeof c === 'object') : [];
 
-    const zones = Array.isArray(o.zones) ? o.zones.map(z => z | 0).filter(z => z >= 0 && z <= 4) : [];
+    const zones = Array.isArray(o.zones) ? o.zones.map(z => z | 0).filter(z => z >= 0 && z < ZONES.length) : [];
     d.zones = zones.length ? Array.from(new Set(zones)) : [0];
     if (!d.zones.includes(0)) d.zones.unshift(0);
+
+    const perks = Object.assign({}, DEFAULT_SAVE.perks, (o.perks && typeof o.perks === 'object' && !Array.isArray(o.perks)) ? o.perks : {});
+    for (const k of PERK_KEYS) {
+      let n = Number(perks[k]);
+      if (!Number.isFinite(n)) n = 0;
+      const max = PERKS[k].vals.length - 1;
+      d.perks[k] = Math.max(0, Math.min(max, n | 0));
+    }
+
+    d.ach = {};
+    const knownAch = new Set(ACHIEVEMENTS.map(a => a.id));
+    if (o.ach && typeof o.ach === 'object' && !Array.isArray(o.ach)) {
+      for (const id of Object.keys(o.ach)) if (knownAch.has(id) && o.ach[id]) d.ach[id] = 1;
+    }
+
+    d.traps = [];
+    d.trapSeq = int(o.trapSeq, 0);
+    const knownTraps = new Set(TRAPS.map(t => t.id));
+    if (Array.isArray(o.traps)) {
+      for (const t of o.traps) {
+        if (!t || typeof t !== 'object') continue;
+        if (typeof t.kind !== 'string' || !knownTraps.has(t.kind)) continue;
+        const def = TRAPS.find(x => x.id === t.kind);
+        const uid = int(t.uid, 0) || (++d.trapSeq);
+        d.traps.push({
+          uid,
+          kind: t.kind,
+          zone: def.zone,
+          castAt: int(t.castAt, 0),
+          needCasts: def.casts,
+          placedAt: num(t.placedAt, 0, Date.now()),
+          needMs: def.minutes * 60 * 1000,
+          held: !!t.held
+        });
+        if (uid > d.trapSeq) d.trapSeq = uid;
+      }
+    }
+
+    const st = Object.assign({}, DEFAULT_SAVE.stats, (o.stats && typeof o.stats === 'object' && !Array.isArray(o.stats)) ? o.stats : {});
+    d.stats = {
+      trapsHauled: int(st.trapsHauled, 0),
+      treasureDives: int(st.treasureDives, 0),
+      relics: int(st.relics, 0),
+      frenzy: int(st.frenzy, 0)
+    };
 
     const lureIds = SKINS.map(s => s.id);
     const boatIds = BOATS.map(b => b.id);

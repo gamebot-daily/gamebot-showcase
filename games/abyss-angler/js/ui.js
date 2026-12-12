@@ -1,12 +1,16 @@
 import {
-  BOATS, SKILL_DEFS, SKILL_KEYS, SKINS, SPECIES, UPGRADES, UPGRADE_KEYS, ZONES,
-  derbyTargets, fmtKg, medalName, unlockText, upgradeValue, zoneAt
-} from './data.js';
-import { saveGame } from './save.js';
-import { skillState, sweetBand, triggerSkill } from './phase2.js';
-import { buyBoat, buyLure, claimContract, ensureContracts, refreshUnlocks, rollDerbyDay } from './phase3.js';
-import { createAquarium } from './aquarium.js';
-import { phase3 } from './future.js';
+  BOATS, PERK_KEYS, PERKS, SKILL_DEFS, SKILL_KEYS, SKINS, SPECIES, TRAPS, UPGRADES, UPGRADE_KEYS, ZONES,
+  derbyTargets, fmtKg, legendRoster, loggedSpecies, medalName, perkValue, unlockText, upgradeValue, zoneAt
+} from './data.js?v=aa3-p4';
+import { saveGame } from './save.js?v=aa3-p4';
+import { skillState, sweetBand, triggerSkill } from './phase2.js?v=aa3-p4';
+import { bumpContracts, buyBoat, buyLure, claimContract, ensureContracts, refreshUnlocks, rollDerbyDay } from './phase3.js?v=aa3-p4';
+import {
+  achievementState, applyPerks, buyPerk, claimAchievement, deployTrap, haulTrap,
+  readyTrapCount, redeployTrap, trapFill, trapReady, trapSlots
+} from './phase4.js?v=aa3-p4';
+import { createAquarium } from './aquarium.js?v=aa3-p4';
+import { phase3 } from './future.js?v=aa3-p4';
 
 const $ = (id) => document.getElementById(id);
 
@@ -15,7 +19,7 @@ function esc(s) {
 }
 
 export function createUI({ save, audio, api, world }) {
-  const screens = ['sTitle', 'sDock', 'sGear', 'sHelp', 'sPause', 'sSum', 'sJournal', 'sTank', 'sLooks', 'sDerby', 'sJobs'];
+  const screens = ['sTitle', 'sDock', 'sGear', 'sHelp', 'sPause', 'sSum', 'sJournal', 'sTank', 'sLooks', 'sDerby', 'sJobs', 'sTraps', 'sAch', 'sHaul'];
   const fx = $('fx');
   const ctx = fx.getContext('2d');
   let toastTimer = 0;
@@ -23,6 +27,7 @@ export function createUI({ save, audio, api, world }) {
   let helpFrom = 'title';
   let aquarium = null;
   let tankSpecies = null;
+  let haulResult = null;
   const sweet = sweetBand();
 
   function show(name) {
@@ -41,6 +46,9 @@ export function createUI({ save, audio, api, world }) {
     if (current === 'looks') renderLooks();
     if (current === 'derby') renderDerby();
     if (current === 'jobs') renderJobs();
+    if (current === 'traps') renderTraps();
+    if (current === 'ach') renderAch();
+    if (current === 'haul') renderHaul();
     if (current === 'tank') openTank();
     if (current !== 'tank' && aquarium) aquarium.close();
   }
@@ -57,12 +65,19 @@ export function createUI({ save, audio, api, world }) {
       tank: 'sTank',
       looks: 'sLooks',
       derby: 'sDerby',
-      jobs: 'sJobs'
+      jobs: 'sJobs',
+      traps: 'sTraps',
+      ach: 'sAch',
+      haul: 'sHaul'
     }[name] || '';
   }
 
   function isPlaying() {
-    return ['drop', 'descent', 'ascent', 'toss', 'tension'].includes(api.sim.mode);
+    return ['drop', 'descent', 'ascent', 'toss', 'tension', 'dive', 'rise'].includes(api.sim.mode);
+  }
+
+  function isDiving() {
+    return api.sim.mode === 'dive' || api.sim.mode === 'rise';
   }
 
   function toast(text) {
@@ -82,10 +97,11 @@ export function createUI({ save, audio, api, world }) {
 
   function renderTitle() {
     const el = $('tBest');
+    const legends = legendRoster();
     if (save.casts) {
-      el.textContent = 'Best haul ' + api.fmt(save.bestHaul) + ', deepest ' + Math.round(save.maxDepth) + 'm, ' + Object.keys(save.jr).length + '/' + SPECIES.length + ' species, ' + legendCount() + '/5 legends';
+      el.textContent = 'Best haul ' + api.fmt(save.bestHaul) + ', deepest ' + Math.round(save.maxDepth) + 'm, ' + loggedSpecies(save) + '/' + SPECIES.length + ' species, ' + legendCount() + '/' + legends + ' legends';
     } else {
-      el.textContent = '30 species, 5 zones, 5 legends to find';
+      el.textContent = SPECIES.length + ' species, ' + ZONES.length + ' zones, ' + legends + ' legends to find';
     }
   }
 
@@ -100,7 +116,7 @@ export function createUI({ save, audio, api, world }) {
     $('dCastN').textContent = 'Cast ' + (save.casts + 1);
     $('dLine').textContent = 'Line ' + upgradeValue(save, 'line') + 'm, rack ' + upgradeValue(save, 'hook');
     $('dRec').textContent = 'Deepest ' + Math.round(save.maxDepth) + 'm';
-    $('dLog').textContent = 'Species ' + Object.keys(save.jr).length + '/' + SPECIES.length + ', legends ' + legendCount() + '/5';
+    $('dLog').textContent = 'Species ' + loggedSpecies(save) + '/' + SPECIES.length + ', legends ' + legendCount() + '/' + legendRoster();
     const derbyOn = !!(save.derby && save.derby.runOn);
     $('dCast').textContent = derbyOn ? ('DERBY CAST ' + ((save.derby.runCast | 0) + 1) + '/3') : 'CAST LINE';
     const note = $('dDerbyNote');
@@ -119,6 +135,10 @@ export function createUI({ save, audio, api, world }) {
     $('dGear').innerHTML = cheap ? 'Gear Shop<br><span class="ready">Upgrade ready</span>' : 'Gear Shop<br><span class="muted">Gear and skills</span>';
     const jobsReady = (save.contracts || []).some(c => c && c.done);
     $('dJobs').innerHTML = jobsReady ? 'Contracts<br><span class="ready">Reward ready</span>' : 'Contracts<br><span class="muted">3 missions</span>';
+    const trapsReady = readyTrapCount(save) > 0;
+    $('dTraps').innerHTML = trapsReady ? 'Traps<br><span class="ready">Haul ready</span>' : 'Traps<br><span class="muted">Seafloor gear</span>';
+    const achReady = achievementState(save).some(a => a.earned && !a.claimed);
+    $('dAch').innerHTML = achReady ? 'Achievements<br><span class="ready">Reward ready</span>' : 'Achievements<br><span class="muted">Badges and stats</span>';
     $('dFirst').hidden = save.casts !== 0;
   }
 
@@ -162,12 +182,34 @@ export function createUI({ save, audio, api, world }) {
       card.innerHTML = '<div class="row"><div class="grow"><b>' + esc(def.name) + '</b> <span class="muted">' + rank + '</span><div class="muted">' + esc(def.d) + '</div><div class="dots">' + dots + '</div></div>' + action + '</div>';
       skills.appendChild(card);
     }
+    renderPerks();
+  }
+
+  function renderPerks() {
+    const root = $('pList');
+    root.innerHTML = '';
+    for (const key of PERK_KEYS) {
+      const p = PERKS[key];
+      const lv = (save.perks && save.perks[key]) | 0;
+      const max = p.vals.length - 1;
+      const card = document.createElement('article');
+      card.className = 'card';
+      const dots = p.vals.map((_, i) => '<i class="' + (i <= lv ? 'on' : '') + '"></i>').join('');
+      const cur = esc(p.f(perkValue(save, key)));
+      let action = '<span class="max">MAX</span>';
+      if (lv < max) {
+        const cost = p.cost[lv];
+        action = '<button class="buy" data-perk="' + key + '"' + ((save.pearls || 0) < cost ? ' disabled' : '') + '>' + cost + ' pearls</button>';
+      }
+      card.innerHTML = '<div class="row"><div class="grow"><b>' + esc(p.name) + '</b> <span class="muted">' + cur + '</span><div class="muted">' + esc(p.d) + '</div><div class="dots">' + dots + '</div></div>' + action + '</div>';
+      root.appendChild(card);
+    }
   }
 
   function renderJournal() {
     refreshUnlocks(save);
-    const caught = Object.keys(save.jr).length;
-    $('jCount').textContent = caught + '/' + SPECIES.length + ' species logged, ' + legendCount() + '/5 legends';
+    const caught = loggedSpecies(save);
+    $('jCount').textContent = caught + '/' + SPECIES.length + ' species logged, ' + legendCount() + '/' + legendRoster() + ' legends';
     const list = $('jList');
     list.innerHTML = '';
     for (let z = 0; z < ZONES.length; z++) {
@@ -279,6 +321,91 @@ export function createUI({ save, audio, api, world }) {
     });
   }
 
+  function renderTraps() {
+    $('trapCoins').textContent = api.fmt(save.coins) + ' coins, ' + api.fmt(save.pearls || 0) + ' pearls. Slots ' + ((save.traps && save.traps.length) || 0) + '/' + trapSlots(save);
+    const list = $('trapList');
+    list.innerHTML = '';
+    const now = Date.now();
+    const deployed = save.traps || [];
+    if (!deployed.length) {
+      const empty = document.createElement('p');
+      empty.className = 'muted center';
+      empty.textContent = 'No traps in the water.';
+      list.appendChild(empty);
+    }
+    for (const trap of deployed) {
+      const def = TRAPS.find(t => t.id === trap.kind);
+      const card = document.createElement('article');
+      card.className = 'card';
+      const ready = trapReady(trap, save.casts | 0, now);
+      const fill = Math.round(trapFill(trap, save.casts | 0, now) * 100);
+      const casts = Math.max(0, (save.casts | 0) - (trap.castAt | 0));
+      let action = '<span class="muted">Soaking</span>';
+      if (trap.held) action = '<button class="buy" data-redeploy="' + trap.uid + '">Redeploy</button>';
+      else if (ready) action = '<button class="buy" data-haul="' + trap.uid + '">Haul</button>';
+      const zone = ZONES[trap.zone];
+      const status = trap.held ? 'Hauled. Drop it again for free.' : ('Casts ' + Math.min(casts, trap.needCasts) + '/' + trap.needCasts);
+      card.innerHTML = '<div class="row"><div class="grow"><b>' + esc(def ? def.name : trap.kind) + '</b><div class="muted">' + esc(zone ? zone.name : '') + '. ' + status + '</div><div class="bar"><span style="width:' + fill + '%"></span></div></div>' + action + '</div>';
+      list.appendChild(card);
+    }
+    const shop = $('trapShop');
+    shop.innerHTML = '';
+    for (const def of TRAPS) {
+      const card = document.createElement('article');
+      card.className = 'card';
+      const open = (save.zones || []).includes(def.zone);
+      const zone = ZONES[def.zone];
+      const full = deployed.length >= trapSlots(save);
+      let action;
+      if (!open) action = '<span class="muted">Unlock ' + esc(zone ? zone.short : 'zone') + '</span>';
+      else action = '<button class="buy" data-trap="' + def.id + '"' + (save.coins < def.cost || full ? ' disabled' : '') + '>' + api.fmt(def.cost) + '</button>';
+      card.innerHTML = '<div class="row"><div class="grow"><b>' + esc(def.name) + '</b><div class="muted">' + esc(def.blurb) + '. Ready after ' + def.casts + ' casts or ' + def.minutes + ' min.</div></div>' + action + '</div>';
+      shop.appendChild(card);
+    }
+  }
+
+  function renderHaul() {
+    const res = haulResult;
+    if (!res) return;
+    $('haulTitle').textContent = res.name;
+    let html = '';
+    for (const c of res.catches) {
+      const gems = c.pearls ? ', ' + c.pearls + (c.pearls === 1 ? ' pearl' : ' pearls') : '';
+      html += '<div class="hl"><span>' + c.n + ' x ' + esc(c.name) + '</span><span>' + api.fmt(c.coins) + gems + '</span></div>';
+    }
+    html += '<div class="stat"><span>Coins</span><b>' + api.fmt(res.coins) + '</b></div>';
+    html += '<div class="stat"><span>Pearls</span><b>' + api.fmt(res.pearls) + '</b></div>';
+    if (res.yieldMul > 1.01) html += '<p class="muted">Extra trap yield is applied.</p>';
+    $('haulBody').innerHTML = html;
+  }
+
+  function renderAch() {
+    const legends = legendRoster();
+    const bits = [
+      ['Casts', String(save.casts | 0)],
+      ['Deepest', Math.round(save.maxDepth || 0) + 'm'],
+      ['Best haul', api.fmt(save.bestHaul || 0)],
+      ['Species', loggedSpecies(save) + '/' + SPECIES.length],
+      ['Legends', legendCount() + '/' + legends],
+      ['Traps hauled', String((save.stats && save.stats.trapsHauled) || 0)],
+      ['Treasure dives', String((save.stats && save.stats.treasureDives) || 0)],
+      ['Pearls', api.fmt(save.pearls || 0)]
+    ];
+    $('achStats').innerHTML = bits.map(row => '<div class="stat"><span>' + row[0] + '</span><b>' + row[1] + '</b></div>').join('');
+    const list = $('achList');
+    list.innerHTML = '';
+    for (const a of achievementState(save)) {
+      const card = document.createElement('article');
+      card.className = 'card job';
+      const reward = api.fmt(a.coins) + ' coins' + (a.pearls ? ', ' + a.pearls + (a.pearls === 1 ? ' pearl' : ' pearls') : '');
+      let btn = '<span class="muted">In progress</span>';
+      if (a.claimed) btn = '<span class="max">Claimed</span>';
+      else if (a.earned) btn = '<button class="buy" data-ach="' + a.id + '">Claim</button>';
+      card.innerHTML = '<div class="grow"><b>' + esc(a.name) + '</b><small>' + esc(a.d) + '. ' + reward + '</small></div>' + btn;
+      list.appendChild(card);
+    }
+  }
+
   function renderSummary() {
     const sum = api.sim.summary;
     if (!sum) return;
@@ -343,6 +470,9 @@ export function createUI({ save, audio, api, world }) {
     if (s.mode === 'ascent' && s.modeT < 2.6 && (s.tutorial || save.casts < 3)) {
       return 'Reeling up. Steer into fish to hook them.';
     }
+    if ((s.mode === 'dive' || s.mode === 'rise') && s.modeT < 3.6) {
+      return s.mode === 'rise' ? 'Ascending. The haul banks when you reach the boat.' : 'Drag to steer the bell. Boost burns oxygen faster.';
+    }
     if (s.mode === 'toss' && s.toss.some(t => t.on && !t.done && !t.tap)) return 'Tap each fish before it lands.';
     if (s.mode === 'toss' && !s.toss.length && s.modeT > 0.25) return 'Empty hook.';
     return '';
@@ -363,6 +493,13 @@ export function createUI({ save, audio, api, world }) {
     const showSkills = showHud && (s.mode === 'descent' || s.mode === 'ascent');
     skillRow.hidden = !showSkills;
     if (showSkills) paintSkills();
+    const diving = showHud && isDiving();
+    $('diveBtns').hidden = !diving;
+    $('o2').hidden = !diving;
+    if (current === 'pause') {
+      $('pQuit').textContent = isDiving() ? 'Abandon Dive' : 'Abandon Cast';
+      $('pNote').textContent = isDiving() ? 'Abandoning loses this dive\'s haul.' : 'Abandoning loses the fish on the hook.';
+    }
     const tension = $('tension');
     const showFight = showHud && s.mode === 'tension' && s.tension;
     tension.hidden = !showFight;
@@ -371,14 +508,38 @@ export function createUI({ save, audio, api, world }) {
     if (playing) {
       const depth = Math.max(0, Math.round(s.hook.depth));
       $('hDepth').textContent = depth + 'm';
-      $('hCatch').textContent = s.hooked.length + '/' + s.cap;
-      $('hCatch').classList.toggle('full', s.hooked.length >= s.cap && s.mode !== 'drop');
-      $('hCoins').textContent = '+' + api.fmt(s.coinGot);
+      const divingNow = isDiving() && s.dive;
+      if (divingNow) {
+        $('hCatch').textContent = s.dive.bag.length + ' loot';
+        $('hCatch').classList.remove('full');
+        $('hCoins').textContent = '+' + api.fmt(s.dive.coins || 0);
+        const pct = Math.max(0, Math.min(1, s.dive.o2 / Math.max(1, s.dive.o2Max)));
+        $('o2fill').style.width = (pct * 100) + '%';
+        $('o2fill').style.background = pct < 0.28 ? '#ff8d9a' : pct < 0.55 ? '#ffd76a' : '#8affc8';
+        $('o2label').textContent = 'O2 ' + Math.round(pct * 100) + '%';
+      } else {
+        $('hCatch').textContent = s.hooked.length + '/' + s.cap;
+        $('hCatch').classList.toggle('full', s.hooked.length >= s.cap && s.mode !== 'drop');
+        $('hCoins').textContent = '+' + api.fmt(s.coinGot);
+      }
       const arm = $('hArm');
       arm.hidden = !(s.mode === 'descent' && s.armor > 0);
       arm.textContent = 'Shield ' + s.armor;
       const zone = zoneAt(Math.max(0, s.hook.depth));
       $('hZone').textContent = zone.name;
+      const frenzy = $('hFrenzy');
+      frenzy.hidden = !(s.frenzy > 0);
+      if (s.frenzy > 0) frenzy.textContent = 'Frenzy x' + (s.frenzyMul || 2);
+      const combo = $('combo');
+      const showCombo = s.combo >= 1 && (s.mode === 'ascent' || s.mode === 'toss') && !s.paused;
+      combo.hidden = !showCombo;
+      if (showCombo) {
+        combo.textContent = 'COMBO x' + (s.combo + 1);
+        combo.classList.toggle('pop', s.comboFlash > 0.2);
+      }
+    } else {
+      $('hFrenzy').hidden = true;
+      $('combo').hidden = true;
     }
 
     const hint = $('hint');
@@ -446,7 +607,16 @@ export function createUI({ save, audio, api, world }) {
 
   function paintTension(tn) {
     $('tnName').textContent = tn.name || 'Legend';
+    const live = sweetBand();
+    sweet.lo = live.lo;
+    sweet.hi = live.hi;
+    const sweetEl = document.querySelector('#tnBar .tsweet');
+    if (sweetEl) {
+      sweetEl.style.left = (sweet.lo * 100) + '%';
+      sweetEl.style.width = ((sweet.hi - sweet.lo) * 100) + '%';
+    }
     const sweetNow = tn.v >= sweet.lo && tn.v <= sweet.hi;
+    $('tnBar').classList.toggle('hot', sweetNow);
     $('tnHint').textContent = tn.v > sweet.hi ? 'Release to give line.' : tn.v < sweet.lo ? 'Hold to reel.' : 'Sweet spot. Keep it here.';
     $('tnKnob').style.left = (tn.v * 100) + '%';
     $('tnBar').style.borderColor = tn.v > 0.9 ? '#ff8d9a' : sweetNow ? '#8affc8' : 'rgba(160, 220, 255, 0.28)';
@@ -472,6 +642,20 @@ export function createUI({ save, audio, api, world }) {
     audio.play('click');
     helpFrom = 'title';
     show('help');
+  });
+  function launchDive() {
+    audio.init();
+    const ok = api.startDive();
+    if (!ok) return;
+    show('play');
+  }
+  $('tDive').addEventListener('click', () => {
+    audio.play('click');
+    launchDive();
+  });
+  $('dDive').addEventListener('click', () => {
+    audio.play('click');
+    launchDive();
   });
   $('dCast').addEventListener('click', () => {
     audio.init();
@@ -503,6 +687,14 @@ export function createUI({ save, audio, api, world }) {
   $('dJobs').addEventListener('click', () => {
     audio.play('click');
     show('jobs');
+  });
+  $('dTraps').addEventListener('click', () => {
+    audio.play('click');
+    show('traps');
+  });
+  $('dAch').addEventListener('click', () => {
+    audio.play('click');
+    show('ach');
   });
   $('derbyGo').addEventListener('click', () => {
     audio.init();
@@ -567,6 +759,66 @@ export function createUI({ save, audio, api, world }) {
     else if (!res.ok && res.reason === 'locked') toast(unlockText(SKINS.find(x => x.id === b.dataset.lure).unlock));
     else if (res.ok) toast(res.name + ' lure equipped');
     renderLooks();
+  });
+  $('pList').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-perk]');
+    if (!b || b.disabled) return;
+    const res = buyPerk(save, b.dataset.perk);
+    audio.play(res.ok ? 'buy' : 'click');
+    if (!res.ok && res.reason === 'pearls') toast('Need more pearls');
+    else if (res.ok) toast(res.name + ' upgraded');
+    renderGear();
+  });
+  $('trapShop').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-trap]');
+    if (!b || b.disabled) return;
+    const res = deployTrap(save, b.dataset.trap);
+    audio.play(res.ok ? 'buy' : 'click');
+    if (!res.ok && res.reason === 'coins') toast('Need more coins');
+    else if (!res.ok && res.reason === 'slots') toast('Trap slots are full');
+    else if (!res.ok && res.reason === 'zone') toast('That zone is still locked');
+    else if (res.ok) toast(res.name + ' deployed');
+    renderTraps();
+  });
+  $('trapList').addEventListener('click', (e) => {
+    const haul = e.target.closest('[data-haul]');
+    if (haul) {
+      const res = haulTrap(save, Number(haul.dataset.haul));
+      if (!res) return;
+      bumpContracts(save, 'trap', 1);
+      haulResult = res;
+      audio.play('claim');
+      show('haul');
+      return;
+    }
+    const again = e.target.closest('[data-redeploy]');
+    if (!again) return;
+    const res = redeployTrap(save, Number(again.dataset.redeploy));
+    if (!res) return;
+    audio.play('buy');
+    toast(res.name + ' dropped again');
+    renderTraps();
+  });
+  $('haulAgain').addEventListener('click', () => {
+    if (!haulResult) return;
+    const res = redeployTrap(save, haulResult.uid);
+    audio.play('buy');
+    if (res) toast(res.name + ' dropped again');
+    show('traps');
+  });
+  $('haulOk').addEventListener('click', () => {
+    audio.play('click');
+    show('traps');
+  });
+  $('achList').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-ach]');
+    if (!b) return;
+    const reward = claimAchievement(save, b.dataset.ach);
+    if (!reward) return;
+    audio.play('claim');
+    const extra = reward.pearls ? ' and ' + reward.pearls + (reward.pearls === 1 ? ' pearl' : ' pearls') : '';
+    toast(reward.name + ': ' + api.fmt(reward.coins) + ' coins' + extra);
+    renderAch();
   });
   $('jobList').addEventListener('click', (e) => {
     const b = e.target.closest('[data-claim]');
@@ -635,7 +887,30 @@ export function createUI({ save, audio, api, world }) {
     }
   });
 
+  const boostBtn = $('bBoost');
+  function boostDown(e) {
+    e.preventDefault();
+    e.stopPropagation();
+    audio.init();
+    api.setBoost(true);
+  }
+  function boostUp(e) {
+    if (e) e.stopPropagation();
+    api.setBoost(false);
+  }
+  boostBtn.addEventListener('pointerdown', boostDown);
+  boostBtn.addEventListener('pointerup', boostUp);
+  boostBtn.addEventListener('pointercancel', boostUp);
+  boostBtn.addEventListener('pointerleave', boostUp);
+  $('bSurface').addEventListener('click', (e) => {
+    e.stopPropagation();
+    audio.init();
+    audio.play('click');
+    api.surface();
+  });
+
   paintMute();
+  applyPerks(save);
   ensureContracts(save);
   rollDerbyDay(save);
   renderTitle();

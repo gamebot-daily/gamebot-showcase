@@ -1,8 +1,8 @@
 import * as THREE from 'three';
-import { LANE, M2W, ZONES, boatById, skinById, upgradeValue } from './data.js';
-import { buildCreature } from './creatures.js';
-import { zoneRgb } from './data.js';
-import { createFieldView } from './fieldview.js';
+import { LANE, M2W, ZONES, boatById, skinById, upgradeValue, zoneRgb } from './data.js?v=aa3-p4';
+import { buildCreature } from './creatures.js?v=aa3-p4';
+import { createFieldView } from './fieldview.js?v=aa3-p4';
+import { sweetBand } from './phase2.js?v=aa3-p4';
 
 const FOV = 58;
 const reduced = typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -213,13 +213,22 @@ export function createWorld(canvas, save) {
 
   const wallRoot = new THREE.Group();
   scene.add(wallRoot);
-  const bounds = [0, 120, 300, 550, 850, 1300];
-  for (let i = 0; i < 5; i++) {
+  const bounds = ZONES.map(z => z.min);
+  bounds.push(1800);
+  for (let i = 0; i < ZONES.length; i++) {
     const a = bounds[i];
     const b = bounds[i + 1];
     const h = (b - a) * M2W;
     const y = -((a + b) / 2) * M2W;
-    const mat = new THREE.MeshStandardMaterial({ color: ZONES[i].wall, roughness: 1, metalness: 0, flatShading: true });
+    const rift = ZONES[i].id === 'rift';
+    const mat = new THREE.MeshStandardMaterial({
+      color: ZONES[i].wall,
+      roughness: rift ? 0.72 : 1,
+      metalness: rift ? 0.08 : 0,
+      emissive: rift ? 0x3a0c06 : 0x000000,
+      emissiveIntensity: rift ? 0.35 : 0,
+      flatShading: true
+    });
     for (const side of [-1, 1]) {
       const wall = new THREE.Mesh(new THREE.BoxGeometry(1.7, h, 6.2), mat);
       wall.position.set(side * 4.55, y, -0.4);
@@ -230,6 +239,20 @@ export function createWorld(canvas, save) {
     wallRoot.add(back);
   }
 
+  const lavaCracks = [];
+  const lavaMat = new THREE.MeshBasicMaterial({ color: 0xff5a18, transparent: true, opacity: 0.9, depthWrite: false, blending: THREE.AdditiveBlending });
+  for (let i = 0; i < 16; i++) {
+    const depth = 1230 + i * 34;
+    const crack = new THREE.Mesh(new THREE.PlaneGeometry(0.07 + (i % 3) * 0.03, 1.15), lavaMat);
+    const side = i % 2 === 0 ? -1 : 1;
+    crack.position.set(side * 3.62, -depth * M2W, -0.15 + (i % 4) * 0.15);
+    crack.rotation.z = (i % 2 ? 0.15 : -0.1);
+    scene.add(crack);
+    lavaCracks.push(crack);
+  }
+  const riftLight = new THREE.PointLight(0xff4a18, 0, 18, 2);
+  scene.add(riftLight);
+
   const rng = mulberry32(0x0A11CE);
   const rockGeo = new THREE.DodecahedronGeometry(1, 0);
   const pebbleGeo = new THREE.IcosahedronGeometry(0.45, 0);
@@ -239,9 +262,9 @@ export function createWorld(canvas, save) {
   const dummy = new THREE.Object3D();
   const tint = new THREE.Color();
   for (let i = 0; i < rockCount; i++) {
-    const depth = 6 + rng() * 1260;
-    const found = ZONES.findIndex((z, idx) => depth < (bounds[idx + 1] || 9999));
-    const zi = found < 0 ? 4 : found;
+    const depth = 6 + rng() * 1760;
+    let zi = 0;
+    for (let z = 0; z < ZONES.length; z++) if (depth >= ZONES[z].min) zi = z;
     const side = i % 2 === 0 ? -1 : 1;
     const y = -depth * M2W;
     dummy.position.set(side * (3.55 + rng() * 0.55), y + (rng() - 0.5) * 1.2, -1.6 + rng() * 2.4);
@@ -285,7 +308,7 @@ export function createWorld(canvas, save) {
   }
 
   const depthLabels = [];
-  for (let d = 100; d <= 1200; d += 100) {
+  for (let d = 100; d <= 1800; d += 100) {
     const sprite = labelSprite(d + 'm');
     sprite.position.set(LANE + 0.15, -d * M2W, 0.4);
     sprite.userData.depthM = d;
@@ -436,6 +459,27 @@ export function createWorld(canvas, save) {
   glassBulb.visible = false;
   hook.add(glassBulb);
 
+  const bell = new THREE.Group();
+  const bellMat = new THREE.MeshStandardMaterial({
+    color: 0xd7ecff, metalness: 0.62, roughness: 0.28,
+    emissive: 0x147a88, emissiveIntensity: 0.55
+  });
+  const dome = new THREE.Mesh(new THREE.SphereGeometry(0.34, 16, 12, 0, Math.PI * 2, 0, Math.PI * 0.62), bellMat);
+  dome.scale.y = 0.82;
+  bell.add(dome);
+  const rim = new THREE.Mesh(new THREE.TorusGeometry(0.3, 0.04, 8, 18), bellMat);
+  rim.rotation.x = Math.PI / 2;
+  rim.position.y = -0.05;
+  bell.add(rim);
+  const porthole = new THREE.Mesh(new THREE.SphereGeometry(0.08, 10, 8), new THREE.MeshBasicMaterial({ color: 0xbff6ff }));
+  porthole.position.set(0.18, 0.02, 0.2);
+  bell.add(porthole);
+  const bellLight = new THREE.PointLight(0x9aefff, 0, 9, 2);
+  bellLight.position.set(0, 0.05, 0.2);
+  bell.add(bellLight);
+  bell.visible = false;
+  hook.add(bell);
+
   const fieldView = createFieldView(scene);
 
   const LINE_N = 12;
@@ -455,7 +499,7 @@ export function createWorld(canvas, save) {
   line.renderOrder = 4;
   scene.add(line);
 
-  const spark = makePool(280, null, true);
+  const spark = makePool(520, null, true);
   const bubbles = makePool(70, circleTex(), false);
   scene.add(spark.pts);
   scene.add(bubbles.pts);
@@ -487,6 +531,62 @@ export function createWorld(canvas, save) {
   snow.frustumCulled = false;
   scene.add(snow);
 
+  const beamMat = new THREE.MeshBasicMaterial({
+    color: 0xfff4d2, transparent: true, opacity: 0.09, depthWrite: false,
+    blending: THREE.AdditiveBlending, side: THREE.DoubleSide
+  });
+  const beams = [];
+  for (let i = 0; i < 5; i++) {
+    const beam = new THREE.Mesh(new THREE.PlaneGeometry(0.7, 16), beamMat);
+    beam.position.set(-2.2 + i * 1.15, -6.2, -0.2);
+    beam.rotation.z = (i - 2) * 0.07;
+    scene.add(beam);
+    beams.push(beam);
+  }
+  const causticUniforms = { uTime: waterUniforms.uTime, uFade: { value: 0.8 } };
+  const caustic = new THREE.Mesh(
+    new THREE.PlaneGeometry(9.2, 22),
+    new THREE.ShaderMaterial({
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      side: THREE.DoubleSide,
+      uniforms: causticUniforms,
+      vertexShader: `
+        varying vec2 vUv;
+        void main() {
+          vUv = uv;
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        }
+      `,
+      fragmentShader: `
+        uniform float uTime;
+        uniform float uFade;
+        varying vec2 vUv;
+        void main() {
+          float a = sin(vUv.x * 46.0 + uTime * 1.6) * sin(vUv.y * 38.0 - uTime * 1.25);
+          float b = sin((vUv.x + vUv.y) * 30.0 + uTime * 0.8);
+          float c = smoothstep(0.25, 0.95, a * 0.55 + b * 0.25 + 0.5);
+          float fade = smoothstep(0.0, 0.12, vUv.y) * smoothstep(1.0, 0.62, vUv.y);
+          gl_FragColor = vec4(0.75, 0.95, 1.0, c * fade * 0.28 * uFade);
+        }
+      `
+    })
+  );
+  caustic.position.set(0, -11, 0.35);
+  caustic.renderOrder = 3;
+  scene.add(caustic);
+
+  const speedPos = new Float32Array(48 * 2 * 3);
+  const speedGeo = new THREE.BufferGeometry();
+  speedGeo.setAttribute('position', new THREE.BufferAttribute(speedPos, 3));
+  const speedLines = new THREE.LineSegments(speedGeo, new THREE.LineBasicMaterial({
+    color: 0xd7f4ff, transparent: true, opacity: 0.0, depthWrite: false, blending: THREE.AdditiveBlending
+  }));
+  speedLines.frustumCulled = false;
+  speedLines.position.set(0, 0, -3.2);
+  camera.add(speedLines);
+
   const raycaster = new THREE.Raycaster();
   const ndc = new THREE.Vector2();
   const tmp = new THREE.Vector3();
@@ -503,6 +603,8 @@ export function createWorld(canvas, save) {
   let height = 2;
   let lastSample = { r: 0, g: 0, b: 0, variance: 0, triangles: 0, calls: 0, glError: 0 };
   const coinGeo = new THREE.SphereGeometry(1, 10, 8);
+  const boxGeo = new THREE.BoxGeometry(0.32, 0.22, 0.24);
+  const gemGeo = new THREE.OctahedronGeometry(0.16, 0);
   const gold = () => new THREE.MeshStandardMaterial({ color: 0xffd23f, emissive: 0x8a5a10, emissiveIntensity: 0.45, roughness: 0.35, metalness: 0.45, flatShading: true });
   const pearlMat = () => new THREE.MeshStandardMaterial({ color: 0xf7fbff, emissive: 0xc9e4ff, emissiveIntensity: 0.35, roughness: 0.25, metalness: 0.15 });
 
@@ -525,16 +627,43 @@ export function createWorld(canvas, save) {
     for (const f of sim.fish) {
       const g = buildCreature(f.sp, f.phase);
       g.userData.fishId = f.id;
+      if (f.gold) {
+        g.traverse(obj => {
+          if (!obj.material || !obj.material.color) return;
+          obj.material.color.set('#ffe08a');
+          if (obj.material.emissive) {
+            obj.material.emissive.set('#ffb020');
+            obj.material.emissiveIntensity = 0.85;
+          }
+        });
+      }
+      g.traverse(obj => {
+        if (obj.material && obj.material.emissive && obj.material.userData.baseEm == null) {
+          obj.material.userData.baseEm = obj.material.emissiveIntensity || 0;
+        }
+      });
       fishRoot.add(g);
       fishMap.set(f.id, g);
     }
     for (const c of sim.coins) {
-      const m = new THREE.Mesh(coinGeo, c.pearl ? pearlMat() : gold());
-      m.scale.set(c.pearl ? 0.16 : 0.15, c.pearl ? 0.16 : 0.15, c.pearl ? 0.16 : 0.05);
+      let m;
+      if (c.kind === 'box') m = new THREE.Mesh(boxGeo, gold());
+      else if (c.kind === 'relic') m = new THREE.Mesh(gemGeo, gold());
+      else {
+        m = new THREE.Mesh(coinGeo, (c.pearl || c.kind === 'clam') ? pearlMat() : gold());
+        const s = c.kind === 'clam' ? 0.2 : c.pearl ? 0.16 : 0.15;
+        m.scale.set(s, c.kind === 'clam' ? 0.13 : s, c.pearl && c.kind !== 'clam' ? s : (c.kind === 'clam' ? 0.16 : 0.05));
+      }
       coinRoot.add(m);
       coinMap.set(c.id, m);
     }
     gen = sim.worldGen;
+  }
+
+  function emitSplash(x, y, z, n) {
+    const count = n || 24;
+    emit(spark, x, y, z, '#e7f7ff', count, 3.1);
+    emit(bubbles, x, y, z, '#f4fbff', Math.max(8, count >> 1), 1.6);
   }
 
   function emit(pool, x, y, z, color, n, speed) {
@@ -646,9 +775,15 @@ export function createWorld(canvas, save) {
     lineGeo.attributes.position.needsUpdate = true;
     if (sim.mode === 'tension' && sim.tension) {
       const v = sim.tension.v;
-      const sweet = v >= 0.34 && v <= 0.68;
-      line.material.color.set(sweet ? 0x8affc8 : v > 0.82 ? 0xff5a6a : 0xd7f6ff);
-    } else line.material.color.set(0xd7f6ff);
+      const band = sweetBand();
+      const sweet = v >= band.lo && v <= band.hi;
+      const hot = v > band.hi + 0.12;
+      line.material.color.set(sweet ? 0x8affc8 : hot ? 0xff5a6a : 0xd7f6ff);
+      line.material.opacity = sweet ? 1 : 0.8;
+    } else {
+      line.material.color.set(0xd7f6ff);
+      line.material.opacity = 0.8;
+    }
   }
 
   function applyLook() {
@@ -674,7 +809,7 @@ export function createWorld(canvas, save) {
 
   function applyLight(sim) {
     const depth = Math.max(0, sim.hook.depth);
-    const playing = sim.mode === 'descent' || sim.mode === 'ascent' || sim.mode === 'drop' || sim.mode === 'tension';
+    const playing = sim.mode === 'descent' || sim.mode === 'ascent' || sim.mode === 'drop' || sim.mode === 'tension' || sim.mode === 'dive' || sim.mode === 'rise';
     const rgb = zoneRgb(playing ? depth : 0);
     const col = new THREE.Color().setRGB(rgb[0] / 255, rgb[1] / 255, rgb[2] / 255, THREE.SRGBColorSpace);
     const dark = playing ? clamp((depth - 90) / 340, 0, 1) : 0;
@@ -695,6 +830,30 @@ export function createWorld(canvas, save) {
     lantern.intensity = (36 + lv * 16) * (0.22 + dark * 2.1);
     lantern.distance = 6.2 + (reach / 90) * 3.4 + lv * 0.7;
     lantern.color.set(dark > 0.5 ? 0xffe0b0 : 0xfff4d8);
+    const rift = playing && depth >= 1200;
+    if (rift) {
+      scene.fog.color.set(0x4a140e);
+      scene.fog.density = 0.042;
+      ambient.color.set(0xffb080);
+      ambient.intensity = 0.28;
+      hemi.color.set(0xff7840);
+      hemi.groundColor.set(0x2a0808);
+      hemi.intensity = 0.55;
+      sun.color.set(0xff6030);
+      sun.intensity = 0.7;
+      lantern.color.set(0xff9a40);
+      riftLight.intensity = 7.5;
+      riftLight.position.set(sim.hook.x, -depth * M2W, 0.4);
+    } else {
+      ambient.color.set(0xbfd8ee);
+      hemi.color.set(0xffc8a0);
+      hemi.groundColor.set(0x123050);
+      riftLight.intensity = 0;
+    }
+    if (sim.frenzy > 0) {
+      lantern.color.set(0xffd76a);
+      lantern.intensity *= 1.35;
+    }
     if (sim.sonar && sim.sonar.life > 0 && sim.sonar.maxLife) {
       const k = sim.sonar.life / sim.sonar.maxLife;
       scene.fog.density *= (1 - 0.55 * k);
@@ -714,6 +873,7 @@ export function createWorld(canvas, save) {
     for (const e of sim.fx) {
       if (e.k === 'burst') emit(spark, e.x, e.y, e.z, e.color || '#ffffff', e.n || 10, e.speed || 2);
       else if (e.k === 'bubbles') emit(bubbles, e.x, e.y, e.z || 0, '#e7f7ff', e.n || 8, 1.1);
+      else if (e.k === 'splash') emitSplash(e.x, e.y || 0.1, e.z || 0.2, e.n || 24);
       else if (e.k === 'shake') { shakeM = Math.max(shakeM, e.m || 0.2); shakeT = Math.max(shakeT, 0.28); }
     }
     sim.fx.length = 0;
@@ -769,7 +929,22 @@ export function createWorld(canvas, save) {
     hook.scale.set(1.55 * dash, 1.55, 1.55);
     hook.position.set(sim.hook.x, hookWorldY(sim), 0.05);
     hook.rotation.z = clamp(-sim.hook.vx * 0.08, -0.45, 0.45);
+    const diving = mode === 'dive' || mode === 'rise';
     hook.visible = mode !== 'toss' && mode !== 'summary';
+    bell.visible = diving && hook.visible;
+    shank.visible = !diving;
+    bend.visible = !diving;
+    bobber.visible = !diving;
+    if (diving) {
+      bellLight.intensity = 6 + Math.sin(time * 7) * 1.4;
+      bulb.visible = false;
+      glow.visible = true;
+      glow.material.color.set(sim.dive && sim.dive.o2 / sim.dive.o2Max < 0.28 ? 0xff8d9a : 0x9aefff);
+    } else {
+      bellLight.intensity = 0;
+      bulb.visible = true;
+      glow.material.color.set(0xffe2b0);
+    }
     const showShield = mode === 'descent' && sim.armor > 0;
     shield.visible = showShield;
       if (showShield) {
@@ -820,7 +995,17 @@ export function createWorld(canvas, save) {
         g.rotation.set(0, time * 0.2 + f.phase, 0);
       }
       const puff = 1 + Math.max(0, f.puff) * 0.45;
-      g.scale.setScalar(puff);
+      const goldPulse = f.gold ? (1 + Math.sin(time * 8 + f.phase) * 0.07) : 1;
+      const alert = f.alert > 0.35 ? (1 + Math.sin(time * 18) * 0.08) : 1;
+      g.scale.setScalar(puff * goldPulse * alert);
+      const deepGlow = clamp((camDepth - 260) / 420, 0, 1.5);
+      if (deepGlow > 0.02) {
+        g.traverse(obj => {
+          const m = obj.material;
+          if (!m || m.userData.baseEm == null || m.userData.baseEm <= 0) return;
+          m.emissiveIntensity = m.userData.baseEm * (1 + deepGlow * 2.5);
+        });
+      }
       g.userData.tick(time);
     }
 
@@ -833,7 +1018,7 @@ export function createWorld(canvas, save) {
       m.rotation.z = time * 3 + c.depth;
     }
 
-    const under = mode === 'descent' || mode === 'ascent';
+    const under = mode === 'descent' || mode === 'ascent' || mode === 'dive' || mode === 'rise';
     for (let i = 0; i < bubbleSeed.length; i++) {
       const b = bubbleSeed[i];
       b.y += dt * b.s;
@@ -862,6 +1047,38 @@ export function createWorld(canvas, save) {
     sc.needsUpdate = true;
     snowGeo.attributes.position.needsUpdate = true;
     snow.visible = under || mode === 'drop';
+
+    const shallow = clamp(1 - Math.max(0, camDepth) / 150, 0, 1);
+    const aboveWater = mode === 'title' || mode === 'dock' || mode === 'toss' || mode === 'summary';
+    const beamFade = aboveWater ? 0.45 : shallow;
+    beamMat.opacity = 0.05 + beamFade * 0.1;
+    for (let i = 0; i < beams.length; i++) {
+      beams[i].visible = beamFade > 0.04;
+      beams[i].rotation.z = (i - 2) * 0.07 + Math.sin(time * 0.6 + i) * 0.03;
+    }
+    caustic.visible = beamFade > 0.04;
+    causticUniforms.uFade.value = beamFade;
+    for (let i = 0; i < lavaCracks.length; i++) {
+      lavaCracks[i].material.opacity = 0.55 + Math.sin(time * 3 + i) * 0.25;
+    }
+
+    const fast = (mode === 'descent' && camDepth > 28) || sim.dashT > 0 || (diving && sim.dive && (sim.dive.boostHeld || sim.dive.thrust > 0));
+    speedLines.visible = !!fast && !sim.paused;
+    speedLines.material.opacity = sim.dashT > 0 || (sim.dive && sim.dive.boostHeld) ? 0.55 : 0.28;
+    if (fast) {
+      for (let i = 0; i < 48; i++) {
+        const x = ((i * 17) % 50) / 50 * 6 - 3;
+        const y0 = ((Math.sin(time * 6 + i) * 0.5 + 0.5) * 7) - 3.5;
+        const len = 0.35 + (i % 5) * 0.12;
+        speedPos[i * 6] = x;
+        speedPos[i * 6 + 1] = y0;
+        speedPos[i * 6 + 2] = 0;
+        speedPos[i * 6 + 3] = x;
+        speedPos[i * 6 + 4] = y0 - len;
+        speedPos[i * 6 + 5] = 0;
+      }
+      speedGeo.attributes.position.needsUpdate = true;
+    }
 
     placeLine(sim, time);
     applyLight(sim);
