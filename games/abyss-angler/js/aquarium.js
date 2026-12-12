@@ -1,7 +1,7 @@
 /* A small second view for the journal. Drag rotates the caught fish. */
 
 import * as THREE from 'three';
-import { buildCreature } from './creatures.js';
+import { buildCreature } from './creatures.js?v=aa3-p4';
 
 export function createAquarium(canvas) {
   let renderer;

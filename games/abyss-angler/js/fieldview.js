@@ -1,8 +1,8 @@
 /* Currents, vents, chests, sonar ring, and legend markers. */
 
 import * as THREE from 'three';
-import { M2W } from './data.js';
-import { phase2 } from './future.js';
+import { M2W } from './data.js?v=aa3-p4';
+import { phase2 } from './future.js?v=aa3-p4';
 
 function own(mesh) {
   mesh.userData.own = true;

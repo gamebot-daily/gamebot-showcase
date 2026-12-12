@@ -3,8 +3,8 @@
 import {
   BOATS, CONTRACT_POOL, DEFAULT_SAVE, SKINS,
   boatById, dayKey, hashString, milestoneMet, mulberry32, skinById
-} from './data.js';
-import { saveGame } from './save.js';
+} from './data.js?v=aa3-p4';
+import { saveGame } from './save.js?v=aa3-p4';
 
 function copyDerby() {
   return JSON.parse(JSON.stringify(DEFAULT_SAVE.derby));

@@ -1,11 +1,11 @@
 /* Phase 2 field, lure skills, and the reel-tension step.
    The sim still owns the frame. This module only fills future.js. */
 
-import { M2W, SKILL_DEFS, SKILL_KEYS } from './data.js';
-import { phase2 } from './future.js';
+import { M2W, SKILL_DEFS, SKILL_KEYS } from './data.js?v=aa3-p4';
+import { phase2 } from './future.js?v=aa3-p4';
 
-const SWEET_LO = 0.34;
-const SWEET_HI = 0.68;
+let SWEET_LO = 0.34;
+let SWEET_HI = 0.68;
 
 let onSkill = () => {};
 let chestSeq = 1;
@@ -68,13 +68,24 @@ export function installField(sim, rng) {
   if (max > 1120) {
     phase2.vents.push({ id: 'vent-hadal', x: 1.9, min: 1140, max: 1230, radius: 1.2, lift: 50, color: '#ff6a3a' });
   }
+  if (max > 1280) {
+    phase2.currents.push({
+      id: 'rift-stream', min: 1320, max: 1480, xMin: -2.55, xMax: 2.55,
+      vx: 1.15, vy: 8, color: '#ff7a3a'
+    });
+  }
+  if (max > 1500) {
+    phase2.vents.push({ id: 'vent-rift', x: -1.75, min: 1560, max: 1680, radius: 1.25, lift: 54, color: '#ff4a18' });
+    phase2.vents.push({ id: 'vent-rift-b', x: 1.85, min: 1720, max: 1790, radius: 1.15, lift: 48, color: '#ffb020' });
+  }
 
   const spots = [
     { depth: 42, x: 1.55, coins: 22, pearls: 0, recharge: false },
     { depth: 175, x: -1.7, coins: 48, pearls: 1, recharge: false },
     { depth: 410, x: 1.45, coins: 90, pearls: 1, recharge: true },
     { depth: 720, x: -1.55, coins: 140, pearls: 2, recharge: false },
-    { depth: 1080, x: 1.65, coins: 220, pearls: 3, recharge: true }
+    { depth: 1080, x: 1.65, coins: 220, pearls: 3, recharge: true },
+    { depth: 1520, x: -1.45, coins: 340, pearls: 3, recharge: true }
   ];
   for (const s of spots) {
     if (s.depth > max - 3) continue;
@@ -89,6 +100,25 @@ export function installField(sim, rng) {
       opened: false,
       ping: 0
     });
+  }
+  const bonus = sim.chestBonus | 0;
+  if (bonus > 0 && phase2.chests.length && max > 40) {
+    for (let i = 0; i < bonus; i++) {
+      const src = phase2.chests[Math.min(phase2.chests.length - 1, i)];
+      const depth = Math.min(max - 4, (src.depth || 40) + 22 + i * 16);
+      if (depth < 12) continue;
+      phase2.chests.push({
+        id: chestSeq++,
+        x: Math.max(-2.4, Math.min(2.4, (src.x || 0) + (i % 2 ? 0.9 : -0.9))),
+        depth,
+        r: src.r || 1.35,
+        coins: Math.round((src.coins || 30) * 0.85),
+        pearls: src.pearls || 0,
+        recharge: false,
+        opened: false,
+        ping: 0
+      });
+    }
   }
 }
 
@@ -308,6 +338,14 @@ export function stepTension(tn, dt) {
   if (tn.good >= tn.need) return 'win';
   if (tn.t > 12) return tn.good >= tn.need * 0.72 ? 'win' : 'slip';
   return '';
+}
+
+export function setSweetBand(lo, hi) {
+  const a = Number(lo);
+  const b = Number(hi);
+  if (!Number.isFinite(a) || !Number.isFinite(b) || b <= a) return;
+  SWEET_LO = a;
+  SWEET_HI = b;
 }
 
 export function sweetBand() {

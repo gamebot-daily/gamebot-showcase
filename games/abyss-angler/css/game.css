@@ -52,6 +52,41 @@ button { touch-action: manipulation; }
   line-height: 1.1;
 }
 .pill.full { color: #ffb070; }
+.pill.frenzy { color: #ffd76a; border-color: rgba(255, 215, 106, 0.7); }
+#o2 {
+  flex: 1 0 100%;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+#o2label { font-size: 12px; font-weight: 800; letter-spacing: 0.04em; width: 64px; flex: none; }
+.obar {
+  flex: 1;
+  height: 10px;
+  border-radius: 8px;
+  background: rgba(4, 16, 32, 0.72);
+  border: 1px solid rgba(160, 220, 255, 0.28);
+  overflow: hidden;
+}
+.obar span { display: block; height: 100%; width: 100%; background: #8affc8; }
+#combo {
+  position: fixed;
+  z-index: 5;
+  top: calc(env(safe-area-inset-top) + 112px);
+  left: 12px;
+  pointer-events: none;
+  font-weight: 900;
+  font-size: 18px;
+  color: #8affc8;
+  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
+}
+#combo.pop { animation: comboPop 0.28s ease; }
+@keyframes comboPop {
+  0% { transform: scale(0.8); }
+  60% { transform: scale(1.12); }
+  100% { transform: scale(1); }
+}
 #hCoins { color: #ffd76a; }
 #hZone {
   flex: 1 0 100%;
@@ -173,6 +208,15 @@ h2 { margin: 8px 0 10px; font-size: 28px; text-align: center; }
   letter-spacing: 0.04em;
 }
 .big:active { transform: translateY(3px); box-shadow: 0 2px 0 #a8661a; }
+.big.alt {
+  margin-top: 8px;
+  background: linear-gradient(#9aefff, #2f8fd0);
+  color: #042033;
+  box-shadow: 0 5px 0 #1a5f8a, 0 10px 24px rgba(0, 0, 0, 0.35);
+}
+.big.alt:active { box-shadow: 0 2px 0 #1a5f8a; }
+#tDive, #dDive, #sHaul .big, #sHaul .btn { width: min(100%, 440px); }
+#sHaul .btn { margin-top: 8px; }
 .btn {
   background: rgba(16, 52, 88, 0.9);
   border: 1px solid rgba(160, 220, 255, 0.32);
@@ -334,7 +378,9 @@ h2 { margin: 8px 0 10px; font-size: 28px; text-align: center; }
   background: rgba(8, 24, 40, 0.9);
   border: 1px solid rgba(160, 220, 255, 0.28);
   overflow: hidden;
+  transition: border-color 0.08s linear;
 }
+.tbar.hot { box-shadow: 0 0 16px rgba(138, 255, 200, 0.45); }
 .tsweet {
   position: absolute;
   left: 34%;
@@ -352,6 +398,7 @@ h2 { margin: 8px 0 10px; font-size: 28px; text-align: center; }
   border-radius: 8px;
   background: #fff6d0;
   box-shadow: 0 0 10px rgba(255, 230, 160, 0.8);
+  transition: left 0.05s linear;
 }
 .tprog {
   margin-top: 8px;
@@ -376,7 +423,29 @@ h2.sub { font-size: 18px; margin: 14px 0 8px; width: min(100%, 440px); }
   text-transform: uppercase;
   margin: 8px 0 4px;
 }
-#sList, #jList, #lookBoats, #lookLures, #jobList { width: min(100%, 440px); }
+#sList, #jList, #lookBoats, #lookLures, #jobList, #pList, #trapList, #trapShop, #achList { width: min(100%, 440px); }
+#diveBtns {
+  position: fixed;
+  z-index: 6;
+  left: 8px;
+  right: 8px;
+  bottom: calc(env(safe-area-inset-bottom) + 118px);
+  display: flex;
+  justify-content: center;
+  gap: 8px;
+  pointer-events: none;
+}
+#diveBtns button {
+  pointer-events: auto;
+  min-width: 120px;
+  min-height: 52px;
+  border-radius: 14px;
+  border: 1px solid rgba(160, 220, 255, 0.45);
+  background: rgba(4, 18, 36, 0.88);
+  font-weight: 800;
+  font-size: 16px;
+}
+#bSurface { background: linear-gradient(#9aefff, #2f8fd0); color: #042033; border: 0; }
 .jrow, .job {
   display: flex;
   gap: 10px;
@@ -453,7 +522,7 @@ button.jrow, button.job { cursor: pointer; font: inherit; color: inherit; }
   #hint { font-size: 17px; }
   h2 { font-size: 32px; }
   #sSum .card, #sHelp .card { width: min(100%, 640px); }
-  #sList, #jList, #lookBoats, #lookLures, #jobList {
+  #sList, #jList, #lookBoats, #lookLures, #jobList, #pList, #trapList, #trapShop, #achList {
     width: min(100%, 680px);
     display: grid;
     grid-template-columns: 1fr 1fr;
