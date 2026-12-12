@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="theme-color" content="#071422">
-<meta name="description" content="Abyss Angler 3D. Drag to dodge fish on the way down, snag them on the way up, and tap them in the air.">
+<meta name="description" content="Abyss Angler 3D. Steer a lure through five ocean zones, fight legendary fish, and fill a 3D journal.">
 <title>Abyss Angler 3D</title>
 <link rel="icon" href="../../favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="css/game.css">
@@ -31,15 +31,29 @@
     <span class="pill" id="hArm" hidden>Shield 0</span>
     <span class="sp"></span>
     <button class="ib" id="bPause" type="button" aria-label="Pause">II</button>
+    <div id="hZone">Sunlit Shallows</div>
   </header>
-  <div id="hZone" hidden>Sunlit Shallows</div>
   <button id="bMute" type="button" aria-label="Sound on">Sound</button>
   <div id="hint" hidden></div>
   <div id="banner" hidden><small id="bSub"></small><b id="bName"></b></div>
+  <div id="skills" hidden>
+    <button class="skill" type="button" data-skill="sonar" aria-label="Sonar Ping"><b>Sonar</b><small>Ready</small><i></i></button>
+    <button class="skill" type="button" data-skill="dash" aria-label="Boost Dash"><b>Dash</b><small>Ready</small><i></i></button>
+    <button class="skill" type="button" data-skill="decoy" aria-label="Decoy Pulse"><b>Decoy</b><small>Ready</small><i></i></button>
+  </div>
+  <div id="tension" hidden>
+    <div class="tcard">
+      <small id="tnKicker">Legendary struggle</small>
+      <b id="tnName">Legend</b>
+      <p id="tnHint">Hold anywhere to reel. Release to give line.</p>
+      <div class="tbar" id="tnBar"><div class="tsweet"></div><div class="tknob" id="tnKnob"></div></div>
+      <div class="tprog"><span id="tnFill"></span></div>
+    </div>
+  </div>
 
   <section id="sTitle" class="scr">
     <h1><small>DEEP SEA</small>Abyss<br>Angler</h1>
-    <p class="tag">Drag to dodge fish on the way down, then snag them on the way up. Tap fish in the air for a perfect catch.</p>
+    <p class="tag">Drag to dodge on the way down, then snag fish on the way up. Currents, vents, lure skills, and legendary fish wait in the deep.</p>
     <button class="big" id="tStart" type="button">Start Fishing</button>
     <button class="linkish" id="tHelp" type="button">How to play</button>
     <p class="muted" id="tBest"></p>
@@ -51,10 +65,19 @@
       <div class="row" style="margin-top:6px"><span class="muted" id="dLine"></span><span class="muted" id="dRec"></span></div>
       <div class="muted" id="dLog" style="margin-top:4px"></div>
     </article>
+    <p class="note" id="dDerbyNote" hidden></p>
     <p class="note" id="dFirst">First cast is a calm shallows with touch hints.</p>
     <button class="big" id="dCast" type="button">CAST LINE</button>
     <div class="grid2">
       <button class="btn" id="dGear" type="button">Gear Shop</button>
+      <button class="btn" id="dJournal" type="button">Journal</button>
+    </div>
+    <div class="grid2">
+      <button class="btn" id="dDerby" type="button">Daily Derby</button>
+      <button class="btn" id="dJobs" type="button">Contracts</button>
+    </div>
+    <div class="grid2">
+      <button class="btn" id="dLooks" type="button">Boat and Lure</button>
       <button class="btn" id="dHelp" type="button">How to play</button>
     </div>
   </section>
@@ -64,6 +87,8 @@
     <h2>Gear Shop</h2>
     <div class="coin" id="gCoins"></div>
     <div id="gList"></div>
+    <h2 class="sub">Lure skills</h2>
+    <div id="sList"></div>
   </section>
 
   <section id="sHelp" class="scr dim" hidden>
@@ -72,9 +97,13 @@
     <article class="card help">
       <p><b>1. Going down.</b> Drag left and right anywhere to steer the lure. Dodge every fish. Bump one and it snags, then the line reels up. A steel leader shield can absorb a bump so you keep diving.</p>
       <p><b>2. Coming up.</b> Steer into fish to fill the hook rack. Quick catches build a combo.</p>
-      <p><b>3. Hazards.</b> Jellyfish and puffers knock fish off the line. Sea mines blow off half the catch.</p>
-      <p><b>4. At the surface.</b> The haul flies into the air above the boat. Tap each fish before it lands for a perfect catch worth double.</p>
-      <p><b>5. Upgrades.</b> A longer line reaches darker, richer zones. The lantern lights the deep. The coin magnet pulls coins in.</p>
+      <p><b>3. Hazards.</b> Jellyfish and puffers knock fish off the line. Sea mines blow off half the catch. A landed legend stays on the hook.</p>
+      <p><b>4. Currents and vents.</b> Blue streams push the lure. Orange vents lift you. Ride them, or steer out.</p>
+      <p><b>5. Lure skills.</b> Sonar marks rare fish and chests. Dash bursts ahead and shrugs off a hit. Decoy pulls fish in while you reel. The buttons sit above the hint and show a cooldown.</p>
+      <p><b>6. Legends.</b> Hooking a glowing legend starts a reel fight. Hold to add tension and release to give line. Keep the marker in the bright band.</p>
+      <p><b>7. Chests.</b> Glowing chests on the trench pop open for coins, pearls, or a skill recharge.</p>
+      <p><b>8. At the surface.</b> The haul flies into the air above the boat. Tap each fish before it lands for a perfect catch worth double.</p>
+      <p><b>9. Between casts.</b> Spend coins in the shop, spin caught fish in the journal, run the daily derby, and claim contracts. Pearls buy the Tideglass lure.</p>
     </article>
     <button class="big" type="button" data-back>Got it</button>
   </section>
@@ -92,6 +121,48 @@
     <div class="total" id="sumTot"></div>
     <p class="muted center" id="sumNote"></p>
     <button class="big" id="sumGo" type="button">Continue</button>
+  </section>
+
+  <section id="sJournal" class="scr dim" hidden>
+    <button class="btn close" type="button" data-back="dock">Back</button>
+    <h2>Journal</h2>
+    <p class="muted center" id="jCount"></p>
+    <div id="jList"></div>
+  </section>
+
+  <section id="sTank" class="scr dim" hidden>
+    <button class="btn close" type="button" data-back="journal">Back</button>
+    <h2 id="tankTitle">Fish</h2>
+    <div id="tankFrame"><canvas id="tank"></canvas></div>
+    <p class="note" id="tankMeta"></p>
+    <p class="muted">Drag to rotate the fish.</p>
+  </section>
+
+  <section id="sLooks" class="scr dim" hidden>
+    <button class="btn close" type="button" data-back="dock">Back</button>
+    <h2>Boat and Lure</h2>
+    <div class="coin" id="lookCoins"></div>
+    <h2 class="sub">Boats</h2>
+    <div id="lookBoats"></div>
+    <h2 class="sub">Lures</h2>
+    <div id="lookLures"></div>
+  </section>
+
+  <section id="sDerby" class="scr dim" hidden>
+    <button class="btn close" type="button" data-back="dock">Back</button>
+    <h2>Daily Derby</h2>
+    <p class="note">Three seeded casts. The trench is the same for this calendar day.</p>
+    <div class="medals" id="derbyMedals"></div>
+    <article class="card" id="derbyCard"></article>
+    <button class="big" id="derbyGo" type="button">Start Derby</button>
+    <button class="btn" id="derbyLeave" type="button">Leave derby</button>
+  </section>
+
+  <section id="sJobs" class="scr dim" hidden>
+    <button class="btn close" type="button" data-back="dock">Back</button>
+    <h2>Contracts</h2>
+    <p class="note">Three missions today. Claim a reward and a new one takes its place.</p>
+    <div id="jobList"></div>
   </section>
 
   <div id="toast" role="status"></div>

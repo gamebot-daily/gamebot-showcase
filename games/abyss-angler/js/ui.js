@@ -1,5 +1,12 @@
-import { SPECIES, UPGRADES, UPGRADE_KEYS, ZONES, zoneAt, upgradeValue } from './data.js';
+import {
+  BOATS, SKILL_DEFS, SKILL_KEYS, SKINS, SPECIES, UPGRADES, UPGRADE_KEYS, ZONES,
+  derbyTargets, fmtKg, medalName, unlockText, upgradeValue, zoneAt
+} from './data.js';
 import { saveGame } from './save.js';
+import { skillState, sweetBand, triggerSkill } from './phase2.js';
+import { buyBoat, buyLure, claimContract, ensureContracts, refreshUnlocks, rollDerbyDay } from './phase3.js';
+import { createAquarium } from './aquarium.js';
+import { phase3 } from './future.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -8,12 +15,15 @@ function esc(s) {
 }
 
 export function createUI({ save, audio, api, world }) {
-  const screens = ['sTitle', 'sDock', 'sGear', 'sHelp', 'sPause', 'sSum'];
+  const screens = ['sTitle', 'sDock', 'sGear', 'sHelp', 'sPause', 'sSum', 'sJournal', 'sTank', 'sLooks', 'sDerby', 'sJobs'];
   const fx = $('fx');
   const ctx = fx.getContext('2d');
   let toastTimer = 0;
   let current = 'title';
   let helpFrom = 'title';
+  let aquarium = null;
+  let tankSpecies = null;
+  const sweet = sweetBand();
 
   function show(name) {
     current = name || 'play';
@@ -27,6 +37,12 @@ export function createUI({ save, audio, api, world }) {
     if (current === 'gear') renderGear();
     if (current === 'sum') renderSummary();
     if (current === 'title') renderTitle();
+    if (current === 'journal') renderJournal();
+    if (current === 'looks') renderLooks();
+    if (current === 'derby') renderDerby();
+    if (current === 'jobs') renderJobs();
+    if (current === 'tank') openTank();
+    if (current !== 'tank' && aquarium) aquarium.close();
   }
 
   function screenId(name) {
@@ -36,12 +52,17 @@ export function createUI({ save, audio, api, world }) {
       gear: 'sGear',
       help: 'sHelp',
       pause: 'sPause',
-      sum: 'sSum'
+      sum: 'sSum',
+      journal: 'sJournal',
+      tank: 'sTank',
+      looks: 'sLooks',
+      derby: 'sDerby',
+      jobs: 'sJobs'
     }[name] || '';
   }
 
   function isPlaying() {
-    return ['drop', 'descent', 'ascent', 'toss'].includes(api.sim.mode);
+    return ['drop', 'descent', 'ascent', 'toss', 'tension'].includes(api.sim.mode);
   }
 
   function toast(text) {
@@ -62,28 +83,47 @@ export function createUI({ save, audio, api, world }) {
   function renderTitle() {
     const el = $('tBest');
     if (save.casts) {
-      el.textContent = 'Best haul ' + api.fmt(save.bestHaul) + ', deepest ' + Math.round(save.maxDepth) + 'm, ' + Object.keys(save.jr).length + '/' + SPECIES.length + ' species';
+      el.textContent = 'Best haul ' + api.fmt(save.bestHaul) + ', deepest ' + Math.round(save.maxDepth) + 'm, ' + Object.keys(save.jr).length + '/' + SPECIES.length + ' species, ' + legendCount() + '/5 legends';
     } else {
       el.textContent = '30 species, 5 zones, 5 legends to find';
     }
   }
 
+  function legendCount() {
+    let n = 0;
+    for (const id in save.legends) if (save.legends[id]) n++;
+    return n;
+  }
+
   function renderDock() {
-    $('dCoins').textContent = api.fmt(save.coins) + ' coins';
+    $('dCoins').textContent = api.fmt(save.coins) + ' coins, ' + api.fmt(save.pearls || 0) + ' pearls';
     $('dCastN').textContent = 'Cast ' + (save.casts + 1);
     $('dLine').textContent = 'Line ' + upgradeValue(save, 'line') + 'm, rack ' + upgradeValue(save, 'hook');
     $('dRec').textContent = 'Deepest ' + Math.round(save.maxDepth) + 'm';
-    $('dLog').textContent = 'Species ' + Object.keys(save.jr).length + '/' + SPECIES.length;
+    $('dLog').textContent = 'Species ' + Object.keys(save.jr).length + '/' + SPECIES.length + ', legends ' + legendCount() + '/5';
+    const derbyOn = !!(save.derby && save.derby.runOn);
+    $('dCast').textContent = derbyOn ? ('DERBY CAST ' + ((save.derby.runCast | 0) + 1) + '/3') : 'CAST LINE';
+    const note = $('dDerbyNote');
+    if (derbyOn) {
+      note.hidden = false;
+      note.textContent = 'Derby in progress. Score so far ' + api.fmt(save.derby.runScore || 0) + '. Leave it from the derby screen if you want a normal cast.';
+    } else note.hidden = true;
     const cheap = UPGRADE_KEYS.some(k => {
       const u = UPGRADES[k];
       return save.up[k] < u.cost.length && u.cost[save.up[k]] <= save.coins;
+    }) || SKILL_KEYS.some(k => {
+      const lv = save.skills[k] | 0;
+      const cost = SKILL_DEFS[k].cost[lv];
+      return cost != null && cost <= save.coins;
     });
-    $('dGear').innerHTML = cheap ? 'Gear Shop<br><span class="ready">Upgrade ready</span>' : 'Gear Shop<br><span class="muted">6 upgrades</span>';
+    $('dGear').innerHTML = cheap ? 'Gear Shop<br><span class="ready">Upgrade ready</span>' : 'Gear Shop<br><span class="muted">Gear and skills</span>';
+    const jobsReady = (save.contracts || []).some(c => c && c.done);
+    $('dJobs').innerHTML = jobsReady ? 'Contracts<br><span class="ready">Reward ready</span>' : 'Contracts<br><span class="muted">3 missions</span>';
     $('dFirst').hidden = save.casts !== 0;
   }
 
   function renderGear() {
-    $('gCoins').textContent = api.fmt(save.coins) + ' coins';
+    $('gCoins').textContent = api.fmt(save.coins) + ' coins, ' + api.fmt(save.pearls || 0) + ' pearls';
     const list = $('gList');
     list.innerHTML = '';
     for (const key of UPGRADE_KEYS) {
@@ -103,6 +143,140 @@ export function createUI({ save, audio, api, world }) {
       card.innerHTML = '<div class="row"><div class="grow"><b>' + esc(u.name) + '</b> <span class="muted">' + cur + next + '</span><div class="muted">' + esc(u.d) + '</div><div class="dots">' + dots + '</div></div>' + action + '</div>';
       list.appendChild(card);
     }
+    const skills = $('sList');
+    skills.innerHTML = '';
+    for (const key of SKILL_KEYS) {
+      const def = SKILL_DEFS[key];
+      const lv = save.skills[key] | 0;
+      const max = def.cost.length;
+      const card = document.createElement('article');
+      card.className = 'card';
+      const dots = [1, 2, 3].map(i => '<i class="' + (i <= lv ? 'on' : '') + '"></i>').join('');
+      let action = '<span class="max">MAX</span>';
+      if (lv < max) {
+        const cost = def.cost[lv];
+        const label = lv === 0 ? 'Unlock ' + api.fmt(cost) : api.fmt(cost);
+        action = '<button class="buy" data-skill-up="' + key + '"' + (save.coins < cost ? ' disabled' : '') + '>' + label + '</button>';
+      }
+      const rank = lv ? 'Lv ' + lv : 'Locked';
+      card.innerHTML = '<div class="row"><div class="grow"><b>' + esc(def.name) + '</b> <span class="muted">' + rank + '</span><div class="muted">' + esc(def.d) + '</div><div class="dots">' + dots + '</div></div>' + action + '</div>';
+      skills.appendChild(card);
+    }
+  }
+
+  function renderJournal() {
+    refreshUnlocks(save);
+    const caught = Object.keys(save.jr).length;
+    $('jCount').textContent = caught + '/' + SPECIES.length + ' species logged, ' + legendCount() + '/5 legends';
+    const list = $('jList');
+    list.innerHTML = '';
+    for (let z = 0; z < ZONES.length; z++) {
+      const head = document.createElement('div');
+      head.className = 'zh';
+      head.textContent = ZONES[z].name;
+      list.appendChild(head);
+      for (const sp of SPECIES) {
+        if (sp.z !== z) continue;
+        const n = save.jr[sp.id] | 0;
+        const rec = save.records[sp.id];
+        if (!n) {
+          const row = document.createElement('div');
+          row.className = 'jrow locked';
+          row.innerHTML = '<span class="sil unknown" style="background:' + sp.c1 + '"></span><span><b>Unknown</b><small>' + esc(ZONES[z].short) + '</small></span>';
+          list.appendChild(row);
+        } else {
+          const row = document.createElement('button');
+          row.type = 'button';
+          row.className = 'jrow';
+          row.dataset.sp = sp.id;
+          const best = rec && rec.w ? ('best ' + fmtKg(rec.w) + ', best ' + api.fmt(rec.v || 0) + ' coins') : 'best not logged yet';
+          row.innerHTML = '<span class="sil" style="background:' + sp.c1 + '"></span><span><b>' + esc(sp.name) + '</b><small>' + (sp.leg ? 'Legend. ' : '') + 'Caught ' + n + ', ' + best + '</small></span>';
+          list.appendChild(row);
+        }
+      }
+    }
+  }
+
+  function tankView() {
+    if (!aquarium) aquarium = createAquarium($('tank'));
+    return aquarium;
+  }
+
+  function openTank() {
+    const sp = tankSpecies;
+    const view = tankView();
+    if (!sp || !view.ok) {
+      $('tankMeta').textContent = 'The tank view could not start in this browser.';
+      return;
+    }
+    $('tankTitle').textContent = sp.name;
+    const n = save.jr[sp.id] | 0;
+    const rec = save.records[sp.id];
+    const bits = ['Caught ' + n];
+    if (rec && rec.w) bits.push('best ' + fmtKg(rec.w));
+    if (rec && rec.v) bits.push('best ' + api.fmt(rec.v) + ' coins');
+    $('tankMeta').textContent = bits.join(', ');
+    view.resize();
+    view.open(sp);
+  }
+
+  function renderLooks() {
+    refreshUnlocks(save);
+    $('lookCoins').textContent = api.fmt(save.coins) + ' coins, ' + api.fmt(save.pearls || 0) + ' pearls';
+    fillLooks($('lookBoats'), BOATS, save.ownedBoats, save.boat, 'data-boat');
+    fillLooks($('lookLures'), SKINS, save.ownedLures, save.skin, 'data-lure');
+  }
+
+  function fillLooks(root, items, owned, equipped, attr) {
+    root.innerHTML = '';
+    for (const item of items) {
+      const card = document.createElement('article');
+      card.className = 'card';
+      const has = owned.includes(item.id);
+      let action;
+      if (equipped === item.id) action = '<span class="max">Equipped</span>';
+      else if (has) action = '<button class="buy" ' + attr + '="' + item.id + '">Equip</button>';
+      else if (item.coins > 0) action = '<button class="buy" ' + attr + '="' + item.id + '"' + (save.coins < item.coins ? ' disabled' : '') + '>' + api.fmt(item.coins) + '</button>';
+      else if (item.pearls > 0) action = '<button class="buy" ' + attr + '="' + item.id + '"' + ((save.pearls || 0) < item.pearls ? ' disabled' : '') + '>' + item.pearls + ' pearls</button>';
+      else action = '<span class="muted">' + esc(unlockText(item.unlock)) + '</span>';
+      card.innerHTML = '<div class="row"><div class="grow"><b>' + esc(item.name) + '</b><div class="muted">' + esc(item.blurb || '') + '</div></div>' + action + '</div>';
+      root.appendChild(card);
+    }
+  }
+
+  function renderDerby() {
+    rollDerbyDay(save);
+    const targets = (save.derby && save.derby.targets) || derbyTargets(upgradeValue(save, 'line'));
+    const best = save.derby.best | 0;
+    const medal = save.derby.medal || '';
+    const box = $('derbyMedals');
+    box.innerHTML = ['bronze', 'silver', 'gold'].map(id => {
+      const on = medal === id;
+      return '<div class="medal' + (on ? ' on' : '') + '">' + medalName(id) + '<span>' + api.fmt(targets[id]) + '</span></div>';
+    }).join('');
+    const run = save.derby.runOn;
+    $('derbyCard').innerHTML = '<div class="stat"><span>Today\'s best</span><b>' + api.fmt(best) + '</b></div>'
+      + '<div class="stat"><span>All-time best</span><b>' + api.fmt(save.bestDerby || 0) + '</b></div>'
+      + '<div class="stat"><span>Medal</span><b>' + medalName(medal) + '</b></div>'
+      + (run ? '<p class="muted">Cast ' + ((save.derby.runCast | 0) + 1) + ' of 3 is next. Score so far ' + api.fmt(save.derby.runScore || 0) + '.</p>' : '');
+    $('derbyGo').textContent = run ? 'Continue derby' : 'Start Derby';
+    $('derbyLeave').hidden = !run;
+  }
+
+  function renderJobs() {
+    ensureContracts(save);
+    const list = $('jobList');
+    list.innerHTML = '';
+    (save.contracts || []).forEach((c, i) => {
+      const card = document.createElement('article');
+      card.className = 'card job';
+      const p = c.kind === 'depth' ? Math.floor(c.progress || 0) : (c.progress | 0);
+      const pct = Math.max(0, Math.min(100, (p / Math.max(1, c.goal)) * 100));
+      const reward = api.fmt(c.coins) + ' coins' + (c.pearls ? ', ' + c.pearls + (c.pearls === 1 ? ' pearl' : ' pearls') : '');
+      const btn = c.done ? '<button class="buy" data-claim="' + i + '">Claim</button>' : '<span class="muted">' + p + '/' + c.goal + '</span>';
+      card.innerHTML = '<div class="grow"><b>' + esc(c.text) + '</b><small>' + reward + '</small><div class="bar"><span style="width:' + pct + '%"></span></div></div>' + btn;
+      list.appendChild(card);
+    });
   }
 
   function renderSummary() {
@@ -126,6 +300,9 @@ export function createUI({ save, audio, api, world }) {
     $('sumTot').textContent = '+' + api.fmt(sum.total) + ' coins';
     const notes = sum.rows.length ? sum.notes : sum.notes.slice(1);
     $('sumNote').textContent = notes.join(' ');
+    if (sum.derby && !sum.derby.done) $('sumGo').textContent = 'Next derby cast';
+    else if (sum.derby && sum.derby.done) $('sumGo').textContent = 'Derby results';
+    else $('sumGo').textContent = 'Continue';
   }
 
   function buy(key) {
@@ -139,6 +316,21 @@ export function createUI({ save, audio, api, world }) {
     saveGame(save);
     audio.play('buy');
     toast(u.name + ' upgraded: ' + u.f(upgradeValue(save, key)));
+    renderGear();
+  }
+
+  function buySkill(key) {
+    const def = SKILL_DEFS[key];
+    if (!def) return;
+    const lv = save.skills[key] | 0;
+    if (lv >= def.cost.length) return;
+    const cost = def.cost[lv];
+    if (save.coins < cost) return;
+    save.coins -= cost;
+    save.skills[key] = lv + 1;
+    saveGame(save);
+    audio.play('buy');
+    toast(def.name + ' is now level ' + (lv + 1));
     renderGear();
   }
 
@@ -167,6 +359,14 @@ export function createUI({ save, audio, api, world }) {
     $('touch').style.pointerEvents = showHud ? 'auto' : 'none';
     $('hud').hidden = !showHud;
     $('hZone').hidden = !showHud;
+    const skillRow = $('skills');
+    const showSkills = showHud && (s.mode === 'descent' || s.mode === 'ascent');
+    skillRow.hidden = !showSkills;
+    if (showSkills) paintSkills();
+    const tension = $('tension');
+    const showFight = showHud && s.mode === 'tension' && s.tension;
+    tension.hidden = !showFight;
+    if (showFight) paintTension(s.tension);
 
     if (playing) {
       const depth = Math.max(0, Math.round(s.hook.depth));
@@ -197,6 +397,11 @@ export function createUI({ save, audio, api, world }) {
       banner.hidden = true;
     }
 
+    if (current === 'tank' && aquarium && aquarium.ok) {
+      aquarium.resize();
+      aquarium.frame(performance.now());
+    }
+
     const dpr = fx.width / Math.max(1, world.width);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, world.width, world.height);
@@ -218,6 +423,35 @@ export function createUI({ save, audio, api, world }) {
       ctx.fillText(q.text, x, y);
     }
     ctx.globalAlpha = 1;
+  }
+
+  function paintSkills() {
+    const states = skillState();
+    for (const st of states) {
+      const btn = document.querySelector('.skill[data-skill="' + st.id + '"]');
+      if (!btn) continue;
+      btn.hidden = st.level < 1;
+      const small = btn.querySelector('small');
+      const meter = btn.querySelector('i');
+      const hot = st.active > 0 || st.armed;
+      btn.classList.toggle('ready', st.level > 0 && st.cd <= 0 && !hot);
+      btn.classList.toggle('on', hot);
+      if (hot) small.textContent = st.armed ? 'Armed' : 'On';
+      else if (st.cd > 0) small.textContent = Math.ceil(st.cd) + 's';
+      else small.textContent = 'Ready';
+      const pct = st.cdMax > 0 ? Math.max(0, Math.min(1, st.cd / st.cdMax)) : 0;
+      meter.style.height = (pct * 100) + '%';
+    }
+  }
+
+  function paintTension(tn) {
+    $('tnName').textContent = tn.name || 'Legend';
+    const sweetNow = tn.v >= sweet.lo && tn.v <= sweet.hi;
+    $('tnHint').textContent = tn.v > sweet.hi ? 'Release to give line.' : tn.v < sweet.lo ? 'Hold to reel.' : 'Sweet spot. Keep it here.';
+    $('tnKnob').style.left = (tn.v * 100) + '%';
+    $('tnBar').style.borderColor = tn.v > 0.9 ? '#ff8d9a' : sweetNow ? '#8affc8' : 'rgba(160, 220, 255, 0.28)';
+    const pct = Math.max(0, Math.min(1, tn.good / Math.max(0.2, tn.need)));
+    $('tnFill').style.width = (pct * 100) + '%';
   }
 
   function fail(err) {
@@ -254,14 +488,106 @@ export function createUI({ save, audio, api, world }) {
     helpFrom = 'dock';
     show('help');
   });
+  $('dJournal').addEventListener('click', () => {
+    audio.play('click');
+    show('journal');
+  });
+  $('dLooks').addEventListener('click', () => {
+    audio.play('click');
+    show('looks');
+  });
+  $('dDerby').addEventListener('click', () => {
+    audio.play('click');
+    show('derby');
+  });
+  $('dJobs').addEventListener('click', () => {
+    audio.play('click');
+    show('jobs');
+  });
+  $('derbyGo').addEventListener('click', () => {
+    audio.init();
+    audio.play('click');
+    api.beginDerby();
+    api.cast();
+    show('play');
+  });
+  $('derbyLeave').addEventListener('click', () => {
+    audio.play('click');
+    api.leaveDerby();
+    show('derby');
+  });
   $('gList').addEventListener('click', (e) => {
     const b = e.target.closest('[data-up]');
     if (!b || b.disabled) return;
     buy(b.dataset.up);
   });
+  $('sList').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-skill-up]');
+    if (!b || b.disabled) return;
+    buySkill(b.dataset.skillUp);
+  });
+  $('skills').addEventListener('pointerdown', (e) => {
+    const b = e.target.closest('[data-skill]');
+    if (!b) return;
+    e.stopPropagation();
+    e.preventDefault();
+    audio.init();
+    const ok = triggerSkill(b.dataset.skill, api.sim);
+    if (!ok) {
+      const st = skillState().find(s => s.id === b.dataset.skill);
+      if (st && st.cd > 0) toast('Cooling down');
+    } else audio.play('click');
+  });
+  $('jList').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-sp]');
+    if (!b) return;
+    const sp = SPECIES.find(s => s.id === b.dataset.sp);
+    if (!sp || !save.jr[sp.id]) return;
+    audio.play('click');
+    tankSpecies = sp;
+    show('tank');
+  });
+  $('lookBoats').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-boat]');
+    if (!b || b.disabled) return;
+    const res = buyBoat(save, b.dataset.boat);
+    audio.play(res.ok ? 'buy' : 'click');
+    if (!res.ok && res.reason === 'coins') toast('Need more coins');
+    else if (!res.ok && res.reason === 'locked') toast(unlockText(BOATS.find(x => x.id === b.dataset.boat).unlock));
+    else if (res.ok) toast(res.name + ' equipped');
+    renderLooks();
+  });
+  $('lookLures').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-lure]');
+    if (!b || b.disabled) return;
+    const res = buyLure(save, b.dataset.lure);
+    audio.play(res.ok ? 'buy' : 'click');
+    if (!res.ok && res.reason === 'pearls') toast('Need more pearls');
+    else if (!res.ok && res.reason === 'coins') toast('Need more coins');
+    else if (!res.ok && res.reason === 'locked') toast(unlockText(SKINS.find(x => x.id === b.dataset.lure).unlock));
+    else if (res.ok) toast(res.name + ' lure equipped');
+    renderLooks();
+  });
+  $('jobList').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-claim]');
+    if (!b) return;
+    const reward = claimContract(save, Number(b.dataset.claim));
+    if (!reward) return;
+    audio.play('claim');
+    const extra = reward.pearls ? ' and ' + reward.pearls + (reward.pearls === 1 ? ' pearl' : ' pearls') : '';
+    toast('Claimed ' + api.fmt(reward.coins) + ' coins' + extra);
+    renderJobs();
+  });
   document.querySelectorAll('[data-back]').forEach((b) => {
     b.addEventListener('click', () => {
       audio.play('click');
+      const dest = b.dataset.back;
+      if (dest === 'journal') { show('journal'); return; }
+      if (dest === 'dock') {
+        if (api.sim.mode !== 'dock' && api.sim.mode !== 'title') api.goDock();
+        show('dock');
+        return;
+      }
       if (current === 'help' && helpFrom === 'title') {
         show('title');
         return;
@@ -290,8 +616,10 @@ export function createUI({ save, audio, api, world }) {
   });
   $('sumGo').addEventListener('click', () => {
     audio.play('click');
+    const derby = api.sim.summary && api.sim.summary.derby;
     api.goDock();
-    show('dock');
+    if (derby && derby.done) show('derby');
+    else show('dock');
   });
   $('bMute').addEventListener('click', () => {
     audio.init();
@@ -308,8 +636,19 @@ export function createUI({ save, audio, api, world }) {
   });
 
   paintMute();
+  ensureContracts(save);
+  rollDerbyDay(save);
   renderTitle();
   show('title');
+  phase3.openAquarium = () => show('journal');
+  phase3.skinsEnabled = true;
+  phase3.derbyEnabled = true;
+  phase3.contractsEnabled = true;
 
-  return { show, sync, fail, toast, paintMute };
+  return {
+    show, sync, fail, toast, paintMute,
+    resize() { if (current === 'tank' && aquarium && aquarium.ok) aquarium.resize(); },
+    tankYaw() { return aquarium ? aquarium.yaw : 0; },
+    tankSample() { return aquarium ? aquarium.sample : null; }
+  };
 }
