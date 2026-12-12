@@ -1,12 +1,8 @@
-/* Tidekeeper 3D shores (tk-3d5).
-   The sim in sim.js stays the source of truth for tide, current, sand, and the boat.
-   This view samples that height field into the terrain mesh: vertex heights,
-   vertex colors, and normals refresh as the bar erodes and sand settles.
-   Sun and moon travel one horizon-to-horizon arc: slider left is the eastern
-   rise, the middle is zenith, slider right is the western set. High overhead
-   is the strong pull; near or below the horizon is the weak one.
-   st.pieces is left untouched so the building step (sandbag, sluice, seawall,
-   mill) can build on an empty list. */
+/* Tidekeeper 3D bay (tk-sail1).
+   The sim owns the tide plane. This view samples it into the terrain and the
+   water, keeps the hull riding dry, and follows the boat you steer.
+   Sun stays high and only warms a little as the tide falls, so the bay
+   never crushes to black. st.pieces stays empty. */
 import * as THREE from 'three';
 
 const _eye = new THREE.Vector3();
@@ -108,6 +104,9 @@ export function createView(canvas, core) {
   let built = false;
   let sunAlt = 1;
   let moonAlt = 0;
+  let sailMode = false;
+  let clock = 0;
+  const lootMeshes = new Map();
 
   function sampleSim(st, x, z, out) {
     const ix = Math.max(0.04, Math.min(WORLD_W - 0.04, x));
@@ -264,6 +263,13 @@ export function createView(canvas, core) {
 
   function build(level, st) {
     cam.frame = frameFor(level);
+    sailMode = !!level.sail;
+    lootMeshes.clear();
+    if (sailMode) {
+      cam.lookX = null;
+      cam.fx = null;
+      cam.camHd = null;
+    }
     while (props.children.length) props.remove(props.children[0]);
     dress(level, st);
     boat = makeBoat();
@@ -271,6 +277,7 @@ export function createView(canvas, core) {
     if (boat.userData.lamps) lamps.push.apply(lamps, boat.userData.lamps);
     coast.sea.position.y = st.L - 0.05;
     gulls = [makeGull(), makeGull()];
+    if (sailMode) gulls.push(makeGull());
     gulls.forEach((g) => props.add(g));
     refreshTerrain(st);
     refreshWater(st);
@@ -296,14 +303,18 @@ export function createView(canvas, core) {
     if (lh.userData.lamps) lamps.push.apply(lamps, lh.userData.lamps);
     avoid.push({ x: lx, z: lz, r: 3.2 });
 
-    const cx = (16.5) * core.DX;
-    const cz = (2.6) * core.DX;
-    const cottage = makeCottage();
-    cottage.position.set(cx, heightAt(st, cx, cz) - 0.02, cz);
-    cottage.rotation.y = Math.atan2(harbor.x - cx, harbor.z - cz);
-    props.add(cottage);
-    if (cottage.userData.lamps) lamps.push.apply(lamps, cottage.userData.lamps);
-    avoid.push({ x: cx, z: cz, r: 4.2 });
+    const cottageMarks = marks.filter((m) => m.kind === 'cottage');
+    if (!cottageMarks.length) cottageMarks.push({ c: 16.5, r: 2.6, raw: true });
+    cottageMarks.forEach((m) => {
+      const cx = m.raw ? m.c * core.DX : (m.c + 0.5) * core.DX;
+      const cz = m.raw ? m.r * core.DX : (m.r + 0.5) * core.DX;
+      const cottage = makeCottage();
+      cottage.position.set(cx, heightAt(st, cx, cz) - 0.02, cz);
+      cottage.rotation.y = Math.atan2(harbor.x - cx, harbor.z - cz);
+      props.add(cottage);
+      if (cottage.userData.lamps) lamps.push.apply(lamps, cottage.userData.lamps);
+      avoid.push({ x: cx, z: cz, r: 4.2 });
+    });
 
     const dock = makeDock(st, harbor);
     props.add(dock.group);
@@ -311,7 +322,13 @@ export function createView(canvas, core) {
     avoid.push({ x: dock.midX, z: dock.z, r: 7 });
 
     ring = makeRing();
-    ring.position.set(harbor.x + 1.2, st.L + 0.12, harbor.z + 1.4);
+    if (level.sail) {
+      ring.position.set(harbor.x, st.L + 0.14, harbor.z);
+      ring.scale.setScalar(2.65);
+      ring.material.color.set(0xb7ffd6);
+    } else {
+      ring.position.set(harbor.x + 1.2, st.L + 0.12, harbor.z + 1.4);
+    }
     props.add(ring);
 
     staff = makeStaff();
@@ -334,6 +351,16 @@ export function createView(canvas, core) {
     staff.position.set(sx, heightAt(st, sx, sz), sz);
     props.add(staff);
     avoid.push({ x: sx, z: sz, r: 2.2 });
+
+    (level.wrecks || []).forEach((w) => {
+      const x = (w.c + 0.5) * core.DX;
+      const z = (w.r + 0.5) * core.DX;
+      const wreck = makeWreck();
+      wreck.position.set(x, heightAt(st, x, z) - 0.04, z);
+      wreck.rotation.y = w.yaw || 0;
+      props.add(wreck);
+      avoid.push({ x: x, z: z, r: 2.6 });
+    });
 
     scatterNature(st, level, avoid, marks);
   }
@@ -371,7 +398,8 @@ export function createView(canvas, core) {
         else if (y > 9.4 && y < 13.2 && slope < 0.5 && n > 0.8 && shrubs.length < 28 && clearOf(x, z, avoid, 1.8)) {
           shrubs.push({ x, y, z, s: 0.75 + hash(r, c) * 0.7, rot: n * 6.2 });
         }
-        if (y > 4.6 && y < 9.2 && slope > 0.28 && hash(c + 8, r + 2) > 0.72 && rocks.length < 16 && clearOf(x, z, avoid, 1.6)) {
+        const rockFloor = level.sail ? 7.6 : 4.6;
+        if (y > rockFloor && y < 9.2 && slope > 0.28 && hash(c + 8, r + 2) > 0.72 && rocks.length < 16 && clearOf(x, z, avoid, 1.6)) {
           rocks.push({
             x, y: y - 0.15, z,
             sx: 0.55 + hash(c, r) * 0.9,
@@ -404,10 +432,108 @@ export function createView(canvas, core) {
     if (rocks.length) props.add(instancedRocks(rocks));
   }
 
+  function followBoat(st, dt) {
+    const b = st.boats && st.boats[0];
+    if (!b) { placeCamera(0); return; }
+    const sp = Math.hypot(b.vx || 0, b.vy || 0);
+    const moveHd = sp > 0.7 ? Math.atan2(b.vx, b.vy) : (b.hd || 0);
+    const ahead = 4.8 + Math.min(5.5, sp * 0.2);
+    const tx = b.x + Math.sin(moveHd) * ahead;
+    const tz = b.y + Math.cos(moveHd) * ahead;
+    const snap = cam.lookX == null;
+    const gap = snap ? 0 : Math.hypot(tx - cam.lookX, tz - cam.lookZ);
+    const k = snap || !(dt > 0) || gap > 14 ? 1 : 1 - Math.exp(-3.1 * Math.min(0.14, dt));
+    cam.lookX = snap ? tx : cam.lookX + (tx - cam.lookX) * k;
+    cam.lookZ = snap ? tz : cam.lookZ + (tz - cam.lookZ) * k;
+    cam.target.set(cam.lookX, 3.2, cam.lookZ);
+    if (cam.camHd == null || snap) cam.camHd = moveHd;
+    else {
+      let d = moveHd - cam.camHd;
+      while (d > Math.PI) d -= Math.PI * 2;
+      while (d < -Math.PI) d += Math.PI * 2;
+      const hk = !(dt > 0) ? 1 : 1 - Math.exp(-2.6 * Math.min(0.14, dt));
+      cam.camHd += d * hk;
+    }
+    const yaw = cam.camHd + Math.PI * 0.9;
+    const dist = cam.followDist || 33;
+    const pitch = cam.followPitch || 0.48;
+    const cp = Math.cos(pitch);
+    const spn = Math.sin(pitch);
+    const cx = cam.target.x + Math.sin(yaw) * dist * cp;
+    const cy = 3.1 + dist * spn;
+    const cz = cam.target.z + Math.cos(yaw) * dist * cp;
+    const ck = snap || !(dt > 0) || gap > 14 ? 1 : 1 - Math.exp(-3.4 * Math.min(0.14, dt));
+    if (cam.fx == null || snap) { cam.fx = cx; cam.fy = cy; cam.fz = cz; }
+    else {
+      cam.fx += (cx - cam.fx) * ck;
+      cam.fy += (cy - cam.fy) * ck;
+      cam.fz += (cz - cam.fz) * ck;
+    }
+    const ground = heightAt(st, cam.fx, cam.fz);
+    if (cam.fy < ground + 6) cam.fy = ground + 6;
+    camera.position.set(cam.fx, cam.fy, cam.fz);
+    camera.lookAt(cam.target);
+    camera.updateMatrixWorld(true);
+  }
+
+  function syncLoot(st, time, dt) {
+    const list = st.loot || [];
+    const boatPos = boat ? boat.position : null;
+    for (let n = 0; n < list.length; n++) {
+      const item = list[n];
+      let mesh = lootMeshes.get(item.id);
+      if (!mesh) {
+        mesh = item.kind === 'chest' ? makeChest() : makeCrate();
+        lootMeshes.set(item.id, mesh);
+        props.add(mesh);
+      }
+      const show = item.flying || (item.alive && (item.kind !== 'chest' || item.hot));
+      mesh.visible = !!show;
+      if (!show) continue;
+      if (item.flying && boatPos) {
+        if (item.fromY == null) item.fromY = mesh.position.y > 0.4 ? mesh.position.y : st.L + 0.5;
+        item.flyT = (item.flyT || 0) + dt;
+        const u = Math.min(1, item.flyT / 0.42);
+        const e = u * u * (3 - 2 * u);
+        const x = item.fromX + (boatPos.x - item.fromX) * e;
+        const z = item.fromZ + (boatPos.z - item.fromZ) * e;
+        const y = item.fromY + (boatPos.y + 0.5 - item.fromY) * e + Math.sin(u * Math.PI) * 1.65;
+        mesh.position.set(x, y, z);
+        mesh.scale.setScalar(Math.max(0.2, 1.05 - e * 0.6));
+        if (mesh.userData.ring) mesh.userData.ring.visible = false;
+        if (mesh.userData.halo) mesh.userData.halo.visible = false;
+        if (u >= 1) { item.flying = false; mesh.visible = false; }
+        continue;
+      }
+      mesh.scale.setScalar(1);
+      const w = waterSurfaceAt(item.x, item.z, time);
+      const wy = w ? w.y : st.L;
+      if (item.kind === 'chest') {
+        const sand = heightAt(st, item.x, item.z);
+        mesh.position.set(item.x, sand + 0.46, item.z);
+        mesh.rotation.y = item.yaw || 0;
+        const ringM = mesh.userData.ring;
+        if (ringM) {
+          ringM.visible = true;
+          const p = 0.5 + 0.5 * Math.sin(time * 3.4 + item.x);
+          ringM.material.opacity = 0.42 + p * 0.48;
+          ringM.scale.setScalar(1 + p * 0.14);
+        }
+        if (mesh.userData.halo) mesh.userData.halo.visible = true;
+      } else {
+        mesh.position.set(item.x, wy + 0.38 + Math.sin(time * 1.8 + item.x * 0.2) * 0.07, item.z);
+        mesh.rotation.y = time * 0.22 + item.x;
+        mesh.rotation.z = Math.sin(time * 1.4 + item.z) * 0.06;
+      }
+    }
+  }
+
   function update(st, level, time, dt) {
     if (!built) return;
     syncPieces(st);
-    placeCamera(time);
+    clock = time;
+    if (sailMode) followBoat(st, dt);
+    else placeCamera(time);
     const sunC = celestial(st.ss);
     const moonC = celestial(st.sm);
     sunAlt = sunC.alt;
@@ -457,6 +583,10 @@ export function createView(canvas, core) {
     const dist = camera.position.distanceTo(cam.target);
     scene.fog.near = dist * 0.78;
     scene.fog.far = dist * 1.62;
+    if (sailMode) {
+      scene.fog.near = 100;
+      scene.fog.far = 290;
+    }
     const seaY = st.L - 0.05;
     const seaK = dt > 0 ? 1 - Math.exp(-14 * Math.min(0.05, dt)) : 1;
     coast.sea.position.y += (seaY - coast.sea.position.y) * seaK;
@@ -500,7 +630,7 @@ export function createView(canvas, core) {
       while (yv < -Math.PI) yv += Math.PI * 2;
       ud.prevHd = hd;
       const yawRate = dt > 1e-4 ? yv / dt : 0;
-      const bankT = clamp(-sway * 0.045 - yawRate * 0.04, -0.12, 0.12);
+      const bankT = clamp(-sway * 0.05 - yawRate * 0.08, -0.24, 0.24);
       const prevSurge = ud.prevSurge || 0;
       const surgeAcc = dt > 1e-4 ? (surge - prevSurge) / dt : 0;
       ud.prevSurge = surge;
@@ -535,7 +665,25 @@ export function createView(canvas, core) {
       const sp = Math.hypot(b.vx, b.vy);
       ud.sp = ud.sp == null ? sp : ud.sp + (sp - ud.sp) * follow;
       if (boat.userData.flag) boat.userData.flag.rotation.y = Math.sin(time * 4.2) * 0.45;
-      if (boat.userData.sail) boat.userData.sail.rotation.z = Math.sin(time * 0.7) * 0.04;
+      if (boat.userData.sail) {
+        boat.userData.sail.rotation.z = Math.sin(time * 0.7) * 0.04 + (st.boosting ? -0.06 : 0);
+        boat.userData.sail.scale.setScalar(1 + (st.engineTier || 0) * 0.05);
+        if (boat.userData.sail.material) boat.userData.sail.material.emissiveIntensity = st.boosting ? 1.15 : 0.45;
+      }
+      const boxes = boat.userData.cargoBoxes;
+      const hold = st.hold || [];
+      if (boxes) {
+        for (let i = 0; i < boxes.length; i++) {
+          const box = boxes[i];
+          const item = hold[i];
+          box.visible = !!item;
+          if (!item) continue;
+          const gold = item.kind === 'chest';
+          box.material.color.set(gold ? 0xe6b34a : 0xb5814a);
+          box.material.emissive.set(gold ? 0xffc56a : 0x3a2414);
+          box.material.emissiveIntensity = gold ? 0.45 : 0.05;
+        }
+      }
       if (wSh) {
         wSh.uniforms.uBoat.value.set(ud.x, ud.z);
         wSh.uniforms.uBoatDir.value.set(Math.sin(hd), Math.cos(hd));
@@ -577,6 +725,7 @@ export function createView(canvas, core) {
       g.userData.wings[1].rotation.z = -0.2 - flap * 0.5;
       g.rotation.z = Math.sin(a) * 0.12;
     });
+    if (sailMode) syncLoot(st, time, dt);
   }
 
   function aimLight(sunC, focus) {
@@ -642,6 +791,14 @@ export function createView(canvas, core) {
     const aspect = w / Math.max(1, h);
     const portrait = aspect < 0.92;
     camera.aspect = aspect;
+    if (sailMode) {
+      camera.fov = portrait ? 44 : 36;
+      camera.updateProjectionMatrix();
+      cam.followDist = portrait ? 34 : 40;
+      cam.followPitch = portrait ? 0.62 : 0.54;
+      camera.clearViewOffset();
+      return;
+    }
     camera.fov = portrait ? 40 : 37;
     camera.updateProjectionMatrix();
     const top = (insets && insets.top) || 0;
@@ -670,10 +827,16 @@ export function createView(canvas, core) {
     cam.userOrbit = false;
     cam.yaw = cam.yaw0;
     cam.pitch = cam.pitch0;
+    if (sailMode) {
+      cam.lookX = null;
+      cam.fx = null;
+      cam.camHd = null;
+    }
   }
 
   let pointer = null;
   function orbitDown(e) {
+    if (sailMode) return;
     if (e.button != null && e.button !== 0) return;
     pointer = { id: e.pointerId, x: e.clientX, y: e.clientY, moved: false };
   }
@@ -761,9 +924,28 @@ export function createView(canvas, core) {
 
   slopeAt.height = heightAt;
 
+  function boatPose() {
+    if (!boat) return null;
+    const w = waterSurfaceAt(boat.position.x, boat.position.z, clock);
+    return {
+      x: boat.position.x,
+      y: boat.position.y,
+      z: boat.position.z,
+      water: w ? w.y : null,
+      heading: boat.rotation.y,
+      cam: camera.position.distanceTo(boat.position),
+      camY: camera.position.y
+    };
+  }
+
+  function waterAt(x, z, t) {
+    return waterSurfaceAt(x, z, t == null ? clock : t);
+  }
+
   return {
     build, update, resize, render, resetCamera, orbitDown, orbitMove, orbitUp,
-    camera, scene, meshSample, skyBodies, projectPoint, renderer
+    camera, scene, meshSample, skyBodies, projectPoint, renderer,
+    boatPose, waterAt
   };
 }
 
@@ -893,7 +1075,7 @@ function buildWater() {
   mat.polygonOffset = true;
   mat.polygonOffsetFactor = -1;
   mat.polygonOffsetUnits = -2;
-  mat.customProgramCacheKey = function () { return 'tk-water-3'; };
+  mat.customProgramCacheKey = function () { return 'tk-water-sail1'; };
   mat.onBeforeCompile = function (shader) {
     shader.uniforms.uTime = { value: 0 };
     shader.uniforms.uSunDir = { value: new THREE.Vector3(0.2, 0.8, 0.3) };
@@ -1045,18 +1227,19 @@ function buildWater() {
         '    streak *= smoothstep(0.12, 1.15, sp) * smoothstep(0.18, 0.7, vDepth) * mix(0.42, 0.82, uStarAmt);',
         '  }',
         '  float wake = 0.0;',
-        '  if (uBoatSpeed > 0.22) {',
+        '  if (uBoatSpeed > 0.35) {',
         '    vec2 bp = vWPos.xz - uBoat;',
         '    float a = dot(bp, uBoatDir);',
         '    float c = abs(bp.x * uBoatDir.y - bp.y * uBoatDir.x);',
-        '    if (a < -0.25 && a > -10.0) {',
-        '      float widen = 0.18 + (-a) * 0.22;',
+        '    float reach = mix(8.0, 20.0, smoothstep(0.6, 14.0, uBoatSpeed));',
+        '    if (a < -0.15 && a > -reach) {',
+        '      float widen = 0.16 + (-a) * 0.19;',
         '      float band = abs(c - widen);',
-        '      wake = smoothstep(0.42, 0.02, band);',
-        '      wake *= smoothstep(0.0, -0.7, a) * smoothstep(-10.0, -7.0, a);',
-        '      float keel = smoothstep(0.62, 0.0, c) * smoothstep(-0.2, -1.0, a) * smoothstep(-7.5, -4.0, a);',
-        '      wake = max(wake, keel * 0.7);',
-        '      wake *= smoothstep(0.22, 0.9, uBoatSpeed);',
+        '      wake = smoothstep(0.28, 0.0, band);',
+        '      wake *= smoothstep(0.0, -0.55, a) * smoothstep(-reach, -reach + 3.2, a);',
+        '      float keel = smoothstep(0.55, 0.0, c) * smoothstep(-0.15, -1.1, a) * smoothstep(-reach, -reach * 0.45, a);',
+        '      wake = max(wake, keel * 0.85);',
+        '      wake *= smoothstep(0.35, 2.2, uBoatSpeed);',
         '    }',
         '  }',
         '  float white = clamp(foam * mix(0.92, 1.16, uStarAmt) + streak * mix(0.8, 1.2, uStarAmt) + wake, 0.0, 1.0);',
@@ -1276,6 +1459,29 @@ function makeBoat() {
     lo: 0.28, hi: 9.5, glowLo: 0.12, glowHi: 0.95, emiLo: 0.18, emiHi: 2.6,
     slot: 0
   }];
+  const cargo = new THREE.Group();
+  const cargoBoxes = [];
+  const spots = [
+    [-0.32, 0.36, -0.2],
+    [0.32, 0.36, -0.2],
+    [-0.32, 0.36, 0.38],
+    [0.32, 0.36, 0.38],
+    [-0.32, 0.36, 0.96],
+    [0.32, 0.36, 0.96],
+    [0, 0.7, 0.1],
+    [0, 0.7, 0.68]
+  ];
+  for (let i = 0; i < 16; i++) {
+    const base = spots[i % 8];
+    const layer = (i / 8) | 0;
+    const box = solid(new THREE.BoxGeometry(0.4, 0.3, 0.4), std(0xb5814a, 0.78));
+    box.position.set(base[0], base[1] + layer * 0.32, base[2]);
+    box.visible = false;
+    cargo.add(box);
+    cargoBoxes.push(box);
+  }
+  g.add(cargo);
+  g.userData.cargoBoxes = cargoBoxes;
   g.traverse((o) => {
     if (o.isMesh) {
       o.castShadow = true;
@@ -2069,6 +2275,16 @@ function shoreRocks(level) {
       [30, 42, 0.84, 0.5, 0.74]
     ];
   }
+  if (name === 'Lumen Bay') {
+    return [
+      [14, 78, 1.15, 0.62, 0.95],
+      [18, 86, 0.9, 0.5, 0.78],
+      [66, 84, 1.05, 0.58, 0.9],
+      [10, 28, 1.2, 0.7, 1.05],
+      [30, 54, 0.85, 0.48, 0.72],
+      [74, 24, 1.1, 0.62, 0.95]
+    ];
+  }
   return [
     [28, 46, 0.85, 0.5, 0.74],
     [54, 58, 0.95, 0.52, 0.8],
@@ -2112,3 +2328,90 @@ function writeTerrainColor(attr, i, h, sand, slope, water, depth, x, z) {
 // slopeAt and the dock/staff helpers need the live height function. Wire it
 // once createView exists by replacing slopeAt.height from the module init below.
 slopeAt.height = function () { return 0; };
+
+function makeWreck() {
+  const g = new THREE.Group();
+  const wood = std(0x6e4a30, 0.86);
+  const dark = std(0x3d2a1c, 0.9);
+  const keel = solid(new THREE.BoxGeometry(3.6, 0.16, 0.28), dark);
+  keel.position.y = 0.12;
+  g.add(keel);
+  for (let i = 0; i < 7; i++) {
+    const rib = solid(new THREE.BoxGeometry(0.1, 1.55, 0.16), i % 2 ? wood : dark);
+    rib.position.set((i - 3) * 0.48, 0.78, 0);
+    rib.rotation.z = (i - 3) * 0.07;
+    rib.rotation.x = 0.18;
+    g.add(rib);
+  }
+  const plank = solid(new THREE.BoxGeometry(2.6, 0.1, 0.85), wood);
+  plank.position.set(0.3, 0.42, 0.35);
+  plank.rotation.set(0.15, 0.4, 0.25);
+  g.add(plank);
+  const bow = solid(new THREE.BoxGeometry(0.9, 0.12, 0.45), dark);
+  bow.position.set(1.7, 0.55, 0.1);
+  bow.rotation.z = -0.5;
+  g.add(bow);
+  g.scale.setScalar(1.35);
+  return g;
+}
+
+function makeCrate() {
+  const g = new THREE.Group();
+  const box = solid(new THREE.BoxGeometry(0.78, 0.64, 0.78), new THREE.MeshStandardMaterial({
+    color: 0xc4894a, roughness: 0.78, emissive: 0x6a3e1c, emissiveIntensity: 0.18
+  }));
+  box.position.y = 0.32;
+  g.add(box);
+  const slat = solid(new THREE.BoxGeometry(0.84, 0.08, 0.1), std(0x8a5a30, 0.7));
+  slat.position.set(0, 0.48, 0.36);
+  g.add(slat);
+  const halo = new THREE.Sprite(new THREE.SpriteMaterial({
+    map: glowTexture(255, 214, 160),
+    transparent: true,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    opacity: 0.45
+  }));
+  halo.position.y = 0.7;
+  halo.scale.set(2.1, 2.1, 2.1);
+  g.add(halo);
+  return g;
+}
+
+function makeChest() {
+  const g = new THREE.Group();
+  const body = solid(new THREE.BoxGeometry(0.78, 0.42, 0.56), new THREE.MeshStandardMaterial({
+    color: 0xd7a441, roughness: 0.42, metalness: 0.28, emissive: 0xffc56a, emissiveIntensity: 0.35
+  }));
+  body.position.y = 0.24;
+  g.add(body);
+  const lid = solid(new THREE.BoxGeometry(0.82, 0.16, 0.6), new THREE.MeshStandardMaterial({
+    color: 0xf0c36a, roughness: 0.38, metalness: 0.32, emissive: 0xffd78a, emissiveIntensity: 0.42
+  }));
+  lid.position.y = 0.5;
+  g.add(lid);
+  const band = solid(new THREE.BoxGeometry(0.84, 0.08, 0.08), std(0x6a4324, 0.6));
+  band.position.set(0, 0.28, 0.28);
+  g.add(band);
+  const ring = new THREE.Mesh(
+    new THREE.TorusGeometry(1.75, 0.075, 8, 40),
+    new THREE.MeshBasicMaterial({ color: 0xffd56a, transparent: true, opacity: 0.8, depthWrite: false, toneMapped: false })
+  );
+  ring.rotation.x = Math.PI / 2;
+  ring.position.y = 0.06;
+  ring.renderOrder = 3;
+  g.add(ring);
+  const halo = new THREE.Sprite(new THREE.SpriteMaterial({
+    map: glowTexture(255, 210, 110),
+    transparent: true,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    opacity: 0.9
+  }));
+  halo.position.y = 0.8;
+  halo.scale.set(3.6, 3.6, 3.6);
+  g.add(halo);
+  g.userData.ring = ring;
+  g.userData.halo = halo;
+  return g;
+}

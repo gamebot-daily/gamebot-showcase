@@ -22,6 +22,40 @@ var EX=C-1,EY=R-1;
 
 function pull(s){return -Math.cos(2*Math.PI*s)}
 function tideOf(lv,sm,ss){return lv.base+lv.Am*pull(sm)+(lv.As||0)*pull(ss)}
+/* Automatic tide for the sailing bay. Phase -pi/2 is low water.
+   The whole bay shares one plane: dry ground stays dry, everything
+   under the tide line fills to it. Reefs and bars appear and vanish
+   with that line instead of a slow river fill. */
+function tideLevel(lv,t){
+  var period=lv.tidePeriod||52;
+  var mid=lv.tideMid==null?lv.base:lv.tideMid;
+  var amp=lv.tideAmp==null?lv.Am:lv.tideAmp;
+  var phase=(t/period)*Math.PI*2-Math.PI/2;
+  var s=Math.sin(phase),c=Math.cos(phase);
+  var L=mid+amp*s;
+  var label=s>0.62?'High':s<-0.62?'Low':c>0?'Rising':'Falling';
+  return {L:L,s:s,c:c,label:label,tide01:(s+1)*0.5,v:amp*(Math.PI*2/period)*c};
+}
+function planeWater(st,L){
+  for(var i=0;i<N;i++){
+    var g=ground(st,i);
+    st.eta[i]=g>L?g:L;
+    st.u[i]=0;st.v[i]=0;
+  }
+}
+function sailTide(lv,st,dt){
+  st.t+=dt;
+  var td=tideLevel(lv,st.t);
+  st.L=td.L;st.Lv=td.v;st.prevL=td.L;
+  st.phase=td.label;st.tide01=td.tide01;st.tideS=td.s;
+  var k=td.s*0.5+0.5;
+  var sunT=0.24+k*0.22;
+  st.ss=sunT;st.ssT=sunT;st.ssV=0;
+  st.sm=0;st.smT=0;st.smV=0;
+  planeWater(st,st.L);
+  st.speed=Math.abs(td.v);
+  st.won=false;st.lost=false;
+}
 /* King: sun and moon both high, pulls add. Neap: they oppose, the sun dampens. */
 function regime(sm,ss){
   var pm=pull(sm),ps=pull(ss);
@@ -60,6 +94,16 @@ function newState(lv){
   (lv.crabs||[]).forEach(function(b){var p=center(b.c,b.r),h=center(b.hc,b.hr);st.crabs.push({x:p.x,y:p.y,hx:h.x,hy:h.y,done:false,walking:false,swim:false})});
   (lv.logs||[]).forEach(function(b){var p=center(b.c,b.r);st.logs.push({x:p.x,y:p.y,vx:0,vy:0,out:false,fish:!!b.fish,stuck:false})});
   if(lv.pearl){var p=center(lv.pearl.c,lv.pearl.r);st.pearl={x:p.x,y:p.y,elev:lv.pearl.elev,buried:!!lv.pearl.buried,got:false}}
+  if(lv.sail){
+    st.t=lv.tideLead==null?2:lv.tideLead;
+    var td=tideLevel(lv,st.t);
+    st.L=td.L;st.prevL=td.L;st.Lv=td.v;
+    st.phase=td.label;st.tide01=td.tide01;st.tideS=td.s;
+    var kk=td.s*0.5+0.5;
+    st.ss=0.24+kk*0.22;st.ssT=st.ss;st.sm=0;st.smT=0;
+    planeWater(st,st.L);
+    if(st.boats[0]){st.boats[0].hd=Math.PI;st.boats[0].sp=0;st.boats[0].grounded=false}
+  }
   return st;
 }
 
@@ -480,6 +524,7 @@ function barDone(st){
 function step(lv,st,dt){
   if(st.won||st.lost)return;
   if(!(dt>0))return;
+  if(lv&&lv.sail){sailTide(lv,st,dt);return}
   st.t+=dt;
   var sm=springTo(st.sm,st.smV||0,st.smT,BODY_W,dt);
   st.sm=sm.x;st.smV=sm.v;
