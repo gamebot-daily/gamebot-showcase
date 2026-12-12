@@ -1,7 +1,10 @@
-/* Tidekeeper 3D shores (tk-3d2).
+/* Tidekeeper 3D shores (tk-3d3).
    The sim in sim.js stays the source of truth for tide, current, sand, and the boat.
    This view samples that height field into the terrain mesh: vertex heights,
    vertex colors, and normals refresh as the bar erodes and sand settles.
+   Sun and moon travel one horizon-to-horizon arc: slider left is the eastern
+   rise, the middle is zenith, slider right is the western set. High overhead
+   is the strong pull; near or below the horizon is the weak one.
    st.pieces is left untouched so the building step (sandbag, sluice, seawall,
    mill) can build on an empty list. */
 import * as THREE from 'three';
@@ -11,7 +14,9 @@ const _z = new THREE.Vector3();
 const _x = new THREE.Vector3();
 const _y = new THREE.Vector3();
 const _dir = new THREE.Vector3();
+const _lightDir = new THREE.Vector3();
 const _up = new THREE.Vector3(0, 1, 0);
+const _raycaster = new THREE.Raycaster();
 
 const TERRAIN = { x0: -140, x1: 220, z0: -210, z1: 168, segX: 144, segZ: 132 };
 const WATER = { x0: -6, x1: 86, z0: 8, z1: 124, segX: 64, segZ: 78 };
@@ -57,8 +62,8 @@ export function createView(canvas, core) {
   const shadow = sun.shadow.camera;
   shadow.near = 8;
   shadow.far = 320;
-  shadow.left = shadow.bottom = -78;
-  shadow.right = shadow.top = 78;
+  shadow.left = shadow.bottom = -110;
+  shadow.right = shadow.top = 110;
   scene.add(sun);
   scene.add(sun.target);
   const moonFill = new THREE.DirectionalLight(0xb9cfff, 0);
@@ -88,7 +93,10 @@ export function createView(canvas, core) {
   let gulls = [];
   let ring = null;
   let staff = null;
+  let lamps = [];
   let built = false;
+  let sunAlt = 1;
+  let moonAlt = 0;
 
   function sampleSim(st, x, z, out) {
     const ix = Math.max(0.04, Math.min(WORLD_W - 0.04, x));
@@ -163,10 +171,22 @@ export function createView(canvas, core) {
     vel.needsUpdate = true;
   }
 
-  const _lift = new THREE.Vector3();
   const SUN_HOT = new THREE.Color(0xfff6e2);
   const SUN_WARM = new THREE.Color(0xff6e2a);
   const HEMI_SKY = new THREE.Color(0xc5e6ff);
+  const HEMI_NIGHT = new THREE.Color(0x24365e);
+  const HEMI_GROUND = new THREE.Color(0xe4c49a);
+  const HEMI_GROUND_NIGHT = new THREE.Color(0x1a2436);
+
+  function basisFromCamera() {
+    _z.copy(camera.position).sub(cam.target);
+    if (_z.lengthSq() < 1e-6) _z.set(0, 0.4, 1);
+    _z.normalize();
+    _x.crossVectors(_up, _z);
+    if (_x.lengthSq() < 1e-6) _x.set(1, 0, 0);
+    _x.normalize();
+    _y.crossVectors(_z, _x).normalize();
+  }
 
   function build(level, st) {
     cam.frame = frameFor(level);
@@ -182,6 +202,7 @@ export function createView(canvas, core) {
   }
 
   function dress(level, st) {
+    lamps = [];
     const avoid = [];
     const harbor = harborBounds(level);
     const marks = level.marks || [];
@@ -196,6 +217,7 @@ export function createView(canvas, core) {
     lh.position.set(lx, heightAt(st, lx, lz) - 0.05, lz);
     lh.rotation.y = Math.atan2(harbor.x - lx, harbor.z - lz);
     props.add(lh);
+    if (lh.userData.lamps) lamps.push.apply(lamps, lh.userData.lamps);
     avoid.push({ x: lx, z: lz, r: 3.2 });
 
     const cx = (16.5) * core.DX;
@@ -204,10 +226,12 @@ export function createView(canvas, core) {
     cottage.position.set(cx, heightAt(st, cx, cz) - 0.02, cz);
     cottage.rotation.y = Math.atan2(harbor.x - cx, harbor.z - cz);
     props.add(cottage);
+    if (cottage.userData.lamps) lamps.push.apply(lamps, cottage.userData.lamps);
     avoid.push({ x: cx, z: cz, r: 4.2 });
 
     const dock = makeDock(st, harbor);
     props.add(dock.group);
+    if (dock.group.userData.lamps) lamps.push.apply(lamps, dock.group.userData.lamps);
     avoid.push({ x: dock.midX, z: dock.z, r: 7 });
 
     ring = makeRing();
@@ -307,33 +331,41 @@ export function createView(canvas, core) {
   function update(st, level, time, dt) {
     if (!built) return;
     syncPieces(st);
-    const sunH = Math.sin(Math.PI * clamp01(st.ss));
-    const moonH = Math.sin(Math.PI * clamp01(st.sm));
-    placeBody(sunOrb, st.ss, 1, camera, cam);
-    const lifted = _lift.copy(_dir);
-    placeBody(moonOrb, st.sm, -1, camera, cam);
+    placeCamera(time);
+    const sunC = celestial(st.ss);
+    const moonC = celestial(st.sm);
+    sunAlt = sunC.alt;
+    moonAlt = moonC.alt;
+    const viewW = renderer.domElement.clientWidth || window.innerWidth;
+    const viewH = renderer.domElement.clientHeight || window.innerHeight;
+    placeBody(sunOrb, st.ss, 1, camera, cam, viewW, viewH, terrain.mesh);
+    placeBody(moonOrb, st.sm, -1, camera, cam, viewW, viewH, terrain.mesh);
     const focus = cam.target;
-    const flat = Math.hypot(lifted.x, lifted.z) || 1;
-    const minY = 0.38 * flat;
-    if (lifted.y < minY) lifted.set(lifted.x, minY, lifted.z);
-    lifted.normalize();
-    sun.position.copy(focus).addScaledVector(lifted, 180);
-    sun.target.position.set(focus.x, 3.2, focus.z);
+    aimLight(sunC, focus);
     moonFill.position.copy(moonOrb.position);
-    moonFill.target.position.set(focus.x, 2, focus.z);
-    const low = 1 - sunH;
-    sun.color.copy(SUN_HOT).lerp(SUN_WARM, Math.pow(low, 1.05) * 0.9);
-    sun.intensity = 1.05 + sunH * 3.25;
-    hemi.intensity = 0.18 + sunH * 0.32;
-    hemi.color.copy(HEMI_SKY).lerp(SUN_WARM, low * 0.35);
-    renderer.toneMappingExposure = 0.94 + sunH * 0.2;
-    if (sunOrb.children[0] && sunOrb.children[0].material && sunOrb.children[0].material.color) {
-      sunOrb.children[0].material.color.set(0xfff3c4).lerp(SUN_WARM, low * 0.72);
-    }
-    moonFill.color.set(0xc9d8ff);
-    moonFill.intensity = moonH * (0.1 + low * 0.95);
-    paintSky(sky, sunOrb.position, moonOrb.position, sunH, moonH);
-    stars.material.opacity = clamp01((0.55 - sunH) * 1.6) * 0.85;
+    moonFill.target.position.copy(focus);
+    const warm = smoothstep(0.62, 0.06, sunAlt);
+    const dayVis = smoothstep(-0.12, 0.18, sunAlt);
+    const night = smoothstep(0.42, -0.06, sunAlt);
+    const golden = warm * dayVis;
+    sun.color.copy(SUN_HOT).lerp(SUN_WARM, Math.pow(warm, 0.9) * 0.96);
+    sun.intensity = dayVis * (0.7 + clamp01(sunAlt) * 3.55) * (1 - golden * 0.18);
+    hemi.intensity = mix(0.52, 0.3, night);
+    hemi.color.copy(HEMI_SKY).lerp(HEMI_NIGHT, night).lerp(SUN_WARM, golden * 0.28);
+    hemi.groundColor.copy(HEMI_GROUND).lerp(HEMI_GROUND_NIGHT, night).lerp(SUN_WARM, golden * 0.2);
+    renderer.toneMappingExposure = mix(1.08, 0.9, night) * mix(1, 0.94, golden);
+    const sunMat = sunOrb.children[0] && sunOrb.children[0].material;
+    if (sunMat && sunMat.color) sunMat.color.set(0xfff6d2).lerp(SUN_WARM, warm * 0.78);
+    const sunGlow = sunOrb.children[1];
+    if (sunGlow) sunGlow.scale.setScalar(4.4 * (1 + golden * 0.55 + (1 - dayVis) * 0.2));
+    moonFill.color.set(0xd5e4ff);
+    moonFill.intensity = smoothstep(-0.08, 0.35, moonAlt) * (0.05 + night * 1.7);
+    const moonGlow = moonOrb.children[1];
+    if (moonGlow) moonGlow.scale.setScalar(3.6 * (1 + night * 0.35));
+    paintSky(sky, sunOrb.position, moonOrb.position, sunAlt, moonAlt);
+    const starK = night * (cam.reduce ? 0.7 : 0.62 + Math.sin(time * 0.7) * 0.06);
+    stars.material.opacity = clamp(starK, 0, 0.78);
+    applyLamps(night);
     const horizon = sky.horizon;
     scene.fog.color.copy(horizon);
     renderer.setClearColor(horizon, 1);
@@ -349,6 +381,11 @@ export function createView(canvas, core) {
       wSh.uniforms.uTime.value = time;
       wSh.uniforms.uSunDir.value.copy(sunOrb.position).sub(cam.target).normalize();
       wSh.uniforms.uSunColor.value.copy(sun.color);
+      wSh.uniforms.uSunAmt.value = smoothstep(-0.08, 0.22, sunAlt);
+      wSh.uniforms.uMoonDir.value.copy(moonOrb.position).sub(cam.target).normalize();
+      wSh.uniforms.uMoonColor.value.set(0xd7e6ff);
+      wSh.uniforms.uMoonAmt.value = smoothstep(-0.06, 0.28, moonAlt) * mix(0.12, 1, night);
+      wSh.uniforms.uCamXZ.value.set(camera.position.x, camera.position.z);
       wSh.uniforms.uHorizon.value.copy(horizon);
       wSh.uniforms.uZenith.value.copy(sky.zenith);
     }
@@ -411,7 +448,33 @@ export function createView(canvas, core) {
       g.userData.wings[1].rotation.z = -0.2 - flap * 0.5;
       g.rotation.z = Math.sin(a) * 0.12;
     });
-    placeCamera(time);
+  }
+
+  function aimLight(sunC, focus) {
+    basisFromCamera();
+    const elev = clamp01(sunC.alt);
+    const vert = mix(0.16, 0.94, Math.pow(elev, 0.85));
+    const horiz = Math.sqrt(Math.max(0.0001, 1 - vert * vert));
+    _lightDir.set(0, 0, 0);
+    _lightDir.addScaledVector(_x, sunC.across * horiz);
+    _lightDir.addScaledVector(_up, vert);
+    _lightDir.addScaledVector(_z, -horiz * 0.42);
+    _lightDir.normalize();
+    sun.position.copy(focus).addScaledVector(_lightDir, 180);
+    sun.target.position.set(focus.x, 3.4, focus.z);
+  }
+
+  function applyLamps(night) {
+    const k = smoothstep(0.05, 0.85, night);
+    for (let i = 0; i < lamps.length; i++) {
+      const L = lamps[i];
+      L.light.intensity = mix(L.lo, L.hi, k);
+      if (L.glow && L.glow.material) L.glow.material.opacity = mix(L.glowLo, L.glowHi, k);
+      const mats = L.mats;
+      for (let m = 0; m < mats.length; m++) {
+        if (mats[m].emissive) mats[m].emissiveIntensity = mix(L.emiLo, L.emiHi, k);
+      }
+    }
   }
 
   function placeCamera(time) {
@@ -426,6 +489,7 @@ export function createView(canvas, core) {
       cam.target.z + Math.cos(yaw) * cam.dist * cp
     );
     camera.lookAt(cam.target);
+    camera.updateMatrixWorld(true);
   }
 
   function resize(w, h, insets) {
@@ -518,12 +582,22 @@ export function createView(canvas, core) {
   }
 
   function skyBodies() {
+    const lamp = lamps[0] && lamps[0].light ? lamps[0].light.intensity : 0;
     return {
-      sun: { x: sunOrb.position.x, y: sunOrb.position.y, z: sunOrb.position.z },
-      moon: { x: moonOrb.position.x, y: moonOrb.position.y, z: moonOrb.position.z },
+      sun: {
+        x: sunOrb.position.x, y: sunOrb.position.y, z: sunOrb.position.z,
+        alt: sunAlt, px: sunOrb.userData.px || 0
+      },
+      moon: {
+        x: moonOrb.position.x, y: moonOrb.position.y, z: moonOrb.position.z,
+        alt: moonAlt, px: moonOrb.userData.px || 0
+      },
       intensity: sun.intensity,
       exposure: renderer.toneMappingExposure,
-      color: sun.color.getHexString()
+      color: sun.color.getHexString(),
+      moonLight: moonFill.intensity,
+      lamp: lamp,
+      stars: stars.material.opacity
     };
   }
 
@@ -672,11 +746,16 @@ function buildWater() {
   mat.polygonOffset = true;
   mat.polygonOffsetFactor = -1;
   mat.polygonOffsetUnits = -2;
-  mat.customProgramCacheKey = function () { return 'tk-water-1'; };
+  mat.customProgramCacheKey = function () { return 'tk-water-2'; };
   mat.onBeforeCompile = function (shader) {
     shader.uniforms.uTime = { value: 0 };
     shader.uniforms.uSunDir = { value: new THREE.Vector3(0.2, 0.8, 0.3) };
     shader.uniforms.uSunColor = { value: new THREE.Color(0xfff1d4) };
+    shader.uniforms.uSunAmt = { value: 1 };
+    shader.uniforms.uMoonDir = { value: new THREE.Vector3(-0.2, 0.7, 0.2) };
+    shader.uniforms.uMoonColor = { value: new THREE.Color(0xd7e6ff) };
+    shader.uniforms.uMoonAmt = { value: 0 };
+    shader.uniforms.uCamXZ = { value: new THREE.Vector2(40, 140) };
     shader.uniforms.uHorizon = { value: new THREE.Color(0xc5d8e6) };
     shader.uniforms.uZenith = { value: new THREE.Color(0x7eb6e8) };
     shader.uniforms.uBoat = { value: new THREE.Vector2(40, 70) };
@@ -729,6 +808,11 @@ function buildWater() {
       'uniform float uTime;',
       'uniform vec3 uSunDir;',
       'uniform vec3 uSunColor;',
+      'uniform float uSunAmt;',
+      'uniform vec3 uMoonDir;',
+      'uniform vec3 uMoonColor;',
+      'uniform float uMoonAmt;',
+      'uniform vec2 uCamXZ;',
       'uniform vec3 uHorizon;',
       'uniform vec3 uZenith;',
       'uniform vec2 uBoat;',
@@ -766,7 +850,22 @@ function buildWater() {
         '  outgoingLight = mix(outgoingLight, refl, fres * 0.26);',
         '  vec3 sunVS = normalize(mat3(viewMatrix) * normalize(uSunDir));',
         '  float spec = pow(clamp(dot(reflect(-sunVS, normalize(normal)), viewDir), 0.0, 1.0), 180.0);',
-        '  outgoingLight += uSunColor * spec * 0.45;',
+        '  outgoingLight += uSunColor * spec * 0.45 * uSunAmt;',
+        '  vec3 moonVS = normalize(mat3(viewMatrix) * normalize(uMoonDir));',
+        '  float mspec = pow(clamp(dot(reflect(-moonVS, normalize(normal)), viewDir), 0.0, 1.0), 56.0);',
+        '  outgoingLight += uMoonColor * mspec * uMoonAmt * 0.5;',
+        '  vec2 mdir = uMoonDir.xz;',
+        '  float ml = length(mdir);',
+        '  if (ml > 0.001 && uMoonAmt > 0.02) {',
+        '    mdir /= ml;',
+        '    vec2 rel = vWPos.xz - uCamXZ;',
+        '    float along = dot(rel, mdir);',
+        '    float acrossM = abs(rel.x * mdir.y - rel.y * mdir.x);',
+        '    float lane = smoothstep(2.6, 0.12, acrossM) * smoothstep(-4.0, 8.0, along) * smoothstep(90.0, 16.0, along);',
+        '    float glint = 0.55 + 0.45 * sin(along * 1.6 - uTime * 2.1);',
+        '    glint *= 0.7 + 0.3 * sin(vWPos.x * 2.8 + uTime * 3.2);',
+        '    outgoingLight += uMoonColor * lane * glint * uMoonAmt * 0.28;',
+        '  }',
         '  float edge = 0.55 + 0.12 * sin(vWPos.x * 0.85 + vWPos.z * 0.4 - uTime * 2.1);',
         '  float foam = smoothstep(edge, 0.0, vDepth);',
         '  foam = max(foam, smoothstep(0.11, 0.17, vSwell) * smoothstep(0.5, 1.4, vDepth) * 0.12);',
@@ -1089,7 +1188,7 @@ function makeDock(st, harbor) {
   cap.position.set(x1 - 0.35, deckY + 2.05, z);
   cap.rotation.y = Math.PI / 4;
   group.add(cap);
-  const light = new THREE.PointLight(0xffb36b, 10, 16, 2);
+  const light = new THREE.PointLight(0xffb36b, 0.5, 16, 2);
   light.position.set(x1 - 0.35, deckY + 1.7, z);
   group.add(light);
   const glow = new THREE.Sprite(new THREE.SpriteMaterial({
@@ -1097,11 +1196,15 @@ function makeDock(st, harbor) {
     transparent: true,
     blending: THREE.AdditiveBlending,
     depthWrite: false,
-    opacity: 0.85
+    opacity: 0.12
   }));
   glow.position.copy(light.position);
   glow.scale.set(3.2, 3.2, 3.2);
   group.add(glow);
+  group.userData.lamps = [{
+    light, glow, mats: [lamp.material],
+    lo: 0.35, hi: 11, glowLo: 0.08, glowHi: 0.9, emiLo: 0.08, emiHi: 2.1
+  }];
   return { group, midX: (x0 + x1) / 2, z, deckY };
 }
 
@@ -1139,18 +1242,23 @@ function makeLighthouse() {
   const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.22, 10, 8), new THREE.MeshBasicMaterial({ color: 0xfff6df }));
   bulb.position.y = y + 0.62;
   g.add(bulb);
-  const lamp = new THREE.PointLight(0xffc58a, 14, 26, 2);
+  const lamp = new THREE.PointLight(0xffc58a, 1.2, 26, 2);
   lamp.position.y = y + 0.62;
   g.add(lamp);
   const glow = new THREE.Sprite(new THREE.SpriteMaterial({
     map: glowTexture(255, 214, 150),
     transparent: true,
     blending: THREE.AdditiveBlending,
-    depthWrite: false
+    depthWrite: false,
+    opacity: 0.16
   }));
   glow.position.y = y + 0.7;
   glow.scale.set(6.5, 6.5, 6.5);
   g.add(glow);
+  g.userData.lamps = [{
+    light: lamp, glow, mats: [glass.material],
+    lo: 0.8, hi: 18, glowLo: 0.1, glowHi: 0.95, emiLo: 0.12, emiHi: 2.4
+  }];
   const roof = solid(new THREE.ConeGeometry(0.78, 0.72, 8), red);
   roof.position.y = y + 1.28;
   g.add(roof);
@@ -1196,9 +1304,23 @@ function makeCottage() {
   win2.position.set(-1.15, 1.3, 0.2);
   win2.rotation.y = Math.PI / 2;
   g.add(win2);
-  const warm = new THREE.PointLight(0xffb36b, 4.5, 8, 2);
+  const warm = new THREE.PointLight(0xffb36b, 0.4, 9, 2);
   warm.position.set(0.3, 1.4, 0.4);
   g.add(warm);
+  const winGlow = new THREE.Sprite(new THREE.SpriteMaterial({
+    map: glowTexture(255, 186, 120),
+    transparent: true,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    opacity: 0.1
+  }));
+  winGlow.position.set(0.7, 1.25, 1.55);
+  winGlow.scale.set(1.6, 1.3, 1);
+  g.add(winGlow);
+  g.userData.lamps = [{
+    light: warm, glow: winGlow, mats: [glass],
+    lo: 0.25, hi: 7.5, glowLo: 0.06, glowHi: 0.85, emiLo: 0.06, emiHi: 2.2
+  }];
   return g;
 }
 
@@ -1466,25 +1588,49 @@ function buildSky() {
   return sky;
 }
 
-function paintSky(sky, sunPos, moonPos, sunH, moonH) {
+const SKY_DAY_Z = new THREE.Color(0x8ec8f4);
+const SKY_DAY_H = new THREE.Color(0xd5ebf6);
+const SKY_GOLD_Z = new THREE.Color(0x6d92c4);
+const SKY_GOLD_H = new THREE.Color(0xf0a05a);
+const SKY_SET_Z = new THREE.Color(0x3a4e86);
+const SKY_SET_H = new THREE.Color(0xe36b3c);
+const SKY_NIGHT_Z = new THREE.Color(0x10182e);
+const SKY_NIGHT_H = new THREE.Color(0x1c3050);
+const SKY_AFTER_H = new THREE.Color(0xc45a48);
+const _zenith = new THREE.Color();
+const _horizon = new THREE.Color();
+const _below = new THREE.Color();
+const _tmp = new THREE.Color();
+const _sunGlow = new THREE.Color(0xfff1c2);
+const _moonGlow = new THREE.Color(0xe7eeff);
+const _moonZen = new THREE.Color(0x355888);
+const _goldHot = new THREE.Color(0xff7a32);
+const _seaBelow = new THREE.Color(0x7ea4b8);
+const _sunDir = new THREE.Vector3();
+const _moonDir = new THREE.Vector3();
+
+function paintSky(sky, sunPos, moonPos, sunAlt, moonAlt) {
   const pos = sky.geo.attributes.position;
   const col = sky.geo.attributes.color;
-  const zenith = new THREE.Color(0x8ec4ee);
-  const night = new THREE.Color(0x1a2744);
-  zenith.lerp(night, clamp01(0.62 - sunH) / 0.62);
-  if (sunH < 0.55) zenith.lerp(new THREE.Color(0x355888), moonH * (0.55 - sunH) * 0.8);
-  const horizon = new THREE.Color(0xf3d4ae);
-  horizon.lerp(new THREE.Color(0xc5dbe8), clamp01(sunH * 0.9));
-  if (sunH < 0.42) horizon.lerp(new THREE.Color(0xe48948), ((0.42 - sunH) / 0.42) * 0.7);
-  const below = horizon.clone().lerp(new THREE.Color(0x7ea4b8), 0.35);
-  sky.horizon.copy(horizon);
-  sky.zenith.copy(zenith);
+  const day = smoothstep(0.08, 0.72, sunAlt);
+  const gold = smoothstep(0.55, 0.08, sunAlt) * smoothstep(-0.05, 0.22, sunAlt);
+  const setting = smoothstep(0.18, -0.02, sunAlt) * smoothstep(-0.28, -0.02, sunAlt);
+  const night = smoothstep(0.12, -0.16, sunAlt);
+  _zenith.copy(SKY_DAY_Z).lerp(SKY_GOLD_Z, gold).lerp(SKY_SET_Z, setting).lerp(SKY_NIGHT_Z, night);
+  if (night > 0.2) _zenith.lerp(_moonZen, clamp01(moonAlt) * night * 0.35);
+  _horizon.copy(SKY_DAY_H).lerp(SKY_GOLD_H, Math.max(gold, setting * 0.85));
+  _horizon.lerp(SKY_SET_H, setting * 0.65);
+  _horizon.lerp(SKY_AFTER_H, smoothstep(0.05, -0.18, sunAlt) * 0.55);
+  _horizon.lerp(SKY_NIGHT_H, night);
+  _below.copy(_horizon).lerp(night > 0.5 ? SKY_NIGHT_Z : _seaBelow, 0.35);
+  sky.horizon.copy(_horizon);
+  sky.zenith.copy(_zenith);
   const center = sky.mesh.position;
-  const sunDir = sunPos.clone().sub(center).normalize();
-  const moonDir = moonPos.clone().sub(center).normalize();
-  const tmp = new THREE.Color();
-  const sunGlow = new THREE.Color(0xfff1c2);
-  const moonGlow = new THREE.Color(0xe7eeff);
+  _sunDir.copy(sunPos).sub(center).normalize();
+  _moonDir.copy(moonPos).sub(center).normalize();
+  _sunGlow.set(0xfff1c2).lerp(_goldHot, 1 - day);
+  const sunGlowK = (0.22 + clamp01(sunAlt) * 0.45) * smoothstep(-0.2, 0.05, sunAlt);
+  const moonGlowK = smoothstep(-0.05, 0.4, moonAlt) * (0.12 + night * 0.5);
   for (let i = 0; i < pos.count; i++) {
     const dx = pos.getX(i);
     const dy = pos.getY(i);
@@ -1492,32 +1638,32 @@ function paintSky(sky, sunPos, moonPos, sunH, moonH) {
     const len = Math.hypot(dx, dy, dz) || 1;
     const elev = dy / len;
     const t = clamp01((elev + 0.02) / 0.72);
-    if (elev < 0) tmp.copy(below);
-    else tmp.copy(horizon).lerp(zenith, Math.pow(t, 0.85));
-    const dotS = (dx * sunDir.x + dy * sunDir.y + dz * sunDir.z) / len;
-    const dotM = (dx * moonDir.x + dy * moonDir.y + dz * moonDir.z) / len;
-    if (dotS > 0) tmp.lerp(sunGlow, Math.pow(dotS, 14) * (0.35 + sunH * 0.55));
-    if (dotM > 0) tmp.lerp(moonGlow, Math.pow(dotM, 18) * moonH * 0.45);
-    col.setXYZ(i, tmp.r, tmp.g, tmp.b);
+    if (elev < 0) _tmp.copy(_below);
+    else _tmp.copy(_horizon).lerp(_zenith, Math.pow(t, 0.85));
+    const dotS = (dx * _sunDir.x + dy * _sunDir.y + dz * _sunDir.z) / len;
+    const dotM = (dx * _moonDir.x + dy * _moonDir.y + dz * _moonDir.z) / len;
+    if (dotS > 0) _tmp.lerp(_sunGlow, Math.pow(dotS, 10) * sunGlowK);
+    if (dotM > 0) _tmp.lerp(_moonGlow, Math.pow(dotM, 16) * moonGlowK);
+    col.setXYZ(i, _tmp.r, _tmp.g, _tmp.b);
   }
   col.needsUpdate = true;
 }
 
 function buildStars() {
   const positions = [];
-  for (let i = 0; i < 70; i++) {
+  for (let i = 0; i < 150; i++) {
     const theta = hash(i, 2) * Math.PI * 2;
-    const phi = 0.15 + hash(i, 9) * 0.7;
-    const r = 700;
+    const phi = 0.06 + hash(i, 9) * 0.62;
+    const r = 620;
     const y = Math.cos(phi) * r;
-    const xz = Math.sin(phi) * r;
-    positions.push(40 + Math.cos(theta) * xz, 30 + y * 0.45, 50 + Math.sin(theta) * xz);
+    const xz = Math.sin(phi) * r * 0.85;
+    positions.push(40 + Math.cos(theta) * xz, 40 + y * 0.42, 36 + Math.sin(theta) * xz);
   }
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
   const mat = new THREE.PointsMaterial({
     color: 0xfff8ea,
-    size: 1.7,
+    size: 1.35,
     sizeAttenuation: false,
     transparent: true,
     opacity: 0,
@@ -1533,74 +1679,93 @@ function buildStars() {
 function buildOrb(color, radius, map, glowScale) {
   const g = new THREE.Group();
   const sphere = new THREE.Mesh(new THREE.SphereGeometry(radius, 20, 16), new THREE.MeshBasicMaterial({
-    color, toneMapped: false, fog: false, depthWrite: false
+    color, toneMapped: false, fog: false, depthWrite: false, depthTest: true
   }));
   const sprite = new THREE.Sprite(new THREE.SpriteMaterial({
     map,
     transparent: true,
     blending: THREE.AdditiveBlending,
     depthWrite: false,
+    depthTest: true,
     fog: false,
     toneMapped: false
   }));
   sprite.scale.set(glowScale, glowScale, glowScale);
   sprite.renderOrder = 4;
   sphere.renderOrder = 4;
+  sphere.frustumCulled = false;
+  sprite.frustumCulled = false;
+  g.frustumCulled = false;
   g.add(sphere, sprite);
   return g;
 }
 
-function placeBody(group, s, side, camera, cam) {
-  const t = clamp01(s);
-  const elev = Math.sin(Math.PI * t);
-  const swing = (t - 0.5) * 2;
-  const narrow = (camera.aspect || 1) < 0.95;
-  let ndcX;
-  let ndcY;
-  if (narrow) {
-    // Right of the shore menu. Stacked so the discs stay apart on a tall phone.
-    if (side > 0) {
-      ndcX = 0.40 + swing * 0.16;
-      ndcY = 0.20 + elev * 0.40;
-    } else {
-      ndcX = 0.16 + swing * 0.06;
-      ndcY = 0.06 + elev * 0.28;
-    }
-  } else if (side > 0) {
-    ndcX = 0.08 + swing * 0.40;
-    ndcY = 0.10 + elev * 0.50;
+/* Slider 0 is the eastern rise (left horizon), 0.5 is zenith, 1 is the western set.
+   alt is negative below the horizon so tide pull stays weak there and the sky can go to night. */
+function celestial(t) {
+  const u = clamp01(t);
+  const lift = Math.sin(Math.PI * u);
+  const across = -Math.cos(Math.PI * u);
+  const alt = lift * 1.32 - 0.32;
+  return { lift, across, alt };
+}
+
+function screenArc(t, side, w, h) {
+  const c = celestial(t);
+  const narrow = h > w * 1.05;
+  const marginX = narrow ? 42 : 156;
+  const gap = narrow ? 20 : 36;
+  const mid = w * 0.5;
+  const half = Math.max(40, mid - marginX - gap);
+  const x = mid + c.across * half + (side > 0 ? gap : -gap);
+  const zenithY = narrow ? 124 : 116;
+  const horizonY = narrow ? 214 : 188;
+  let y = horizonY + (zenithY - horizonY) * c.lift;
+  const bury = c.lift < 0.1 ? Math.pow((0.1 - c.lift) / 0.1, 1.15) * (narrow ? 64 : 82) : 0;
+  y += bury;
+  if (side < 0) y -= 5 * c.lift;
+  return {
+    x, y, alt: c.alt, lift: c.lift, across: c.across,
+    radius: narrow ? 17 : 30,
+    buried: bury > 10
+  };
+}
+
+function placeBody(group, s, side, camera, cam, viewW, viewH, terrainMesh) {
+  const arc = screenArc(s, side, Math.max(1, viewW), Math.max(1, viewH));
+  const ndcX = (arc.x / viewW) * 2 - 1;
+  const ndcY = 1 - (arc.y / viewH) * 2;
+  _eye.set(ndcX, ndcY, 0.5).unproject(camera);
+  _dir.copy(_eye).sub(camera.position);
+  if (_dir.lengthSq() < 1e-8) _dir.set(0, 0.2, -1);
+  _dir.normalize();
+  // The far shore is fogged into the sky, so a disc only shows if it sits in
+  // front of that ground. Near the horizon it drops behind the headland.
+  let hitD = 2000;
+  if (terrainMesh) {
+    _raycaster.set(camera.position, _dir);
+    _raycaster.far = 1800;
+    const hits = _raycaster.intersectObject(terrainMesh, false);
+    if (hits.length) hitD = hits[0].distance;
+  }
+  // Below the horizon the disc sits behind the headland. In the open sky it
+  // stays in front of the fogged shore so the arc stays readable.
+  let dist;
+  if (arc.buried && hitD < 420) {
+    dist = hitD + (arc.lift < 0.05 ? 18 : 3);
+    group.visible = arc.lift > 0.045;
   } else {
-    ndcX = -0.20 - swing * 0.26;
-    ndcY = 0.18 + elev * 0.40;
+    dist = Math.min(128, Math.max(68, hitD * 0.62));
+    if (dist > hitD - 12) dist = Math.max(56, hitD - 16);
+    group.visible = true;
   }
-  const eye = _eye.copy(camera.position);
-  // Fall back to the orbit pose if the camera has not been placed yet.
-  if (eye.lengthSq() < 1) {
-    const cp = Math.cos(cam.pitch);
-    const sp = Math.sin(cam.pitch);
-    eye.set(
-      cam.target.x + Math.sin(cam.yaw) * cam.dist * cp,
-      cam.target.y + cam.dist * sp,
-      cam.target.z + Math.cos(cam.yaw) * cam.dist * cp
-    );
-  }
-  _z.copy(eye).sub(cam.target);
-  if (_z.lengthSq() < 1e-6) _z.set(0, 0.4, 1);
-  _z.normalize();
-  _x.crossVectors(_up, _z);
-  if (_x.lengthSq() < 1e-6) _x.set(1, 0, 0);
-  _x.normalize();
-  _y.crossVectors(_z, _x).normalize();
+  group.position.copy(camera.position).addScaledVector(_dir, dist);
   const vFov = camera.fov * Math.PI / 180;
-  const hFov = 2 * Math.atan(Math.tan(vFov / 2) * Math.max(0.2, camera.aspect || 1));
-  const vx = Math.tan(hFov / 2) * ndcX;
-  const vy = Math.tan(vFov / 2) * ndcY;
-  _dir.set(0, 0, 0).addScaledVector(_x, vx).addScaledVector(_y, vy).addScaledVector(_z, -1).normalize();
-  // Close to the camera, so the disc sits in the open sky instead of
-  // burying itself in the far shore along a downward view ray.
-  group.position.copy(eye).addScaledVector(_dir, narrow ? 58 : 78);
-  const sc = (narrow ? 0.78 : 1) * (0.9 + elev * 0.28);
-  group.scale.setScalar(sc);
+  const baseR = side > 0 ? 2.15 : 1.7;
+  const worldR = dist * Math.tan(vFov / 2) * ((arc.radius * 2) / Math.max(1, viewH));
+  group.scale.setScalar(Math.max(0.2, worldR / baseR));
+  group.userData.alt = arc.alt;
+  group.userData.px = { x: arc.x, y: arc.y, r: arc.radius, hit: hitD, dist, vis: group.visible };
   return _dir;
 }
 

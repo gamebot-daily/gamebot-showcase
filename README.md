@@ -9,7 +9,7 @@ A public showcase of hobby games I'm building and learning from, with help from 
 Playable HTML5 mobile games, each on its own page:
 
 - [Abyss Angler 3D](https://gamebot-daily.github.io/gamebot-showcase/games/abyss-angler/?v=aa3-p1) – a Three.js descent through five ocean zones. Dodge fish on the way down, snag them on the way up, and tap the haul out of the air
-- [Tidekeeper](https://gamebot-daily.github.io/gamebot-showcase/games/tidekeeper/?v=tk-3d2) – a full-screen 3D coastal diorama. Move the moon and the sun from a neap tide to a king tide. Four shores: ride the flood, ebb past a headland, float over a shoal, and let the tide cut a channel through a sandbar
+- [Tidekeeper](https://gamebot-daily.github.io/gamebot-showcase/games/tidekeeper/?v=tk-3d3) – a full-screen 3D coastal diorama. Move the moon and the sun from a neap tide to a king tide. Four shores: ride the flood, ebb past a headland, float over a shoal, and let the tide cut a channel through a sandbar
 - [Orbit Golf](https://gamebot-daily.github.io/gamebot-showcase/games/orbit-golf/) – space mini golf with planet gravity
 - [Kagenawa](https://gamebot-daily.github.io/gamebot-showcase/games/kagenawa/) – ink-rope ninja swing platformer
 - [Starlight Flippers](https://gamebot-daily.github.io/gamebot-showcase/games/starlight-flippers/) – art-deco neon pinball
