@@ -1,6 +1,6 @@
 /* Tidekeeper shores. sim.js owns the water. scene.js draws it.
    st.pieces stays on the sim state for sandbags, sluices, seawalls, and a tidal mill. */
-import { createView } from './scene.js?v=tk-3d4';
+import { createView } from './scene.js?v=tk-3d5';
 
 const core = window.TKCore;
 const levels = window.TK_LEVELS;
@@ -289,7 +289,7 @@ function frame(now) {
 $('boot').hidden = true;
 
 window.TK = {
-  version: 'tk-3d4',
+  version: 'tk-3d5',
   core,
   levels,
   level: () => level(),
