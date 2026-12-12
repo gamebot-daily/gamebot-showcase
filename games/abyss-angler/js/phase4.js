@@ -2,10 +2,10 @@
    Treasure dive, ambush fish, and frenzy schools live in the sim. */
 
 import {
-  ACHIEVEMENTS, PERK_KEYS, PERKS, TRAPS, perkValue, sweetFor
-} from './data.js?v=aa3-p4';
-import { saveGame } from './save.js?v=aa3-p4';
-import { setSweetBand } from './phase2.js?v=aa3-p4';
+  ACHIEVEMENTS, PERK_KEYS, PERKS, TRAPS, isRegionOpen, perkValue, sweetFor
+} from './data.js?v=aa3-p5';
+import { saveGame } from './save.js?v=aa3-p5';
+import { setSweetBand } from './phase2.js?v=aa3-p5';
 
 export function applyPerks(save) {
   if (!save.perks) save.perks = { drop: 0, sweet: 0, chest: 0, trapSlot: 0, trapYield: 0 };
@@ -90,7 +90,9 @@ export function deployTrap(save, kind) {
   const def = TRAPS.find(t => t.id === kind);
   if (!def) return { ok: false, reason: 'missing' };
   if (!Array.isArray(save.traps)) save.traps = [];
-  if (!save.zones.includes(def.zone)) return { ok: false, reason: 'zone', name: def.name };
+  if (def.region) {
+    if (!isRegionOpen(save, def.region)) return { ok: false, reason: 'region', name: def.name };
+  } else if (!save.zones.includes(def.zone)) return { ok: false, reason: 'zone', name: def.name };
   if (save.traps.length >= trapSlots(save)) return { ok: false, reason: 'slots', name: def.name };
   if ((save.coins | 0) < def.cost) return { ok: false, reason: 'coins', name: def.name, cost: def.cost };
   save.coins -= def.cost;
@@ -99,6 +101,7 @@ export function deployTrap(save, kind) {
     uid: save.trapSeq,
     kind: def.id,
     zone: def.zone,
+    region: def.region || '',
     castAt: save.casts | 0,
     needCasts: def.casts,
     placedAt: Date.now(),
