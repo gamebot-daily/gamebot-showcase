@@ -1,5 +1,5 @@
-const CACHE='tidekeeper-tk-sail2';
-const ASSETS=['./','index.html','game.html','game.html?v=tk-sail2','sim.js','sim.js?v=tk-sail2','levels.js','levels.js?v=tk-sail2','sail.js','sail.js?v=tk-sail2','scene.js','scene.js?v=tk-sail2','main.js','main.js?v=tk-sail2','vendor/three.module.min.js','vendor/three.module.min.js?v=tk-sail2','manifest.webmanifest','icon-192.png','icon-512.png','icon-maskable-512.png','apple-touch-icon.png','../../styles.css?v=play-fill','../../favicon.svg'];
+const CACHE='tidekeeper-tk-sail3';
+const ASSETS=['./','index.html','game.html','game.html?v=tk-sail3','sim.js','sim.js?v=tk-sail3','levels.js','levels.js?v=tk-sail3','sail.js','sail.js?v=tk-sail3','scene.js','scene.js?v=tk-sail3','main.js','main.js?v=tk-sail3','vendor/three.module.min.js','vendor/three.module.min.js?v=tk-sail3','manifest.webmanifest','icon-192.png','icon-512.png','icon-maskable-512.png','apple-touch-icon.png','../../styles.css?v=play-fill','../../favicon.svg'];
 self.addEventListener('install',e=>{e.waitUntil(caches.open(CACHE).then(c=>Promise.all(ASSETS.map(a=>c.add(a).catch(()=>{})))).then(()=>self.skipWaiting()))});
 self.addEventListener('activate',e=>{e.waitUntil(caches.keys().then(ks=>Promise.all(ks.filter(k=>k.startsWith('tidekeeper-')&&k!==CACHE).map(k=>caches.delete(k)))).then(()=>self.clients.claim()))});
 // Network first, so a fresh deploy always wins; cache is only the offline fallback.

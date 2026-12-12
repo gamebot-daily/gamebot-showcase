@@ -98,6 +98,7 @@ function create(level,core,saved){
     run.loot.push({id:'w'+i,kind:'chest',x:p.x,z:p.y,value:w.value|0,alive:true,hot:false,flying:false,flyT:0,bed:g,yaw:w.yaw||0});
   });
   apply(run);
+  run.obstacles=obstaclesFor(level,core);
   syncHot(run);
   publish(run);
   return run;
@@ -127,11 +128,50 @@ function syncCycle(run,level){
 
 function depth(st,core,x,y){return core.depthAt(st,x,y)}
 
-function clearance(st,core,x,y){
-  var d=depth(st,core,x,y);
-  d=Math.min(d,depth(st,core,x+0.9,y),depth(st,core,x-0.9,y));
-  d=Math.min(d,depth(st,core,x,y+0.9),depth(st,core,x,y-0.9));
-  return d;
+/* Keel footprint stays in water at least `draft` deep. The raised stem
+   may overhang a beach; it must not pass through the dock or a rock. */
+var KEEL_FWD=1.55,KEEL_AFT=1.35,KEEL_BEAM=1.12;
+var HULL_FWD=4.55,HULL_AFT=2.9,HULL_BEAM=1.32;
+var SHORE_ROCKS=[
+  [14,78,1.15,0.95],
+  [18,86,0.9,0.78],
+  [66,84,1.05,0.9],
+  [10,28,1.2,1.05],
+  [30,54,0.85,0.72],
+  [74,24,1.1,0.95]
+];
+
+function obstaclesFor(level,core){
+  var h=harborOf(level,core);
+  var z=h.y-0.2;
+  var rocks=[];
+  for(var i=0;i<SHORE_ROCKS.length;i++){
+    var p=SHORE_ROCKS[i];
+    var rad=0.62*Math.max(p[2],p[3])+0.18;
+    rocks.push({x:p[0],z:p[1],r:rad});
+  }
+  return {
+    dock:{x0:h.x-14,x1:h.x-1.5,z0:z-1.22,z1:z+1.22},
+    rocks:rocks
+  };
+}
+
+function hullPoints(x,y,hd,fwd,aft,beam){
+  var fx=Math.sin(hd),fz=Math.cos(hd);
+  var rx=-fz,rz=fx;
+  var pts=[
+    [x,y],
+    [x+fx*fwd,y+fz*fwd],
+    [x-fx*aft,y-fz*aft],
+    [x+rx*beam,y+rz*beam],
+    [x-rx*beam,y-rz*beam]
+  ];
+  var fs=[0.62,0.62], as=[0.5,0.5], bs=[0.78,-0.78];
+  for(var i=0;i<2;i++){
+    pts.push([x+fx*fwd*fs[0]+rx*beam*bs[i],y+fz*fwd*fs[0]+rz*beam*bs[i]]);
+    pts.push([x-fx*aft*as[0]+rx*beam*bs[i]*0.85,y-fz*aft*as[0]+rz*beam*bs[i]*0.85]);
+  }
+  return pts;
 }
 
 function gradient(st,core,x,y){
@@ -161,21 +201,137 @@ function clampBoat(b,core){
   if(b.y>maxY){b.y=maxY;if(b.vy>0)b.vy=0}
 }
 
+function escapeDir(st,core,x,y){
+  var g=gradient(st,core,x,y);
+  if(g.x||g.y)return g;
+  // Flat shoal: look far enough to see the channel on either side of a reef.
+  var best={x:0,y:-1},bd=-1e9;
+  var radii=[2.4,4.8,8];
+  for(var r=0;r<radii.length;r++){
+    for(var k=0;k<12;k++){
+      var a=k*Math.PI/6;
+      var d=depth(st,core,x+Math.cos(a)*radii[r],y+Math.sin(a)*radii[r]);
+      if(d>bd){bd=d;best={x:Math.cos(a),y:Math.sin(a)}}
+    }
+  }
+  return best;
+}
+
+function boundsHit(x,y,core){
+  var min=core.DX*0.7;
+  var maxX=core.DX*(core.C-0.7);
+  var maxY=core.DX*(core.R-0.7);
+  var nx=0,ny=0,pen=0;
+  if(x<min){nx=1;pen=min-x}
+  else if(x>maxX){nx=-1;pen=x-maxX}
+  if(y<min&&(min-y)>pen){nx=0;ny=1;pen=min-y}
+  else if(y>maxY&&(y-maxY)>pen){nx=0;ny=-1;pen=y-maxY}
+  if(pen<=0)return null;
+  return {pen:pen,nx:nx,ny:ny,soft:pen,solid:true};
+}
+
+function dockHit(x,y,dock){
+  if(!dock||x<dock.x0||x>dock.x1||y<dock.z0||y>dock.z1)return null;
+  var dl=x-dock.x0,dr=dock.x1-x,db=y-dock.z0,dt=dock.z1-y;
+  var m=dl,nx=-1,ny=0;
+  if(dr<m){m=dr;nx=1;ny=0}
+  if(db<m){m=db;nx=0;ny=-1}
+  if(dt<m){m=dt;nx=0;ny=1}
+  return {pen:m+0.04,nx:nx,ny:ny,soft:m+0.04,solid:true};
+}
+
+function rockHit(x,y,rocks){
+  var worst=null;
+  for(var i=0;i<rocks.length;i++){
+    var r=rocks[i];
+    var dx=x-r.x,dy=y-r.z,dist=hypot(dx,dy);
+    if(dist>=r.r)continue;
+    var pen=r.r-dist+0.04;
+    var inv=dist>0.05?1/dist:1;
+    var hit={pen:pen,nx:(dx*inv)||1,ny:dy*inv,soft:pen,solid:true};
+    if(!worst||hit.pen>worst.pen)worst=hit;
+  }
+  return worst;
+}
+
+function consider(worst,hit){
+  if(!hit)return worst;
+  if(!worst||hit.pen>worst.pen)return hit;
+  return worst;
+}
+
+function hullHit(st,core,x,y,hd,draft,obs){
+  var worst=null;
+  var keel=hullPoints(x,y,hd,KEEL_FWD,KEEL_AFT,KEEL_BEAM);
+  for(var i=0;i<keel.length;i++){
+    var px=keel[i][0],py=keel[i][1];
+    var d=depth(st,core,px,py);
+    if(d<draft){
+      var n=escapeDir(st,core,px,py);
+      var deficit=draft-d;
+      worst=consider(worst,{
+        pen:Math.min(1.2,deficit*1.35+0.03),
+        nx:n.x,ny:n.y,soft:deficit,solid:false
+      });
+    }
+    worst=consider(worst,dockHit(px,py,obs.dock));
+    worst=consider(worst,rockHit(px,py,obs.rocks));
+  }
+  var hull=hullPoints(x,y,hd,HULL_FWD,HULL_AFT,HULL_BEAM);
+  for(var j=0;j<hull.length;j++){
+    worst=consider(worst,dockHit(hull[j][0],hull[j][1],obs.dock));
+    worst=consider(worst,rockHit(hull[j][0],hull[j][1],obs.rocks));
+    worst=consider(worst,boundsHit(hull[j][0],hull[j][1],core));
+  }
+  return worst;
+}
+
+function stripInto(b,nx,ny){
+  var into=-(b.vx*nx+b.vy*ny);
+  if(into>0){b.vx+=nx*into;b.vy+=ny*into}
+}
+
+function slideOnce(b,st,core,dt,draft,obs){
+  var hit=hullHit(st,core,b.x+b.vx*dt,b.y+b.vy*dt,b.hd,draft,obs);
+  if(!hit){b.x+=b.vx*dt;b.y+=b.vy*dt;return}
+  stripInto(b,hit.nx,hit.ny);
+  var slip=Math.max(0,1-1.15*dt);
+  b.vx*=slip;b.vy*=slip;
+  if(!hullHit(st,core,b.x+b.vx*dt,b.y+b.vy*dt,b.hd,draft,obs)){
+    b.x+=b.vx*dt;b.y+=b.vy*dt;return
+  }
+  if(!hullHit(st,core,b.x+b.vx*dt,b.y,b.hd,draft,obs)){b.x+=b.vx*dt;b.vy*=0.35;return}
+  if(!hullHit(st,core,b.x,b.y+b.vy*dt,b.hd,draft,obs)){b.y+=b.vy*dt;b.vx*=0.35;return}
+  b.vx*=0.2;b.vy*=0.2;
+}
+
+function freeEmbedded(b,st,core,dt,draft,obs){
+  var hit=hullHit(st,core,b.x,b.y,b.hd,draft,obs);
+  if(!hit||hit.soft<0.06)return;
+  var dir=hit.solid?{x:hit.nx,y:hit.ny}:escapeDir(st,core,b.x,b.y);
+  var push=Math.min(2.1,0.85+Math.min(hit.soft,1.2)*0.9);
+  var nx=b.x+dir.x*push*dt;
+  var ny=b.y+dir.y*push*dt;
+  var h2=hullHit(st,core,nx,ny,b.hd,draft,obs);
+  // A flat shoal does not get deeper in one small step. Keep walking toward
+  // the channel as long as the overlap does not grow, and never into a solid.
+  if(h2&&h2.solid&&(!hit.solid||h2.soft>hit.soft+0.01))return;
+  if(!h2||h2.soft<=hit.soft+0.015){
+    b.x=nx;b.y=ny;
+    stripInto(b,dir.x,dir.y);
+  }
+}
+
 function tryMove(run,core,dt){
   var st=run.st,b=st.boats[0],draft=run.draft;
-  var minC=draft*0.5;
-  var nx=b.x+b.vx*dt,ny=b.y+b.vy*dt;
-  if(clearance(st,core,nx,ny)>=minC){b.x=nx;b.y=ny;clampBoat(b,core);return}
-  var g=gradient(st,core,b.x,b.y);
-  var into=b.vx*-g.x+b.vy*-g.y;
-  if(into>0){b.vx+=g.x*into;b.vy+=g.y*into}
-  var slip=Math.max(0,1-1.6*dt);
-  b.vx*=slip;b.vy*=slip;
-  var sx=b.x+b.vx*dt,sy=b.y+b.vy*dt;
-  if(clearance(st,core,sx,sy)>=minC*0.92){b.x=sx;b.y=sy;clampBoat(b,core);return}
-  if(clearance(st,core,b.x+b.vx*dt,b.y)>=minC*0.88)b.x+=b.vx*dt;else b.vx*=0.42;
-  if(clearance(st,core,b.x,b.y+b.vy*dt)>=minC*0.88)b.y+=b.vy*dt;else b.vy*=0.42;
-  if(clearance(st,core,b.x,b.y)<draft*0.3){b.x+=g.x*3.4*dt;b.y+=g.y*3.4*dt}
+  var obs=run.obstacles;
+  if(!obs)obs=obstaclesFor({harbor:st.harbor},core);
+  var steps=1;
+  var travel=hypot(b.vx,b.vy)*dt;
+  if(travel>0.4)steps=Math.ceil(travel/0.4);
+  var sub=dt/steps;
+  for(var s=0;s<steps;s++)slideOnce(b,st,core,sub,draft,obs);
+  freeEmbedded(b,st,core,dt,draft,obs);
   clampBoat(b,core);
 }
 
@@ -191,7 +347,8 @@ function drive(run,input,dt,core){
   var pen=0;
   if(throttle>0&&bow<gate){
     pen=clamp01((gate-bow)/0.55);
-    throttle*=1-pen;
+    // Shed way as the bow meets a shoal, but keep enough throttle to slide.
+    throttle*=1-pen*0.65;
   }
   var shallow=center<draft?clamp01((draft-center)/draft):0;
   if(pen>0.25)shallow=Math.max(shallow,pen);
@@ -234,17 +391,11 @@ function drive(run,input,dt,core){
   var vk=1-Math.exp(-align*dt);
   b.vx+=(tx-b.vx)*vk;
   b.vy+=(ty-b.vy)*vk;
-  if(center<draft*0.82){
-    var g=gradient(run.st,core,b.x,b.y);
-    var push=Math.min(16,(draft*0.82-center)*8);
-    b.vx+=g.x*push*dt;
-    b.vy+=g.y*push*dt;
-  }
   tryMove(run,core,dt);
   center=depth(run.st,core,b.x,b.y);
-  b.grounded=center<0.26;
+  b.grounded=center<draft*0.48;
   var sp=hypot(b.vx,b.vy);
-  if(center<0.32&&sp<0.85)run.groundedT+=dt;
+  if(center<draft*0.72&&sp<0.85)run.groundedT+=dt;
   else run.groundedT=Math.max(0,run.groundedT-dt*3);
 }
 
