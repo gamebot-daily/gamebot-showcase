@@ -1,7 +1,7 @@
-/* Tidekeeper bay sim (tk-s1).
+/* Tidekeeper bay sim.
    A 2D height-field: water pressure through cell edges, sediment that
    erodes in fast water and settles in slow or shallow water.
-   Deterministic: no randomness. The 2.5D view reads this field; it does not
+   Deterministic: no randomness. The view reads this field; it does not
    own the water.
    st.pieces is reserved for Step 3 (sandbag, sluice, seawall, tidal mill).
    An empty list leaves the bay unchanged. */

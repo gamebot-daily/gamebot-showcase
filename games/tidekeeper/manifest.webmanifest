@@ -1,8 +1,8 @@
 {
   "name": "Tidekeeper: Coral Bay",
   "short_name": "Tidekeeper",
-  "description": "Drag the moon and the sun to pull the tide across a coastal diorama.",
-  "start_url": "./game.html?v=tk-s1",
+  "description": "Raise the moon and ride the flood into the cove.",
+  "start_url": "./game.html?v=tk-3d1",
   "scope": "./",
   "id": "./",
   "display": "fullscreen",
@@ -10,7 +10,7 @@
     "fullscreen",
     "standalone"
   ],
-  "orientation": "portrait",
+  "orientation": "any",
   "background_color": "#1d2b64",
   "theme_color": "#1d2b64",
   "categories": [

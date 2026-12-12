@@ -1,7 +1,8 @@
-/* Tidekeeper starter shores (tk-s1). Four bays.
+/* Tidekeeper shores. Four bays live here so later steps can add them;
+   the visual prototype plays shore 1 only.
    Heights are ledges: neighbor bed gaps stay above the slump threshold so
-   bars and beaches hold their shape, while the 2.5D view interpolates the
-   steps into slopes. Gameplay water is the deep channel. */
+   bars and beaches hold their shape, while the view smooths the steps
+   into slopes. Gameplay water is the deep channel. */
 var TK_LEVELS=(function(){
 var C=20,R=26,N=C*R;
 

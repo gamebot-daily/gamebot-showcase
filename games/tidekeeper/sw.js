@@ -1,5 +1,5 @@
-const CACHE='tidekeeper-tk-s1';
-const ASSETS=['./','index.html','game.html','game.html?v=tk-s1','sim.js','sim.js?v=tk-s1','levels.js','levels.js?v=tk-s1','view.js','view.js?v=tk-s1','manifest.webmanifest','icon-192.png','icon-512.png','icon-maskable-512.png','apple-touch-icon.png','../../styles.css?v=play-fill','../../favicon.svg'];
+const CACHE='tidekeeper-tk-3d1';
+const ASSETS=['./','index.html','game.html','game.html?v=tk-3d1','sim.js','sim.js?v=tk-3d1','levels.js','levels.js?v=tk-3d1','scene.js','scene.js?v=tk-3d1','main.js','main.js?v=tk-3d1','vendor/three.module.min.js','vendor/three.module.min.js?v=tk-3d1','manifest.webmanifest','icon-192.png','icon-512.png','icon-maskable-512.png','apple-touch-icon.png','../../styles.css?v=play-fill','../../favicon.svg'];
 self.addEventListener('install',e=>{e.waitUntil(caches.open(CACHE).then(c=>Promise.all(ASSETS.map(a=>c.add(a).catch(()=>{})))).then(()=>self.skipWaiting()))});
 self.addEventListener('activate',e=>{e.waitUntil(caches.keys().then(ks=>Promise.all(ks.filter(k=>k.startsWith('tidekeeper-')&&k!==CACHE).map(k=>caches.delete(k)))).then(()=>self.clients.claim()))});
 // Network first, so a fresh deploy always wins; cache is only the offline fallback.
