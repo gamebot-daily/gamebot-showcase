@@ -1,15 +1,16 @@
 import {
-  DIVE_RELICS, HAZARDS, LANE, LEGEND_SPAWNS, M2W, SPECIES, ZONES,
+  DIVE_RELICS, HAZARDS, LANE, LEGEND_SPAWNS, M2W, REGION_BOXES, REGION_CLAMS, REGION_HZ, REGION_RELICS, SPECIES, ZONES,
   dayKey, derbyTargets, hashString, medalFor, mulberry32, perkValue, rollWeight,
   unlockedDiveDepth, upgradeValue, zoneIndex
-} from './data.js?v=aa3-p4';
-import { creatureBounds } from './creatures.js?v=aa3-p4';
-import { applyCurrents, activeBoss, findChest, phase2, tickLureSkills } from './future.js?v=aa3-p4';
-import { saveGame } from './save.js?v=aa3-p4';
+} from './data.js?v=aa3-p5';
+import { creatureBounds } from './creatures.js?v=aa3-p5';
+import { applyCurrents, activeBoss, findChest, phase2, tickLureSkills } from './future.js?v=aa3-p5';
+import { saveGame } from './save.js?v=aa3-p5';
 import {
   clearField, installField, registerBosses, resetSkills, setSkillListener, stepTension, sweetBand, tensionPulse
-} from './phase2.js?v=aa3-p4';
-import { bumpContracts, refreshUnlocks, rollDerbyDay } from './phase3.js?v=aa3-p4';
+} from './phase2.js?v=aa3-p5';
+import { bumpContracts, refreshUnlocks, rollDerbyDay } from './phase3.js?v=aa3-p5';
+import { applyRegionField, beginSail } from './phase5.js?v=aa3-p5';
 
 const PLAY = new Set(['drop', 'descent', 'ascent', 'toss', 'dive', 'rise']);
 let seq = 1;
@@ -87,8 +88,18 @@ export function createSim(save, audio) {
     hitStop: 0,
     startDepth: 0,
     chestBonus: 0,
-    dive: null
+    dive: null,
+    region: 'atoll',
+    sail: null
   };
+
+  function activeRegion() {
+    return save.region || 'atoll';
+  }
+
+  function inRegion(sp) {
+    return !!sp && (sp.reg || 'atoll') === activeRegion();
+  }
 
   function popup(x, depth, text, color, size) {
     sim.texts.push({
@@ -155,8 +166,9 @@ export function createSim(save, audio) {
     sim.texts = [];
     sim.banner = null;
     sim.ambient = true;
+    sim.region = activeRegion();
     clearField();
-    const school = SPECIES.filter(s => s.z === 0 && !s.leg);
+    const school = SPECIES.filter(s => inRegion(s) && !s.leg).sort((a, b) => a.min - b.min).slice(0, 5);
     for (let i = 0; i < 8; i++) {
       const sp = school[i % school.length];
       const depth = rand(1.6, 7.5);
@@ -187,6 +199,7 @@ export function createSim(save, audio) {
   function buildWorld(maxDepth) {
     sim.fish = [];
     sim.coins = [];
+    sim.region = activeRegion();
     if (sim.tutorial) {
       buildTutorial(maxDepth);
       clearField();
@@ -201,13 +214,16 @@ export function createSim(save, audio) {
       if (y >= maxDepth - 1) break;
       const x = rand(-LANE + 0.35, LANE - 0.35);
       if (rngFn() < zone.hp && y > 10) {
+        const table = activeRegion() === 'atoll' ? zone.hz : (REGION_HZ[activeRegion()] || zone.hz);
         const bag = [];
-        for (const k in zone.hz) bag.push({ k, w: zone.hz[k] });
-        const h = HAZARDS[pickW(bag).k];
-        sim.fish.push(makeFish(h, x, y, rngFn() < 0.5 ? -1 : 1));
-        continue;
+        for (const k in table) if (table[k] > 0 && HAZARDS[k]) bag.push({ k, w: table[k] });
+        if (bag.length) {
+          const h = HAZARDS[pickW(bag).k];
+          sim.fish.push(makeFish(h, x, y, rngFn() < 0.5 ? -1 : 1));
+          continue;
+        }
       }
-      const cands = SPECIES.filter(s => y >= s.min && y <= s.max && !s.leg);
+      const cands = SPECIES.filter(s => inRegion(s) && y >= s.min && y <= s.max && !s.leg);
       if (!cands.length) continue;
       const s = pickW(cands);
       const dir = rngFn() < 0.5 ? -1 : 1;
@@ -258,18 +274,19 @@ export function createSim(save, audio) {
     for (const spot of LEGEND_SPAWNS) {
       if (spot.depth > maxDepth - 2) continue;
       const sp = SPECIES.find(s => s.id === spot.id);
-      if (!sp) continue;
+      if (!sp || !inRegion(sp)) continue;
       const fish = makeFish(sp, spot.x, spot.depth, spot.x > 0 ? -1 : 1, { home: spot.x, span: 0.42 });
       fish.boss = true;
       sim.fish.push(fish);
     }
     installField(sim, rngFn);
+    applyRegionField(sim);
     registerBosses(sim);
     sim.worldGen++;
   }
 
   function spawnFrenzy(depth) {
-    const pool = SPECIES.filter(s => !s.leg && !s.ambush && depth >= s.min && depth <= s.max);
+    const pool = SPECIES.filter(s => inRegion(s) && !s.leg && !s.ambush && depth >= s.min && depth <= s.max);
     if (!pool.length) return;
     const sp = pickW(pool);
     const cx = rand(-1.1, 1.1);
@@ -282,9 +299,11 @@ export function createSim(save, audio) {
   }
 
   function spawnAmbush(maxDepth) {
-    const sp = SPECIES.find(s => s.id === 'angler');
+    const pool = SPECIES.filter(s => inRegion(s) && s.ambush);
+    const sp = pool[0] || (activeRegion() === 'atoll' ? SPECIES.find(s => s.id === 'angler') : null);
     if (!sp) return;
-    for (const depth of [400, 640, 900, 1320, 1580]) {
+    const depths = activeRegion() === 'atoll' ? [400, 640, 900, 1320, 1580] : [180, 420, 760, 1100, 1500];
+    for (const depth of depths) {
       if (depth > maxDepth - 6) continue;
       const x = rand(-1.4, 1.4);
       const f = makeFish(sp, x, depth, x > 0 ? -1 : 1, { home: x, span: 0.55 });
@@ -305,6 +324,7 @@ export function createSim(save, audio) {
     sim.maxDepth = upgradeValue(save, 'line');
     sim.startDepth = perkValue(save, 'drop') || 0;
     sim.chestBonus = (save.perks && save.perks.chest) | 0;
+    sim.region = activeRegion();
   }
 
   function hookFish(f) {
@@ -1011,6 +1031,15 @@ export function createSim(save, audio) {
       if (sim.banner.t <= 0) sim.banner = null;
     }
     updateFish(dt);
+    if (sim.mode === 'sail') {
+      sim.modeT += dt;
+      if (sim.modeT >= 1.25) {
+        sim.mode = 'dock';
+        sim.modeT = 0;
+        audio.play('zone');
+      }
+      return;
+    }
     if (sim.mode === 'tension') {
       updateTension(dt);
       audio.setDepth(Math.max(0, sim.hook.depth));
@@ -1034,7 +1063,7 @@ export function createSim(save, audio) {
     if (PLAY.has(sim.mode)) return;
     audio.init();
     gear();
-    sim.tutorial = save.casts === 0;
+    sim.tutorial = save.casts === 0 && activeRegion() === 'atoll';
     sim.hook = { x: 0.1, depth: -4.6, tx: 0.1, vx: 0, vy: 1.5 };
     sim.hooked = [];
     sim.toss = [];
@@ -1164,7 +1193,10 @@ export function createSim(save, audio) {
   function buildDiveWorld(maxDepth) {
     sim.fish = [];
     sim.coins = [];
+    sim.region = activeRegion();
     installField(sim, rngFn);
+    applyRegionField(sim);
+    const reg = activeRegion();
     for (let y = 18; y < maxDepth - 3; y += rand(26, 42)) {
       const z = zoneIndex(y);
       const x = rand(-LANE + 0.45, LANE - 0.45);
@@ -1172,15 +1204,16 @@ export function createSim(save, audio) {
       if (roll < 0.22) {
         sim.coins.push({
           id: seq++, x, depth: y, v: 0, pearl: true, got: false,
-          kind: 'clam', name: 'Pearl Clam', coins: 12 + z * 8, pearls: 1
+          kind: 'clam', name: REGION_CLAMS[reg] || 'Pearl Clam', coins: 12 + z * 8, pearls: 1
         });
       } else if (roll < 0.38) {
         sim.coins.push({
           id: seq++, x, depth: y, v: 0, pearl: false, got: false,
-          kind: 'box', name: 'Shipwreck Strongbox', coins: 36 + z * 28, pearls: z >= 3 ? 2 : 1
+          kind: 'box', name: REGION_BOXES[reg] || 'Shipwreck Strongbox', coins: 36 + z * 28, pearls: z >= 3 ? 2 : 1
         });
       } else {
-        const names = DIVE_RELICS[Math.min(DIVE_RELICS.length - 1, z)] || DIVE_RELICS[0];
+        const regional = REGION_RELICS[reg];
+        const names = regional || DIVE_RELICS[Math.min(DIVE_RELICS.length - 1, z)] || DIVE_RELICS[0];
         const name = names[Math.floor(rngFn() * names.length)];
         sim.coins.push({
           id: seq++, x, depth: y, v: 0, pearl: false, got: false,
@@ -1188,16 +1221,20 @@ export function createSim(save, audio) {
         });
       }
     }
+    const hazard = reg === 'fjord' ? HAZARDS.ice : reg === 'ruins' ? HAZARDS.glyph : reg === 'caldera' ? HAZARDS.magma : HAZARDS.mine;
     for (let y = 36; y < maxDepth - 4; y += rand(58, 86)) {
-      sim.fish.push(makeFish(HAZARDS.mine, rand(-LANE + 0.4, LANE - 0.4), y, 1));
+      sim.fish.push(makeFish(hazard, rand(-LANE + 0.4, LANE - 0.4), y, 1));
     }
     if (maxDepth > 280) {
-      const angler = SPECIES.find(s => s.id === 'angler');
-      for (let y = 320; y < maxDepth - 6; y += rand(140, 190)) {
-        const x = rand(-1.5, 1.5);
-        const f = makeFish(angler, x, y, 1, { home: x, span: 1.1 });
-        f.predator = true;
-        sim.fish.push(f);
+      const lurkId = reg === 'fjord' ? 'beluga' : reg === 'ruins' ? 'relicang' : reg === 'caldera' ? 'brimshark' : 'angler';
+      const angler = SPECIES.find(s => s.id === lurkId);
+      if (angler) {
+        for (let y = 320; y < maxDepth - 6; y += rand(140, 190)) {
+          const x = rand(-1.5, 1.5);
+          const f = makeFish(angler, x, y, 1, { home: x, span: 1.1 });
+          f.predator = true;
+          sim.fish.push(f);
+        }
       }
     }
     sim.worldGen++;
@@ -1291,8 +1328,17 @@ export function createSim(save, audio) {
     for (const v of phase2.vents) {
       if (h.depth < v.min || h.depth > v.max) continue;
       if (Math.abs(h.x - (v.x || 0)) > (v.radius || 1)) continue;
+      if (v.cold) {
+        d.o2 -= 3 * dt;
+        if (sim.inv <= 0) {
+          popup(h.x, h.depth, 'Ice water', '#d7fbff', 15);
+          sim.inv = 0.7;
+          shake(0.16);
+        }
+        continue;
+      }
       const hot = String(v.color || '').indexOf('ff4') >= 0 || String(v.color || '').indexOf('ff6') >= 0;
-      d.o2 -= (hot ? 10 : 7) * dt;
+      d.o2 -= (hot ? 12 : 7) * dt;
       if (sim.inv <= 0) {
         popup(h.x, h.depth, hot ? 'Magma vent' : 'Vent heat', '#ff8d6a', 15);
         sim.inv = 0.7;
@@ -1345,7 +1391,8 @@ export function createSim(save, audio) {
         if (!hits(f)) continue;
         if (f.sp.id === 'mine' || (f.hz && !f.predator)) {
           if (f.sp.id === 'mine') f.dead = true;
-          const loss = d.o2Max * (f.sp.id === 'mine' ? 0.18 : 0.1);
+          const bite = f.sp.id === 'mine' ? 0.18 : f.sp.id === 'magma' ? 0.16 : f.sp.id === 'ice' ? 0.12 : 0.1;
+          const loss = d.o2Max * bite;
           d.o2 -= loss;
           sim.inv = 0.85;
           sim.hitStop = Math.max(sim.hitStop || 0, 0.09);
@@ -1443,6 +1490,22 @@ export function createSim(save, audio) {
     return true;
   }
 
+  function sailTo(id) {
+    if (PLAY.has(sim.mode) || sim.mode === 'sail' || sim.mode === 'tension') return { ok: false, reason: 'busy' };
+    const res = beginSail(save, id);
+    if (!res.ok) return res;
+    sim.sail = { id: res.id, name: res.name, from: res.from };
+    sim.region = res.id;
+    sim.mode = 'sail';
+    sim.modeT = 0;
+    sim.paused = false;
+    sim.dive = null;
+    sim.summary = null;
+    audio.play('splash');
+    buildAmbient();
+    return res;
+  }
+
   function surface() {
     const d = sim.dive;
     if (!d || (sim.mode !== 'dive' && sim.mode !== 'rise')) return false;
@@ -1495,6 +1558,7 @@ export function createSim(save, audio) {
     },
     startDive,
     surface,
+    sailTo,
     setBoost,
     togglePause() {
       if (!PLAY.has(sim.mode) && sim.mode !== 'tension') return false;

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { SIZE_K } from './data.js?v=aa3-p4';
+import { SIZE_K } from './data.js?v=aa3-p5';
 
 const geos = {};
 function geo(key, make) {

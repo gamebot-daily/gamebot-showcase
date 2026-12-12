@@ -1,13 +1,22 @@
 import * as THREE from 'three';
-import { LANE, M2W, ZONES, boatById, skinById, upgradeValue, zoneRgb } from './data.js?v=aa3-p4';
-import { buildCreature } from './creatures.js?v=aa3-p4';
-import { createFieldView } from './fieldview.js?v=aa3-p4';
-import { sweetBand } from './phase2.js?v=aa3-p4';
+import { LANE, M2W, ZONES, boatById, regionById, skinById, upgradeValue, zoneRgb } from './data.js?v=aa3-p5';
+import { buildCreature } from './creatures.js?v=aa3-p5';
+import { createFieldView } from './fieldview.js?v=aa3-p5';
+import { sweetBand } from './phase2.js?v=aa3-p5';
 
 const FOV = 58;
 const reduced = typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 function clamp(v, a, b) { return v < a ? a : v > b ? b : v; }
+function hexVec(hex, target) {
+  const h = String(hex || '#000000').replace('#', '');
+  target.set(
+    parseInt(h.slice(0, 2), 16) / 255,
+    parseInt(h.slice(2, 4), 16) / 255,
+    parseInt(h.slice(4, 6), 16) / 255
+  );
+  return target;
+}
 function mulberry32(a) {
   return function () {
     a |= 0; a = a + 0x6D2B79F5 | 0;
@@ -114,13 +123,21 @@ export function createWorld(canvas, save) {
   fill.position.set(-6, 2, -4);
   scene.add(fill);
 
+  const skyUniforms = {
+    uHor: { value: new THREE.Vector3(1.0, 0.62, 0.34) },
+    uMid: { value: new THREE.Vector3(0.55, 0.28, 0.48) },
+    uTop: { value: new THREE.Vector3(0.08, 0.14, 0.36) },
+    uGlow: { value: new THREE.Vector3(1.0, 0.72, 0.4) },
+    uDisc: { value: new THREE.Vector3(1.0, 0.96, 0.85) },
+    uSunDir: { value: new THREE.Vector3(0.62, 0.22, -0.28) }
+  };
   const sky = new THREE.Mesh(
     new THREE.SphereGeometry(240, 24, 16),
     new THREE.ShaderMaterial({
       side: THREE.BackSide,
       depthWrite: false,
       fog: false,
-      uniforms: {},
+      uniforms: skyUniforms,
       vertexShader: `
         varying vec3 vPos;
         void main() {
@@ -129,20 +146,23 @@ export function createWorld(canvas, save) {
         }
       `,
       fragmentShader: `
+        uniform vec3 uHor;
+        uniform vec3 uMid;
+        uniform vec3 uTop;
+        uniform vec3 uGlow;
+        uniform vec3 uDisc;
+        uniform vec3 uSunDir;
         varying vec3 vPos;
         void main() {
           vec3 n = normalize(vPos);
           float h = clamp(n.y * 0.5 + 0.5, 0.0, 1.0);
-          vec3 hor = vec3(1.0, 0.62, 0.34);
-          vec3 midc = vec3(0.55, 0.28, 0.48);
-          vec3 top = vec3(0.08, 0.14, 0.36);
-          vec3 col = mix(hor, midc, smoothstep(0.42, 0.58, h));
-          col = mix(col, top, smoothstep(0.5, 0.78, h));
-          vec3 sunDir = normalize(vec3(0.62, 0.22, -0.28));
+          vec3 col = mix(uHor, uMid, smoothstep(0.42, 0.58, h));
+          col = mix(col, uTop, smoothstep(0.5, 0.78, h));
+          vec3 sunDir = normalize(uSunDir);
           float glow = pow(max(dot(n, sunDir), 0.0), 7.0);
           float disc = pow(max(dot(n, sunDir), 0.0), 140.0);
-          col += vec3(1.0, 0.72, 0.4) * glow * 0.65;
-          col += vec3(1.0, 0.96, 0.85) * disc;
+          col += uGlow * glow * 0.65;
+          col += uDisc * disc;
           gl_FragColor = vec4(col, 1.0);
         }
       `
@@ -168,7 +188,12 @@ export function createWorld(canvas, save) {
     clouds.push(cloud);
   }
 
-  const waterUniforms = { uTime: { value: 0 } };
+  const waterUniforms = {
+    uTime: { value: 0 },
+    uDeep: { value: new THREE.Vector3(0.02, 0.22, 0.38) },
+    uMid: { value: new THREE.Vector3(0.10, 0.48, 0.64) },
+    uSpec: { value: new THREE.Vector3(1.0, 0.9, 0.7) }
+  };
   const water = new THREE.Mesh(
     new THREE.PlaneGeometry(120, 120, 40, 40),
     new THREE.ShaderMaterial({
@@ -192,15 +217,16 @@ export function createWorld(canvas, save) {
       `,
       fragmentShader: `
         uniform float uTime;
+        uniform vec3 uDeep;
+        uniform vec3 uMid;
+        uniform vec3 uSpec;
         varying vec2 vUv;
         varying float vWave;
         void main() {
-          vec3 deep = vec3(0.02, 0.22, 0.38);
-          vec3 midc = vec3(0.10, 0.48, 0.64);
           float rip = sin(vUv.x * 22.0 + uTime * 1.4) * sin(vUv.y * 18.0 - uTime * 1.1);
-          vec3 col = mix(deep, midc, 0.62 + rip * 0.06 + vWave * 0.8);
+          vec3 col = mix(uDeep, uMid, 0.62 + rip * 0.06 + vWave * 0.8);
           float spec = smoothstep(0.35, 0.92, rip);
-          col += vec3(1.0, 0.9, 0.7) * spec * 0.22;
+          col += uSpec * spec * 0.22;
           gl_FragColor = vec4(col, 0.8);
         }
       `
@@ -213,6 +239,7 @@ export function createWorld(canvas, save) {
 
   const wallRoot = new THREE.Group();
   scene.add(wallRoot);
+  const wallMats = [];
   const bounds = ZONES.map(z => z.min);
   bounds.push(1800);
   for (let i = 0; i < ZONES.length; i++) {
@@ -229,6 +256,7 @@ export function createWorld(canvas, save) {
       emissiveIntensity: rift ? 0.35 : 0,
       flatShading: true
     });
+    wallMats.push(mat);
     for (const side of [-1, 1]) {
       const wall = new THREE.Mesh(new THREE.BoxGeometry(1.7, h, 6.2), mat);
       wall.position.set(side * 4.55, y, -0.4);
@@ -261,6 +289,7 @@ export function createWorld(canvas, save) {
   const pebbles = new THREE.InstancedMesh(pebbleGeo, new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.95, flatShading: true }), rockCount);
   const dummy = new THREE.Object3D();
   const tint = new THREE.Color();
+  const rockBases = [];
   for (let i = 0; i < rockCount; i++) {
     const depth = 6 + rng() * 1760;
     let zi = 0;
@@ -275,6 +304,7 @@ export function createWorld(canvas, save) {
     rocks.setMatrixAt(i, dummy.matrix);
     tint.set(ZONES[Math.max(0, zi)].wall);
     tint.offsetHSL(0, 0, (rng() - 0.6) * 0.08);
+    rockBases.push(tint.clone());
     rocks.setColorAt(i, tint);
     dummy.position.set(side * (3.35 + rng() * 0.4), y, -0.4 + rng() * 1.6);
     dummy.rotation.set(rng() * 6, rng() * 6, 0);
@@ -306,6 +336,109 @@ export function createWorld(canvas, save) {
     kelp.push(clump);
     scene.add(clump);
   }
+
+  const scenery = {
+    atoll: new THREE.Group(),
+    fjord: new THREE.Group(),
+    ruins: new THREE.Group(),
+    caldera: new THREE.Group()
+  };
+  for (const key of Object.keys(scenery)) {
+    scenery[key].visible = false;
+    scene.add(scenery[key]);
+  }
+  const coralMat = new THREE.MeshStandardMaterial({ color: 0xff7a6a, roughness: 0.55, flatShading: true });
+  for (let i = 0; i < 4; i++) {
+    const coral = new THREE.Mesh(new THREE.ConeGeometry(0.22, 0.7, 5), coralMat);
+    coral.position.set(2.55 + (i % 2) * 0.38, -0.12, -1.15 - i * 0.28);
+    coral.rotation.z = (i - 1.5) * 0.22;
+    scenery.atoll.add(coral);
+  }
+  const iceMat = new THREE.MeshStandardMaterial({
+    color: 0xd7f4ff, roughness: 0.28, metalness: 0.08, emissive: 0x8ec8e8, emissiveIntensity: 0.18, flatShading: true
+  });
+  const bergs = [];
+  const bergSpots = [
+    [-2.55, 0.72, 3.4, 1.55, 1.15, 1.25],
+    [2.7, 0.58, 3.1, 1.35, 0.95, 1.15],
+    [-1.15, 0.28, 4.6, 0.55, 0.34, 0.48],
+    [1.35, 0.22, 5.1, 0.42, 0.28, 0.4]
+  ];
+  for (const spot of bergSpots) {
+    const berg = new THREE.Mesh(new THREE.DodecahedronGeometry(1, 0), iceMat);
+    berg.position.set(spot[0], spot[1], spot[2]);
+    berg.scale.set(spot[3], spot[4], spot[5]);
+    berg.rotation.set(0.35, spot[0] * 0.2, 0.2);
+    berg.userData.baseY = spot[1];
+    scenery.fjord.add(berg);
+    bergs.push(berg);
+  }
+  const chunkMat = new THREE.MeshStandardMaterial({
+    color: 0xe7f7ff, roughness: 0.35, emissive: 0x9ad0ea, emissiveIntensity: 0.12, flatShading: true
+  });
+  for (let i = 0; i < 8; i++) {
+    const depth = 28 + i * 150;
+    const side = i % 2 === 0 ? -1 : 1;
+    const chunk = new THREE.Mesh(new THREE.DodecahedronGeometry(0.42, 0), chunkMat);
+    chunk.position.set(side * 3.32, -depth * M2W, -0.45);
+    chunk.scale.set(0.7 + (i % 3) * 0.18, 0.42, 0.58);
+    scenery.fjord.add(chunk);
+  }
+  const stone = new THREE.MeshStandardMaterial({
+    color: 0x1e6b4a, roughness: 0.82, emissive: 0x0c3a28, emissiveIntensity: 0.22, flatShading: true
+  });
+  const runeMat = new THREE.MeshBasicMaterial({
+    color: 0x7dffc2, transparent: true, opacity: 0.85, depthWrite: false, blending: THREE.AdditiveBlending
+  });
+  for (let i = 0; i < 6; i++) {
+    const depth = [6, 70, 180, 420, 780, 1200][i];
+    const side = i % 2 === 0 ? -1 : 1;
+    const y = -depth * M2W;
+    const pillar = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.28, 2.6, 6), stone);
+    pillar.position.set(side * 3.15, y, -0.55);
+    scenery.ruins.add(pillar);
+    const cap = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.16, 0.7), stone);
+    cap.position.set(side * 3.15, y + 1.15, -0.55);
+    scenery.ruins.add(cap);
+    const rune = new THREE.Mesh(new THREE.PlaneGeometry(0.18, 0.9), runeMat);
+    rune.position.set(side * 2.88, y + 0.15, -0.28);
+    scenery.ruins.add(rune);
+  }
+  const archL = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.22, 1.8, 6), stone);
+  archL.position.set(-3.35, 0.2, -1.45);
+  scenery.ruins.add(archL);
+  const archR = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.22, 1.8, 6), stone);
+  archR.position.set(-2.15, 0.2, -1.45);
+  scenery.ruins.add(archR);
+  const lintel = new THREE.Mesh(new THREE.BoxGeometry(1.55, 0.22, 0.36), stone);
+  lintel.position.set(-2.75, 1.08, -1.45);
+  scenery.ruins.add(lintel);
+  const glowArch = new THREE.Mesh(new THREE.PlaneGeometry(1.15, 0.16), runeMat);
+  glowArch.position.set(-2.75, 0.82, -1.22);
+  scenery.ruins.add(glowArch);
+  const ashMat = new THREE.MeshBasicMaterial({ color: 0x4a403c, transparent: true, opacity: 0.45, depthWrite: false });
+  const plume = [];
+  for (let i = 0; i < 5; i++) {
+    const puff = new THREE.Mesh(new THREE.SphereGeometry(0.7 + i * 0.22, 8, 6), ashMat);
+    const baseY = 2.1 + i * 1.3;
+    puff.position.set(2.7, baseY, -2.4);
+    puff.userData.baseY = baseY;
+    scenery.caldera.add(puff);
+    plume.push(puff);
+  }
+  const ventMat = new THREE.MeshStandardMaterial({
+    color: 0x3a140c, emissive: 0xff4a18, emissiveIntensity: 0.85, roughness: 0.6, flatShading: true
+  });
+  for (let i = 0; i < 5; i++) {
+    const depth = [24, 90, 220, 480, 900][i];
+    const side = i % 2 === 0 ? -1 : 1;
+    const cone = new THREE.Mesh(new THREE.ConeGeometry(0.35, 0.9, 6), ventMat);
+    cone.position.set(side * 3.15, -depth * M2W, -0.5);
+    scenery.caldera.add(cone);
+  }
+  const mouth = new THREE.Mesh(new THREE.ConeGeometry(0.42, 0.7, 6), ventMat);
+  mouth.position.set(3.55, 0.08, -1.7);
+  scenery.caldera.add(mouth);
 
   const depthLabels = [];
   for (let d = 100; d <= 1800; d += 100) {
@@ -807,15 +940,66 @@ export function createWorld(canvas, save) {
     if (glowSkin) glassBulb.material.color.set(skin.c);
   }
 
+  let themeId = '';
+  const themeTint = new THREE.Color();
+  function applyTheme(id) {
+    const reg = regionById(id || 'atoll');
+    if (themeId === reg.id) return;
+    themeId = reg.id;
+    const sky = reg.sky;
+    hexVec(sky.hor, skyUniforms.uHor.value);
+    hexVec(sky.mid, skyUniforms.uMid.value);
+    hexVec(sky.top, skyUniforms.uTop.value);
+    hexVec(sky.glow, skyUniforms.uGlow.value);
+    hexVec(sky.disc, skyUniforms.uDisc.value);
+    skyUniforms.uSunDir.value.set(reg.sunDir[0], reg.sunDir[1], reg.sunDir[2]);
+    hexVec(reg.water.deep, waterUniforms.uDeep.value);
+    hexVec(reg.water.mid, waterUniforms.uMid.value);
+    hexVec(reg.water.spec, waterUniforms.uSpec.value);
+    sunBall.material.color.set(reg.id === 'fjord' ? 0xf4fbff : reg.id === 'ruins' ? 0xb6ffd0 : reg.id === 'caldera' ? 0xffb060 : 0xfff1c4);
+    for (const cloud of clouds) cloud.material.color.set(reg.cloud);
+    for (let i = 0; i < wallMats.length; i++) {
+      const base = new THREE.Color(ZONES[i].wall);
+      if (reg.wallMix) base.lerp(new THREE.Color(reg.wall), reg.wallMix);
+      wallMats[i].color.copy(base);
+      if (reg.id === 'caldera') {
+        wallMats[i].emissive.set(0x3a0c06);
+        wallMats[i].emissiveIntensity = 0.16 + (i / wallMats.length) * 0.28;
+      } else if (reg.id === 'ruins') {
+        wallMats[i].emissive.set(0x0c3a28);
+        wallMats[i].emissiveIntensity = 0.14;
+      } else if (reg.id === 'fjord') {
+        wallMats[i].emissive.set(0x123040);
+        wallMats[i].emissiveIntensity = 0.08;
+      } else {
+        const rift = ZONES[i].id === 'rift';
+        wallMats[i].emissive.set(rift ? 0x3a0c06 : 0x000000);
+        wallMats[i].emissiveIntensity = rift ? 0.35 : 0;
+      }
+    }
+    themeTint.set(reg.rock);
+    for (let i = 0; i < rockBases.length; i++) {
+      const c = rockBases[i].clone();
+      if (reg.wallMix) c.lerp(themeTint, reg.wallMix);
+      rocks.setColorAt(i, c);
+      pebbles.setColorAt(i, c);
+    }
+    if (rocks.instanceColor) rocks.instanceColor.needsUpdate = true;
+    if (pebbles.instanceColor) pebbles.instanceColor.needsUpdate = true;
+    for (const key of Object.keys(scenery)) scenery[key].visible = key === reg.id;
+  }
+
   function applyLight(sim) {
+    const reg = regionById(save.region || sim.region || 'atoll');
+    applyTheme(reg.id);
     const depth = Math.max(0, sim.hook.depth);
     const playing = sim.mode === 'descent' || sim.mode === 'ascent' || sim.mode === 'drop' || sim.mode === 'tension' || sim.mode === 'dive' || sim.mode === 'rise';
-    const rgb = zoneRgb(playing ? depth : 0);
+    const rgb = zoneRgb(playing ? depth : 0, reg.id);
     const col = new THREE.Color().setRGB(rgb[0] / 255, rgb[1] / 255, rgb[2] / 255, THREE.SRGBColorSpace);
     const dark = playing ? clamp((depth - 90) / 340, 0, 1) : 0;
     if (camera.position.y > 0.15 && !playing) {
-      scene.fog.color.set(0xc98462);
-      scene.fog.density = 0.011;
+      scene.fog.color.set(reg.fogAbove);
+      scene.fog.density = reg.id === 'caldera' ? 0.018 : 0.011;
     } else {
       scene.fog.color.copy(col);
       scene.fog.density = 0.016 + dark * 0.07;
@@ -823,17 +1007,20 @@ export function createWorld(canvas, save) {
     renderer.setClearColor(scene.fog.color, 1);
     hemi.intensity = 0.85 * (1 - dark);
     sun.intensity = 3.1 * (1 - dark);
-    sun.color.set(dark > 0.45 ? 0x9ec4e8 : 0xfff0d0);
+    if (reg.id === 'fjord') sun.color.set(dark > 0.45 ? 0xc5e8ff : 0xe7f4ff);
+    else if (reg.id === 'ruins') sun.color.set(dark > 0.45 ? 0x8dffc0 : 0xc8ffe0);
+    else if (reg.id === 'caldera') sun.color.set(0xff6030);
+    else sun.color.set(dark > 0.45 ? 0x9ec4e8 : 0xfff0d0);
     ambient.intensity = 0.36 * (1 - dark * 0.94);
     const lv = save.up.lantern | 0;
     const reach = upgradeValue(save, 'lantern');
     lantern.intensity = (36 + lv * 16) * (0.22 + dark * 2.1);
     lantern.distance = 6.2 + (reach / 90) * 3.4 + lv * 0.7;
     lantern.color.set(dark > 0.5 ? 0xffe0b0 : 0xfff4d8);
-    const rift = playing && depth >= 1200;
+    const rift = playing && depth >= 1200 && (reg.id === 'atoll' || reg.id === 'caldera');
     if (rift) {
-      scene.fog.color.set(0x4a140e);
-      scene.fog.density = 0.042;
+      scene.fog.color.set(reg.id === 'caldera' ? 0x6a140c : 0x4a140e);
+      scene.fog.density = reg.id === 'caldera' ? 0.05 : 0.042;
       ambient.color.set(0xffb080);
       ambient.intensity = 0.28;
       hemi.color.set(0xff7840);
@@ -842,13 +1029,16 @@ export function createWorld(canvas, save) {
       sun.color.set(0xff6030);
       sun.intensity = 0.7;
       lantern.color.set(0xff9a40);
-      riftLight.intensity = 7.5;
+      riftLight.intensity = reg.id === 'caldera' ? 9 : 7.5;
       riftLight.position.set(sim.hook.x, -depth * M2W, 0.4);
     } else {
-      ambient.color.set(0xbfd8ee);
-      hemi.color.set(0xffc8a0);
-      hemi.groundColor.set(0x123050);
+      ambient.color.set(reg.ambient);
+      hemi.color.set(reg.hemi);
+      hemi.groundColor.set(reg.ground);
       riftLight.intensity = 0;
+      if (playing && reg.id === 'fjord') lantern.color.set(0xd7f4ff);
+      else if (playing && reg.id === 'ruins') lantern.color.set(0xb6ffd0);
+      else if (playing && reg.id === 'caldera') lantern.color.set(0xff9a40);
     }
     if (sim.frenzy > 0) {
       lantern.color.set(0xffd76a);
@@ -887,6 +1077,7 @@ export function createWorld(canvas, save) {
     boat.position.y = Math.sin(time * 1.35) * 0.07;
     boat.rotation.z = Math.sin(time * 1.05) * (reduced ? 0 : 0.035);
     boat.rotation.x = Math.sin(time * 0.8) * 0.02;
+    const regId = (save.region || sim.region || 'atoll');
     if (!reduced) {
       for (let i = 0; i < clouds.length; i++) clouds[i].position.x += dt * (0.35 + i * 0.05);
       if (clouds[0].position.x > 50) {
@@ -895,7 +1086,18 @@ export function createWorld(canvas, save) {
     }
     for (let i = 0; i < kelp.length; i++) {
       kelp[i].rotation.z = Math.sin(time * 1.3 + i) * 0.12;
-      kelp[i].visible = sim.hook.depth < 80 || sim.mode === 'title' || sim.mode === 'dock';
+      kelp[i].visible = regId === 'atoll' && (sim.hook.depth < 80 || sim.mode === 'title' || sim.mode === 'dock' || sim.mode === 'sail');
+    }
+    if (scenery.fjord.visible && !reduced) {
+      for (let i = 0; i < bergs.length; i++) {
+        bergs[i].position.y = bergs[i].userData.baseY + Math.sin(time * 0.8 + i) * 0.08;
+        bergs[i].rotation.z = Math.sin(time * 0.45 + i) * 0.06;
+      }
+    }
+    if (scenery.caldera.visible && !reduced) {
+      for (let i = 0; i < plume.length; i++) {
+        plume[i].position.y = plume[i].userData.baseY + ((time * 0.4 + i * 0.17) % 1.3);
+      }
     }
 
     applyLook();
@@ -903,11 +1105,19 @@ export function createWorld(canvas, save) {
     const mode = sim.mode;
     const above = mode === 'title' || mode === 'dock' || mode === 'summary';
     fitDist = frameDistance(camera.aspect);
-    if (above || mode === 'toss') {
+    if (mode === 'sail') {
+      const u = Math.min(1, (sim.modeT || 0) / 1.2);
+      const sway = Math.sin(u * Math.PI);
+      boat.position.x = sway * 3.1;
+      camWant.set(sway * 1.3, 3.55, 10.4);
+      look.set(sway * 2.1, 0.7, -0.8);
+    } else if (above || mode === 'toss') {
+      boat.position.x = 0;
       const spin = reduced ? 0 : Math.sin(time * 0.25) * 0.7;
       camWant.set(spin, mode === 'toss' ? 4.4 : 2.7, mode === 'toss' ? 8.4 : 8.6);
       look.set(0, mode === 'toss' ? 2.5 : 0.85, mode === 'toss' ? 1.3 : -0.15);
     } else {
+      boat.position.x = 0;
       const y = hookWorldY(sim);
       const ahead = mode === 'ascent' ? 1 : -1;
       const dist = fitDist;
@@ -1039,14 +1249,21 @@ export function createWorld(canvas, save) {
     snow.position.set(camera.position.x, camera.position.y - 2, 2);
     const drift = clamp(camDepth / 400, 0, 1);
     const sc = snowGeo.attributes.color;
+    let sr = 0.65 - drift * 0.2;
+    let sg = 0.8;
+    let sb = 0.85 + drift * 0.15;
+    if (regId === 'fjord') { sr = 0.9; sg = 0.96; sb = 1; }
+    else if (regId === 'ruins') { sr = 0.45; sg = 0.85; sb = 0.62; }
+    else if (regId === 'caldera') { sr = 1; sg = 0.45; sb = 0.18; }
     for (let i = 0; i < 180; i++) {
-      sc.array[i * 3] = 0.65 - drift * 0.2;
-      sc.array[i * 3 + 1] = 0.8;
-      sc.array[i * 3 + 2] = 0.85 + drift * 0.15;
+      sc.array[i * 3] = sr;
+      sc.array[i * 3 + 1] = sg;
+      sc.array[i * 3 + 2] = sb;
     }
     sc.needsUpdate = true;
     snowGeo.attributes.position.needsUpdate = true;
-    snow.visible = under || mode === 'drop';
+    const weather = (regId === 'fjord' || regId === 'caldera') && (mode === 'title' || mode === 'dock' || mode === 'sail' || mode === 'toss' || mode === 'summary');
+    snow.visible = under || mode === 'drop' || weather;
 
     const shallow = clamp(1 - Math.max(0, camDepth) / 150, 0, 1);
     const aboveWater = mode === 'title' || mode === 'dock' || mode === 'toss' || mode === 'summary';
@@ -1058,7 +1275,9 @@ export function createWorld(canvas, save) {
     }
     caustic.visible = beamFade > 0.04;
     causticUniforms.uFade.value = beamFade;
+    const showLava = regId === 'atoll' || regId === 'caldera';
     for (let i = 0; i < lavaCracks.length; i++) {
+      lavaCracks[i].visible = showLava;
       lavaCracks[i].material.opacity = 0.55 + Math.sin(time * 3 + i) * 0.25;
     }
 
@@ -1138,7 +1357,9 @@ export function createWorld(canvas, save) {
         hull: '#' + hull.color.getHexString(),
         lure: '#' + metal.color.getHexString(),
         boat: save.boat,
-        skin: save.skin
+        skin: save.skin,
+        region: save.region || 'atoll',
+        fog: '#' + scene.fog.color.getHexString()
       };
     }
   };

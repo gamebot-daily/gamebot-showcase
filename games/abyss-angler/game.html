@@ -5,10 +5,10 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="theme-color" content="#071422">
-<meta name="description" content="Abyss Angler 3D. Steer a lure through six ocean zones, haul seafloor traps, and dive a glowing bell for treasure.">
+<meta name="description" content="Abyss Angler 3D. Sail four ocean regions, steer a lure through the trench, haul traps, and dive for treasure.">
 <title>Abyss Angler 3D</title>
 <link rel="icon" href="../../favicon.svg" type="image/svg+xml">
-<link rel="stylesheet" href="css/game.css?v=aa3-p4">
+<link rel="stylesheet" href="css/game.css?v=aa3-p5">
 <script type="importmap">
 {
   "imports": {
@@ -32,7 +32,7 @@
     <span class="pill frenzy" id="hFrenzy" hidden>Frenzy x2</span>
     <span class="sp"></span>
     <button class="ib" id="bPause" type="button" aria-label="Pause">II</button>
-    <div id="hZone">Sunlit Shallows</div>
+    <div id="hZone"><span id="hRegion">Sunset Atoll</span><span id="hZoneName">Sunlit Shallows</span></div>
     <div id="o2" hidden><span id="o2label">O2 100%</span><div class="obar"><span id="o2fill"></span></div></div>
   </header>
   <div id="combo" hidden>COMBO x2</div>
@@ -60,15 +60,18 @@
 
   <section id="sTitle" class="scr">
     <h1><small>DEEP SEA</small>Abyss<br>Angler</h1>
-    <p class="tag">Drag to dodge on the way down, then snag fish on the way up. Six zones, lure skills, traps, and a treasure dive wait below the boat.</p>
+    <p class="tag">Drag to dodge on the way down, then snag fish on the way up. Four regions, lure skills, traps, and a treasure dive wait below the boat.</p>
     <button class="big" id="tStart" type="button">Start Fishing</button>
     <button class="big alt" id="tDive" type="button">Treasure Dive</button>
+    <button class="btn wide" id="tMap" type="button">World Map</button>
     <button class="linkish" id="tHelp" type="button">How to play</button>
+    <p class="muted" id="tRegion">Moored at Sunset Atoll</p>
     <p class="muted" id="tBest"></p>
   </section>
 
   <section id="sDock" class="scr" hidden>
     <article class="card">
+      <div class="region-line" id="dRegion">Sunset Atoll</div>
       <div class="row"><span class="muted" id="dCastN">Cast 1</span><span class="coin" id="dCoins">0 coins</span></div>
       <div class="row" style="margin-top:6px"><span class="muted" id="dLine"></span><span class="muted" id="dRec"></span></div>
       <div class="muted" id="dLog" style="margin-top:4px"></div>
@@ -93,6 +96,7 @@
       <button class="btn" id="dLooks" type="button">Boat and Lure</button>
       <button class="btn" id="dHelp" type="button">How to play</button>
     </div>
+    <button class="big alt" id="dMap" type="button">WORLD MAP</button>
   </section>
 
   <section id="sGear" class="scr dim" hidden>
@@ -125,6 +129,7 @@
       <p><b>12. Traps.</b> Buy a trap for an unlocked zone. It fills after a few casts or after real time away. Haul it for zone catches, coins, and pearls, then drop it again.</p>
       <p><b>13. Treasure dive.</b> Pilot the glowing bell with a drag. Boost burns oxygen faster. Grab relics, clams, and strongboxes. Surface any time to bank the haul. If oxygen hits zero on the way down, the emergency recall keeps only half.</p>
       <p><b>14. Achievements.</b> Depth, legends, traps, dives, and the journal pay coins and pearls when you claim them.</p>
+      <p><b>15. World map.</b> From the boat, open the map to see four regions. Sunset Atoll is home. Glacier Fjord, Sunken Ruins, and Volcanic Caldera unlock as you log species, gather pearls, or earn coins. Sail Here crosses over after a short run. Each sea has its own fish, a legend, traps, and dive relics.</p>
     </article>
     <button class="big" type="button" data-back>Got it</button>
   </section>
@@ -148,6 +153,7 @@
     <button class="btn close" type="button" data-back="dock">Back</button>
     <h2>Journal</h2>
     <p class="muted center" id="jCount"></p>
+    <div id="jTabs" class="tabs" role="tablist"></div>
     <div id="jList"></div>
   </section>
 
@@ -203,6 +209,32 @@
     <div id="achList"></div>
   </section>
 
+  <section id="sMap" class="scr dim" hidden>
+    <button class="btn close" type="button" data-back="dock">Back</button>
+    <h2>World Map</h2>
+    <p class="note" id="mapNote">Four seas. Unlock the next water with species, coins, or pearls, then tap Sail Here.</p>
+    <div id="chart">
+      <div class="isle atoll" data-region="atoll">
+        <button type="button" class="isle-pick" data-pick="atoll"><b>Sunset Atoll</b><small class="isle-lock">Open</small><small class="isle-stat"></small></button>
+        <button type="button" class="mini" data-sail="atoll">Sail Here</button>
+      </div>
+      <div class="isle fjord" data-region="fjord">
+        <button type="button" class="isle-pick" data-pick="fjord"><b>Glacier Fjord</b><small class="isle-lock">Locked</small><small class="isle-stat"></small></button>
+        <button type="button" class="mini" data-sail="fjord">Sail Here</button>
+      </div>
+      <div class="isle ruins" data-region="ruins">
+        <button type="button" class="isle-pick" data-pick="ruins"><b>Sunken Ruins</b><small class="isle-lock">Locked</small><small class="isle-stat"></small></button>
+        <button type="button" class="mini" data-sail="ruins">Sail Here</button>
+      </div>
+      <div class="isle caldera" data-region="caldera">
+        <button type="button" class="isle-pick" data-pick="caldera"><b>Volcanic Caldera</b><small class="isle-lock">Locked</small><small class="isle-stat"></small></button>
+        <button type="button" class="mini" data-sail="caldera">Sail Here</button>
+      </div>
+    </div>
+    <article class="card" id="mapDetail"></article>
+    <button class="big" id="mapSail" type="button">Sail Here</button>
+  </section>
+
   <section id="sJobs" class="scr dim" hidden>
     <button class="btn close" type="button" data-back="dock">Back</button>
     <h2>Contracts</h2>
@@ -210,9 +242,14 @@
     <div id="jobList"></div>
   </section>
 
+  <div id="sailOver" hidden>
+    <small>Crossing</small>
+    <b id="sailName">Sailing to new water</b>
+    <div id="sailBar"><span></span></div>
+  </div>
   <div id="toast" role="status"></div>
   <p id="boot" hidden></p>
 </div>
-<script type="module" src="js/main.js?v=aa3-p4"></script>
+<script type="module" src="js/main.js?v=aa3-p5"></script>
 </body>
 </html>

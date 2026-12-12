@@ -1,8 +1,8 @@
 /* Phase 2 field, lure skills, and the reel-tension step.
    The sim still owns the frame. This module only fills future.js. */
 
-import { M2W, SKILL_DEFS, SKILL_KEYS } from './data.js?v=aa3-p4';
-import { phase2 } from './future.js?v=aa3-p4';
+import { M2W, SKILL_DEFS, SKILL_KEYS } from './data.js?v=aa3-p5';
+import { phase2 } from './future.js?v=aa3-p5';
 
 let SWEET_LO = 0.34;
 let SWEET_HI = 0.68;

@@ -1,6 +1,6 @@
 import {
-  ACHIEVEMENTS, BOATS, DEFAULT_SAVE, PERK_KEYS, PERKS, SAVE_KEY, SKILL_KEYS, SKINS, TRAPS, UPGRADES, UPGRADE_KEYS, ZONES
-} from './data.js?v=aa3-p4';
+  ACHIEVEMENTS, BOATS, DEFAULT_SAVE, PERK_KEYS, PERKS, REGIONS, SAVE_KEY, SKILL_KEYS, SKINS, TRAPS, UPGRADES, UPGRADE_KEYS, ZONES
+} from './data.js?v=aa3-p5';
 
 function blank() {
   return JSON.parse(JSON.stringify(DEFAULT_SAVE));
@@ -103,6 +103,17 @@ export function loadSave() {
     d.zones = zones.length ? Array.from(new Set(zones)) : [0];
     if (!d.zones.includes(0)) d.zones.unshift(0);
 
+    const knownRegions = REGIONS.map(r => r.id);
+    const opened = Array.isArray(o.regions) ? o.regions.filter(id => typeof id === 'string' && knownRegions.includes(id)) : [];
+    d.regions = opened.length ? Array.from(new Set(opened)) : ['atoll'];
+    if (!d.regions.includes('atoll')) d.regions.unshift('atoll');
+    d.region = typeof o.region === 'string' && knownRegions.includes(o.region) ? o.region : 'atoll';
+    if (!d.regions.includes(d.region)) d.regions.push(d.region);
+    const seen = Array.isArray(o.visited) ? o.visited.filter(id => typeof id === 'string' && knownRegions.includes(id)) : [];
+    d.visited = seen.length ? Array.from(new Set(seen)) : ['atoll'];
+    if (!d.visited.includes('atoll')) d.visited.unshift('atoll');
+    if (!d.visited.includes(d.region)) d.visited.push(d.region);
+
     const perks = Object.assign({}, DEFAULT_SAVE.perks, (o.perks && typeof o.perks === 'object' && !Array.isArray(o.perks)) ? o.perks : {});
     for (const k of PERK_KEYS) {
       let n = Number(perks[k]);
@@ -130,6 +141,7 @@ export function loadSave() {
           uid,
           kind: t.kind,
           zone: def.zone,
+          region: def.region || '',
           castAt: int(t.castAt, 0),
           needCasts: def.casts,
           placedAt: num(t.placedAt, 0, Date.now()),

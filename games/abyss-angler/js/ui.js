@@ -1,16 +1,17 @@
 import {
-  BOATS, PERK_KEYS, PERKS, SKILL_DEFS, SKILL_KEYS, SKINS, SPECIES, TRAPS, UPGRADES, UPGRADE_KEYS, ZONES,
-  derbyTargets, fmtKg, legendRoster, loggedSpecies, medalName, perkValue, unlockText, upgradeValue, zoneAt
-} from './data.js?v=aa3-p4';
-import { saveGame } from './save.js?v=aa3-p4';
-import { skillState, sweetBand, triggerSkill } from './phase2.js?v=aa3-p4';
-import { bumpContracts, buyBoat, buyLure, claimContract, ensureContracts, refreshUnlocks, rollDerbyDay } from './phase3.js?v=aa3-p4';
+  BOATS, PERK_KEYS, PERKS, REGIONS, SKILL_DEFS, SKILL_KEYS, SKINS, SPECIES, TRAPS, UPGRADES, UPGRADE_KEYS, ZONES,
+  derbyTargets, fmtKg, legendRoster, loggedSpecies, medalName, perkValue, regionById, regionCaught, speciesIn, unlockText, upgradeValue, zoneAt
+} from './data.js?v=aa3-p5';
+import { saveGame } from './save.js?v=aa3-p5';
+import { skillState, sweetBand, triggerSkill } from './phase2.js?v=aa3-p5';
+import { bumpContracts, buyBoat, buyLure, claimContract, ensureContracts, refreshUnlocks, rollDerbyDay } from './phase3.js?v=aa3-p5';
 import {
   achievementState, applyPerks, buyPerk, claimAchievement, deployTrap, haulTrap,
   readyTrapCount, redeployTrap, trapFill, trapReady, trapSlots
-} from './phase4.js?v=aa3-p4';
-import { createAquarium } from './aquarium.js?v=aa3-p4';
-import { phase3 } from './future.js?v=aa3-p4';
+} from './phase4.js?v=aa3-p5';
+import { regionBoard } from './phase5.js?v=aa3-p5';
+import { createAquarium } from './aquarium.js?v=aa3-p5';
+import { phase3 } from './future.js?v=aa3-p5';
 
 const $ = (id) => document.getElementById(id);
 
@@ -19,7 +20,7 @@ function esc(s) {
 }
 
 export function createUI({ save, audio, api, world }) {
-  const screens = ['sTitle', 'sDock', 'sGear', 'sHelp', 'sPause', 'sSum', 'sJournal', 'sTank', 'sLooks', 'sDerby', 'sJobs', 'sTraps', 'sAch', 'sHaul'];
+  const screens = ['sTitle', 'sDock', 'sGear', 'sHelp', 'sPause', 'sSum', 'sJournal', 'sTank', 'sLooks', 'sDerby', 'sJobs', 'sTraps', 'sAch', 'sHaul', 'sMap'];
   const fx = $('fx');
   const ctx = fx.getContext('2d');
   let toastTimer = 0;
@@ -28,6 +29,9 @@ export function createUI({ save, audio, api, world }) {
   let aquarium = null;
   let tankSpecies = null;
   let haulResult = null;
+  let mapFrom = 'dock';
+  let mapPick = 'atoll';
+  let jReg = 'all';
   const sweet = sweetBand();
 
   function show(name) {
@@ -49,6 +53,7 @@ export function createUI({ save, audio, api, world }) {
     if (current === 'traps') renderTraps();
     if (current === 'ach') renderAch();
     if (current === 'haul') renderHaul();
+    if (current === 'map') renderMap();
     if (current === 'tank') openTank();
     if (current !== 'tank' && aquarium) aquarium.close();
   }
@@ -68,7 +73,8 @@ export function createUI({ save, audio, api, world }) {
       jobs: 'sJobs',
       traps: 'sTraps',
       ach: 'sAch',
-      haul: 'sHaul'
+      haul: 'sHaul',
+      map: 'sMap'
     }[name] || '';
   }
 
@@ -98,10 +104,12 @@ export function createUI({ save, audio, api, world }) {
   function renderTitle() {
     const el = $('tBest');
     const legends = legendRoster();
+    const moored = regionById(save.region || 'atoll').name;
+    $('tRegion').textContent = 'Moored at ' + moored;
     if (save.casts) {
       el.textContent = 'Best haul ' + api.fmt(save.bestHaul) + ', deepest ' + Math.round(save.maxDepth) + 'm, ' + loggedSpecies(save) + '/' + SPECIES.length + ' species, ' + legendCount() + '/' + legends + ' legends';
     } else {
-      el.textContent = SPECIES.length + ' species, ' + ZONES.length + ' zones, ' + legends + ' legends to find';
+      el.textContent = SPECIES.length + ' species, ' + REGIONS.length + ' regions, ' + legends + ' legends to find';
     }
   }
 
@@ -112,6 +120,7 @@ export function createUI({ save, audio, api, world }) {
   }
 
   function renderDock() {
+    $('dRegion').textContent = regionById(save.region || 'atoll').name;
     $('dCoins').textContent = api.fmt(save.coins) + ' coins, ' + api.fmt(save.pearls || 0) + ' pearls';
     $('dCastN').textContent = 'Cast ' + (save.casts + 1);
     $('dLine').textContent = 'Line ' + upgradeValue(save, 'line') + 'm, rack ' + upgradeValue(save, 'hook');
@@ -206,19 +215,16 @@ export function createUI({ save, audio, api, world }) {
     }
   }
 
-  function renderJournal() {
-    refreshUnlocks(save);
-    const caught = loggedSpecies(save);
-    $('jCount').textContent = caught + '/' + SPECIES.length + ' species logged, ' + legendCount() + '/' + legendRoster() + ' legends';
-    const list = $('jList');
-    list.innerHTML = '';
+  function appendSpecies(list, regionId) {
+    const roster = speciesIn(regionId);
     for (let z = 0; z < ZONES.length; z++) {
+      const group = roster.filter(sp => sp.z === z);
+      if (!group.length) continue;
       const head = document.createElement('div');
       head.className = 'zh';
       head.textContent = ZONES[z].name;
       list.appendChild(head);
-      for (const sp of SPECIES) {
-        if (sp.z !== z) continue;
+      for (const sp of group) {
         const n = save.jr[sp.id] | 0;
         const rec = save.records[sp.id];
         if (!n) {
@@ -237,6 +243,87 @@ export function createUI({ save, audio, api, world }) {
         }
       }
     }
+  }
+
+  function renderJournal() {
+    refreshUnlocks(save);
+    const caught = loggedSpecies(save);
+    $('jCount').textContent = caught + '/' + SPECIES.length + ' species logged, ' + legendCount() + '/' + legendRoster() + ' legends';
+    const tabs = $('jTabs');
+    tabs.innerHTML = '';
+    const choices = [{ id: 'all', label: 'All ' + caught + '/' + SPECIES.length }].concat(REGIONS.map(r => {
+      const total = speciesIn(r.id).length;
+      return { id: r.id, label: r.short + ' ' + regionCaught(save, r.id) + '/' + total };
+    }));
+    for (const choice of choices) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.dataset.jreg = choice.id;
+      b.className = choice.id === jReg ? 'on' : '';
+      b.textContent = choice.label;
+      b.setAttribute('aria-pressed', choice.id === jReg ? 'true' : 'false');
+      tabs.appendChild(b);
+    }
+    const list = $('jList');
+    list.innerHTML = '';
+    const regions = jReg === 'all' ? REGIONS : REGIONS.filter(r => r.id === jReg);
+    for (const region of regions) {
+      const head = document.createElement('div');
+      head.className = 'zh reg';
+      const total = speciesIn(region.id).length;
+      head.textContent = region.name + ' ' + regionCaught(save, region.id) + '/' + total;
+      list.appendChild(head);
+      appendSpecies(list, region.id);
+    }
+  }
+
+  function renderMap() {
+    const board = regionBoard(save);
+    if (!board.some(r => r.id === mapPick)) mapPick = (save.region || 'atoll');
+    for (const card of board) {
+      const isle = document.querySelector('.isle[data-region="' + card.id + '"]');
+      if (!isle) continue;
+      isle.classList.toggle('on', card.id === mapPick);
+      isle.classList.toggle('locked', !card.open);
+      const pick = isle.querySelector('[data-pick]');
+      if (pick) {
+        pick.querySelector('b').textContent = card.name;
+        const lock = pick.querySelector('.isle-lock');
+        const stat = pick.querySelector('.isle-stat');
+        if (lock) lock.textContent = card.here ? 'Moored' : card.open ? 'Open' : card.met ? 'Ready' : 'Locked';
+        if (stat) stat.textContent = card.caught + '/' + card.total + ' species';
+      }
+      const sail = isle.querySelector('[data-sail]');
+      if (sail) {
+        sail.textContent = card.here ? 'Moored' : 'Sail Here';
+        sail.classList.toggle('off', !card.met && !card.open);
+      }
+    }
+    const card = board.find(r => r.id === mapPick) || board[0];
+    let status = 'The boat is moored in this water.';
+    if (!card.here && card.open) status = 'Open water. Sail Here crosses over.';
+    else if (!card.open && card.met) status = 'Ready to unlock. Sail Here opens it.';
+    else if (!card.open) status = 'Locked until you ' + card.need + '.';
+    $('mapDetail').innerHTML = '<b>' + esc(card.name) + '</b><div class="muted">' + esc(card.blurb) + '</div>'
+      + '<div class="stat"><span>Species</span><b>' + card.caught + '/' + card.total + '</b></div>'
+      + '<div class="stat"><span>Legend</span><b>' + card.legends + '/' + card.legendTotal + '</b></div>'
+      + '<p class="muted">' + esc(status) + '</p>';
+    const go = $('mapSail');
+    go.textContent = card.here ? 'Moored here' : 'Sail Here';
+    go.classList.toggle('off', card.here || (!card.open && !card.met));
+  }
+
+  function sailRequested(id) {
+    const res = api.sailTo(id);
+    if (!res || !res.ok) {
+      if (res && res.reason === 'locked') toast('Need to ' + res.need);
+      else if (res && res.reason === 'here') toast('Already moored in ' + res.name);
+      else if (res && res.reason === 'busy') toast('Finish this cast first');
+      else toast('That water is closed');
+      if (current === 'map') renderMap();
+      return;
+    }
+    audio.play('click');
   }
 
   function tankView() {
@@ -343,9 +430,9 @@ export function createUI({ save, audio, api, world }) {
       let action = '<span class="muted">Soaking</span>';
       if (trap.held) action = '<button class="buy" data-redeploy="' + trap.uid + '">Redeploy</button>';
       else if (ready) action = '<button class="buy" data-haul="' + trap.uid + '">Haul</button>';
-      const zone = ZONES[trap.zone];
+      const where = (def && def.region) ? regionById(def.region).name : (ZONES[trap.zone] ? ZONES[trap.zone].name : '');
       const status = trap.held ? 'Hauled. Drop it again for free.' : ('Casts ' + Math.min(casts, trap.needCasts) + '/' + trap.needCasts);
-      card.innerHTML = '<div class="row"><div class="grow"><b>' + esc(def ? def.name : trap.kind) + '</b><div class="muted">' + esc(zone ? zone.name : '') + '. ' + status + '</div><div class="bar"><span style="width:' + fill + '%"></span></div></div>' + action + '</div>';
+      card.innerHTML = '<div class="row"><div class="grow"><b>' + esc(def ? def.name : trap.kind) + '</b><div class="muted">' + esc(where) + '. ' + status + '</div><div class="bar"><span style="width:' + fill + '%"></span></div></div>' + action + '</div>';
       list.appendChild(card);
     }
     const shop = $('trapShop');
@@ -353,11 +440,11 @@ export function createUI({ save, audio, api, world }) {
     for (const def of TRAPS) {
       const card = document.createElement('article');
       card.className = 'card';
-      const open = (save.zones || []).includes(def.zone);
-      const zone = ZONES[def.zone];
+      const open = def.region ? (save.regions || []).includes(def.region) : (save.zones || []).includes(def.zone);
+      const place = def.region ? regionById(def.region).name : (ZONES[def.zone] ? ZONES[def.zone].short : 'zone');
       const full = deployed.length >= trapSlots(save);
       let action;
-      if (!open) action = '<span class="muted">Unlock ' + esc(zone ? zone.short : 'zone') + '</span>';
+      if (!open) action = '<span class="muted">Unlock ' + esc(place) + '</span>';
       else action = '<button class="buy" data-trap="' + def.id + '"' + (save.coins < def.cost || full ? ' disabled' : '') + '>' + api.fmt(def.cost) + '</button>';
       card.innerHTML = '<div class="row"><div class="grow"><b>' + esc(def.name) + '</b><div class="muted">' + esc(def.blurb) + '. Ready after ' + def.casts + ' casts or ' + def.minutes + ' min.</div></div>' + action + '</div>';
       shop.appendChild(card);
@@ -482,7 +569,24 @@ export function createUI({ save, audio, api, world }) {
     const s = api.sim;
     const playing = isPlaying();
     if (s.mode === 'summary' && current !== 'sum') show('sum');
-    if (s.mode === 'dock' && (current === 'pause' || current === 'play')) show('dock');
+    if (s.mode === 'dock' && (current === 'pause' || current === 'play' || current === 'sail')) show('dock');
+    if (s.mode === 'sail' && current !== 'sail') {
+      current = 'sail';
+      for (const id of screens) $(id).hidden = true;
+      $('hud').hidden = true;
+      $('hZone').hidden = true;
+      $('skills').hidden = true;
+      $('diveBtns').hidden = true;
+      $('tension').hidden = true;
+      $('hint').hidden = true;
+      $('banner').hidden = true;
+      $('touch').style.pointerEvents = 'none';
+    }
+    const sailOver = $('sailOver');
+    if (sailOver) {
+      sailOver.hidden = s.mode !== 'sail';
+      if (s.mode === 'sail') $('sailName').textContent = 'Sailing to ' + ((s.sail && s.sail.name) || 'new water');
+    }
     if (playing && current !== 'pause' && current !== 'sum' && !s.paused && current !== 'play') show('play');
 
     const showHud = playing && !s.paused && current === 'play';
@@ -526,7 +630,8 @@ export function createUI({ save, audio, api, world }) {
       arm.hidden = !(s.mode === 'descent' && s.armor > 0);
       arm.textContent = 'Shield ' + s.armor;
       const zone = zoneAt(Math.max(0, s.hook.depth));
-      $('hZone').textContent = zone.name;
+      $('hRegion').textContent = regionById(save.region || 'atoll').name;
+      $('hZoneName').textContent = zone.name;
       const frenzy = $('hFrenzy');
       frenzy.hidden = !(s.frenzy > 0);
       if (s.frenzy > 0) frenzy.textContent = 'Frenzy x' + (s.frenzyMul || 2);
@@ -643,6 +748,19 @@ export function createUI({ save, audio, api, world }) {
     helpFrom = 'title';
     show('help');
   });
+  $('tMap').addEventListener('click', () => {
+    audio.init();
+    audio.play('click');
+    mapFrom = 'title';
+    mapPick = save.region || 'atoll';
+    show('map');
+  });
+  $('dMap').addEventListener('click', () => {
+    audio.play('click');
+    mapFrom = 'dock';
+    mapPick = save.region || 'atoll';
+    show('map');
+  });
   function launchDive() {
     audio.init();
     const ok = api.startDive();
@@ -730,6 +848,33 @@ export function createUI({ save, audio, api, world }) {
       if (st && st.cd > 0) toast('Cooling down');
     } else audio.play('click');
   });
+  $('jTabs').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-jreg]');
+    if (!b) return;
+    jReg = b.dataset.jreg || 'all';
+    audio.play('click');
+    renderJournal();
+  });
+  const chart = $('chart');
+  if (chart) {
+    chart.addEventListener('click', (e) => {
+      const sail = e.target.closest('[data-sail]');
+      if (sail) {
+        audio.init();
+        sailRequested(sail.dataset.sail);
+        return;
+      }
+      const pick = e.target.closest('[data-pick]');
+      if (!pick) return;
+      mapPick = pick.dataset.pick;
+      audio.play('click');
+      renderMap();
+    });
+  }
+  $('mapSail').addEventListener('click', () => {
+    audio.init();
+    sailRequested(mapPick);
+  });
   $('jList').addEventListener('click', (e) => {
     const b = e.target.closest('[data-sp]');
     if (!b) return;
@@ -777,6 +922,7 @@ export function createUI({ save, audio, api, world }) {
     if (!res.ok && res.reason === 'coins') toast('Need more coins');
     else if (!res.ok && res.reason === 'slots') toast('Trap slots are full');
     else if (!res.ok && res.reason === 'zone') toast('That zone is still locked');
+    else if (!res.ok && res.reason === 'region') toast('Unlock that region on the map');
     else if (res.ok) toast(res.name + ' deployed');
     renderTraps();
   });
@@ -833,6 +979,10 @@ export function createUI({ save, audio, api, world }) {
   document.querySelectorAll('[data-back]').forEach((b) => {
     b.addEventListener('click', () => {
       audio.play('click');
+      if (current === 'map') {
+        show(mapFrom === 'title' ? 'title' : 'dock');
+        return;
+      }
       const dest = b.dataset.back;
       if (dest === 'journal') { show('journal'); return; }
       if (dest === 'dock') {

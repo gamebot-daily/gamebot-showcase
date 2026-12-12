@@ -1,8 +1,8 @@
 /* Currents, vents, chests, sonar ring, and legend markers. */
 
 import * as THREE from 'three';
-import { M2W } from './data.js?v=aa3-p4';
-import { phase2 } from './future.js?v=aa3-p4';
+import { M2W } from './data.js?v=aa3-p5';
+import { phase2 } from './future.js?v=aa3-p5';
 
 function own(mesh) {
   mesh.userData.own = true;
@@ -204,7 +204,7 @@ export function createFieldView(scene) {
       stamp = sim.worldGen;
       rebuild();
     }
-    const playing = sim.mode === 'descent' || sim.mode === 'ascent' || sim.mode === 'tension' || sim.mode === 'drop';
+    const playing = sim.mode === 'descent' || sim.mode === 'ascent' || sim.mode === 'tension' || sim.mode === 'drop' || sim.mode === 'dive' || sim.mode === 'rise';
     root.visible = playing || sim.mode === 'toss';
 
     for (const f of flows) {
