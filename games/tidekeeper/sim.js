@@ -10,9 +10,14 @@ var C=20,R=26,DX=4,N=C*R,DT=1/30,SUB=2;
 var G=80,FR=0.55,CF=0.28,UMAX=9,HMIN=0.08;
 var UE=2.05,CAPK=0.055,RX=1.35,SHALLOW=0.22;
 var MAXD=2.4,SLUMPS=2;
-var DRAFT=1.05,LOGDRAFT=0.2,DOCKV=0.62;
+var DRAFT=1.05,LOGDRAFT=0.2,DOCKV=0.92;
 var CRAB_SPEED=6.5,WADE=0.48,SWIM=0.72,CRAB_BIAS=1.15;
-var FLOOD_TIME=1.15,BODY_SPEED=1.05,CLIFF=12.5;
+var FLOOD_TIME=1.15,CLIFF=12.5;
+/* Critically damped followers: slider motion and the water level it drives.
+   Peak speeds stay near the old constant chase, but acceleration eases
+   in and out instead of stepping on and slamming off. */
+var BODY_W=6.0,TIDE_W=5.6;
+var FLOW_PUSH=2.5,COAST_DRAG=0.36,AMAX=5.4,SHOAL_BAND=0.38;
 var EX=C-1,EY=R-1;
 
 function pull(s){return -Math.cos(2*Math.PI*s)}
@@ -36,6 +41,7 @@ function center(c,r){return{x:(c+0.5)*DX,y:(r+0.5)*DX}}
 function newState(lv){
   var st={
     t:0,sm:lv.moon,smT:lv.moon,ss:lv.sun==null?0.5:lv.sun,ssT:lv.sun==null?0.5:lv.sun,
+    smV:0,ssV:0,Lv:0,
     L:0,prevL:0,phase:'slack',speed:0,flood:0,won:false,lost:false,why:'',events:[],
     bed:new Float64Array(lv.bed),sand:new Float64Array(lv.sand),extra:new Float64Array(N),
     eta:new Float64Array(N),sed:new Float64Array(N),
@@ -50,7 +56,7 @@ function newState(lv){
   st.L=tideOf(lv,st.sm,st.ss);st.prevL=st.L;
   stillFill(st,st.L);
   if(lv.pondLevel){for(var i=0;i<N;i++){if(st.pond[i]){var g=ground(st,i);if(st.eta[i]<lv.pondLevel)st.eta[i]=Math.max(g,lv.pondLevel)}}}
-  (lv.boats||[]).forEach(function(b){var p=center(b.c,b.r);st.boats.push({x:p.x,y:p.y,vx:0,vy:0,docked:false,grounded:false,out:false})});
+  (lv.boats||[]).forEach(function(b){var p=center(b.c,b.r);st.boats.push({x:p.x,y:p.y,vx:0,vy:0,hd:Math.PI,docked:false,grounded:false,out:false})});
   (lv.crabs||[]).forEach(function(b){var p=center(b.c,b.r),h=center(b.hc,b.hr);st.crabs.push({x:p.x,y:p.y,hx:h.x,hy:h.y,done:false,walking:false,swim:false})});
   (lv.logs||[]).forEach(function(b){var p=center(b.c,b.r);st.logs.push({x:p.x,y:p.y,vx:0,vy:0,out:false,fish:!!b.fish,stuck:false})});
   if(lv.pearl){var p=center(lv.pearl.c,lv.pearl.r);st.pearl={x:p.x,y:p.y,elev:lv.pearl.elev,buried:!!lv.pearl.buried,got:false}}
@@ -259,10 +265,31 @@ function sampleInto(st,x,y,out){
   return out;
 }
 function sample(st,x,y){return sampleInto(st,x,y,{});}
-function depthAt(st,x,y){var s=sample(st,x,y);return s.eta-s.ground}
+var SCRATCH={};
+function depthAt(st,x,y){var s=sampleInto(st,x,y,SCRATCH);return s.eta-s.ground}
 function inside(x,y){return x>DX*0.35&&y>DX*0.35&&x<DX*(C-0.35)&&y<DX*(R-0.35)}
 
-function moveBody(cur,tgt,dt){var d=tgt-cur,m=BODY_SPEED*dt;return Math.abs(d)<=m?tgt:cur+(d>0?m:-m)}
+/* Exact critically damped step. Velocity is continuous, and a resting
+   release does not overshoot the target. */
+function springTo(x,v,target,w,dt){
+  var A=x-target,B=v+w*A,e=Math.exp(-w*dt),ee=(A+B*dt)*e,v2=(B-w*(A+B*dt))*e;
+  if(Math.abs(ee)<1e-5&&Math.abs(v2)<1e-4)return {x:target,v:0};
+  return {x:target+ee,v:v2};
+}
+function clampTide(lv,st){
+  var lo=lv.base-lv.Am-(lv.As||0)-0.04,hi=lv.base+lv.Am+(lv.As||0)+0.04;
+  if(st.L<lo){st.L=lo;if(st.Lv<0)st.Lv=0}
+  else if(st.L>hi){st.L=hi;if(st.Lv>0)st.Lv=0}
+}
+function smooth01(x,a,b){var t=(x-a)/(b-a);if(t<0)t=0;else if(t>1)t=1;return t*t*(3-2*t)}
+function angDiff(a,b){var d=b-a;while(d>Math.PI)d-=Math.PI*2;while(d<-Math.PI)d+=Math.PI*2;return d}
+function harborCenter(st){
+  if(st._hc!==undefined)return st._hc;
+  var n=0,x=0,y=0;
+  for(var i=0;i<N;i++)if(st.harbor[i]){var c=i%C,r=(i/C)|0;x+=(c+0.5)*DX;y+=(r+0.5)*DX;n++}
+  st._hc=n?{x:x/n,y:y/n,n:n}:null;
+  return st._hc;
+}
 
 function moveFloater(st,b,dt,draft,oceanLose){
   if(b.docked||b.out)return;
@@ -286,6 +313,122 @@ function moveFloater(st,b,dt,draft,oceanLose){
     b.out=true;return b.fish?'fishout':'logout';
   }
   return null;
+}
+
+function canFloat(st,x,y,minD){return inside(x,y)&&depthAt(st,x,y)>=minD}
+
+/* Pressed against a shore or a shoal, keep the along-bank part of the
+   velocity and bleed the part that is trying to climb out of the water.
+   A hard zero there is what made the hull snag and twitch. */
+function slideBoat(st,b,dt,draft){
+  var sp0=Math.hypot(b.vx,b.vy);
+  // Way on the hull carries her across a brief thin sheet. Adrift, she grounds.
+  var minD=draft*(sp0>2.2?0.7:sp0>1.1?0.78:0.86);
+  var nx=b.x+b.vx*dt,ny=b.y+b.vy*dt;
+  if(canFloat(st,nx,ny,minD)){b.x=nx;b.y=ny;return}
+  var h=0.7,d0=depthAt(st,b.x,b.y);
+  var gx=depthAt(st,b.x+h,b.y)-depthAt(st,b.x-h,b.y);
+  var gy=depthAt(st,b.x,b.y+h)-depthAt(st,b.x,b.y-h);
+  var gl=Math.hypot(gx,gy);
+  if(gl>1e-4){
+    gx/=gl;gy/=gl;
+    var into=b.vx*(-gx)+b.vy*(-gy);
+    if(into>0){
+      // Bleed the bank-normal part at a capped rate so the hull slides
+      // along the tangent instead of stopping in one frame.
+      var bleed=Math.min(into,6*dt);
+      b.vx+=gx*bleed;b.vy+=gy*bleed;
+      var fr=Math.max(0,1-0.55*dt);
+      b.vx*=fr;b.vy*=fr;
+    }
+  }
+  var m=DX*0.35,maxX=DX*(C-0.35),maxY=DX*(R-0.35);
+  if(b.x<m+0.15&&b.vx<0)b.vx=0;
+  if(b.x>maxX-0.15&&b.vx>0)b.vx=0;
+  if(b.y<m+0.15&&b.vy<0)b.vy=0;
+  if(b.y>maxY-0.15&&b.vy>0)b.vy=0;
+  nx=b.x+b.vx*dt;ny=b.y+b.vy*dt;
+  if(canFloat(st,nx,ny,minD)){b.x=nx;b.y=ny;return}
+  if(canFloat(st,nx,b.y,minD*0.96)){b.x=nx;b.vy*=Math.max(0,1-0.8*dt);return}
+  if(canFloat(st,b.x,ny,minD*0.96)){b.y=ny;b.vx*=Math.max(0,1-0.8*dt);return}
+  b.vx*=Math.max(0,1-1.5*dt);
+  b.vy*=Math.max(0,1-1.5*dt);
+  if(d0<draft*0.62)b.grounded=true;
+}
+
+function moveBoat(st,b,dt,draft){
+  if(b.docked||b.out)return null;
+  if(b.hd==null)b.hd=Math.PI;
+  if(b.docking){
+    var damp=Math.max(0,1-3.6*dt);
+    b.vx*=damp;b.vy*=damp;
+    var gx=b.x+b.vx*dt,gy=b.y+b.vy*dt;
+    if(inside(gx,gy)){b.x=gx;b.y=gy}
+    return null;
+  }
+  var s=sampleInto(st,b.x,b.y,SCRATCH);
+  var dep=s.eta-s.ground,uu=s.u,vv=s.v;
+  var flow=Math.hypot(uu,vv),sp0=Math.hypot(b.vx,b.vy);
+  var aground=dep<draft*0.5;
+  var k=aground?3.2:(COAST_DRAG+(FLOW_PUSH-COAST_DRAG)*smooth01(flow,0.12,1.15));
+  var tx=aground?0:uu*0.95,ty=aground?0:vv*0.95;
+  var ax=(tx-b.vx)*k,ay=(ty-b.vy)*k,am=Math.hypot(ax,ay);
+  if(am>AMAX){ax*=AMAX/am;ay*=AMAX/am}
+  b.vx+=ax*dt;b.vy+=ay*dt;
+  if(dep<draft+SHOAL_BAND){
+    var t=dep<=draft*0.42?1:(draft+SHOAL_BAND-dep)/((draft+SHOAL_BAND)-draft*0.42);
+    if(t<0)t=0;else if(t>1)t=1;
+    // A hull with way sheds speed gently. A slow one settles onto the shoal.
+    var moving=Math.min(1,sp0/2.4);
+    var drag=(0.4+t*3.6)*(aground?1.35:(1-0.62*moving));
+    if(sp0>0.35)drag=Math.min(drag,5.5/sp0);
+    var keep=Math.max(0,1-drag*dt);
+    b.vx*=keep;b.vy*=keep;
+    b.grounded=dep<draft*0.62&&sp0<0.7;
+  }else b.grounded=false;
+  b.stuck=b.grounded;
+  var sp=Math.hypot(b.vx,b.vy);
+  if(sp>0.1){
+    var follow=1-Math.exp(-2.4*dt);
+    b.hd+=angDiff(b.hd,Math.atan2(b.vx,b.vy))*follow;
+  }
+  slideBoat(st,b,dt,draft);
+  if(st.ocean[cellAt(b.x,b.y)])return 'sea';
+  return null;
+}
+
+/* Once she is slow and near the anchorage, ease her toward the ring
+   and take the dock without asking for a dead stop on one cell. */
+function steerDock(st,b,dt){
+  if(b.docked||b.out)return false;
+  if(b.docking){
+    if(Math.hypot(b.vx,b.vy)<0.16){b.docked=true;b.docking=false;b.vx=0;b.vy=0;return true}
+    return false;
+  }
+  if(b.grounded)return false;
+  var c=harborCenter(st);if(!c)return false;
+  var dx=c.x-b.x,dy=c.y-b.y,dist=Math.hypot(dx,dy);
+  var i=cellAt(b.x,b.y),inH=!!st.harbor[i];
+  if(!inH&&dist>6)return false;
+  var s=sampleInto(st,b.x,b.y,SCRATCH);
+  var flow=Math.hypot(s.u,s.v);
+  var calm=flow<1.45||st.phase==='slack'||(inH&&flow<2.1);
+  // Glide toward the ring at a speed that shrinks with the distance.
+  // A constant thrust here held a cruise and she never settled.
+  if(calm&&dist<9){
+    var want=Math.min(0.68,Math.max(0,dist-0.4)*0.36);
+    var tx=dist>0.08?dx/dist*want:0,ty=dist>0.08?dy/dist*want:0;
+    var ax=tx-b.vx,ay=ty-b.vy,am=Math.hypot(ax,ay),cap=(inH?4.2:2.4)*dt;
+    if(am>cap&&am>0){ax*=cap/am;ay*=cap/am}
+    b.vx+=ax;b.vy+=ay;
+  }
+  var sp=Math.hypot(b.vx,b.vy);
+  var close=inH&&dist<3.3&&sp<1.15&&flow<1.7;
+  if(inH&&((dist<7.4&&sp<DOCKV&&calm)||close)){
+    b.docking=true;
+    return false;
+  }
+  return false;
 }
 
 function crabStep(st,cr,dt){
@@ -338,9 +481,15 @@ function step(lv,st,dt){
   if(st.won||st.lost)return;
   if(!(dt>0))return;
   st.t+=dt;
-  st.sm=moveBody(st.sm,st.smT,dt);
-  st.ss=moveBody(st.ss,st.ssT,dt);
-  var L=tideOf(lv,st.sm,st.ss);
+  var sm=springTo(st.sm,st.smV||0,st.smT,BODY_W,dt);
+  st.sm=sm.x;st.smV=sm.v;
+  var ss=springTo(st.ss,st.ssV||0,st.ssT,BODY_W,dt);
+  st.ss=ss.x;st.ssV=ss.v;
+  var target=tideOf(lv,st.sm,st.ss);
+  var wl=springTo(st.L,st.Lv||0,target,TIDE_W,dt);
+  st.L=wl.x;st.Lv=wl.v;
+  clampTide(lv,st);
+  var L=st.L;
   applyPieces(st);
   var sub=dt/SUB;
   for(var s=0;s<SUB;s++)waterSub(st,L,sub);
@@ -348,18 +497,19 @@ function step(lv,st,dt){
   var spd=0,wet=0;
   for(var i=0;i<N;i++){if(st.ocean[i])continue;var h=st.eta[i]-ground(st,i);if(h>0.2){spd+=Math.hypot(st.u[i],st.v[i]);wet++}}
   st.speed=wet?spd/wet:0;
-  var dL=L-st.prevL;st.prevL=L;st.L=L;
+  var dL=L-st.prevL;st.prevL=L;
   var flux=st.oceanFlux||0;
   st.phase=Math.abs(flux)<1.1&&st.speed<0.8?'slack':flux>=0?'flood':'ebb';
   var draft=lv.draft||DRAFT,exitGoal=!!lv.boatExit;
   for(var j=0;j<st.boats.length;j++){
     var b=st.boats[j];if(b.docked||b.out)continue;
-    var ev=moveFloater(st,b,dt,draft,!exitGoal);
-    if(ev==='sea'){st.lost=true;st.why='boat';st.events.push('lose');return}
-    if(ev==='logout'&&exitGoal){st.events.push('exit');continue}
+    var ev=moveBoat(st,b,dt,draft);
+    if(ev==='sea'){
+      if(exitGoal){b.out=true;st.events.push('exit');continue}
+      st.lost=true;st.why='boat';st.events.push('lose');return
+    }
     if(exitGoal)continue;
-    var i=cellAt(b.x,b.y);
-    if(!b.grounded&&st.harbor[i]&&Math.hypot(b.vx,b.vy)<DOCKV){b.docked=true;b.vx=0;b.vy=0;st.events.push('dock')}
+    if(steerDock(st,b,dt))st.events.push('dock');
   }
   for(var j=0;j<st.crabs.length;j++){
     var ev2=crabStep(st,st.crabs[j],dt);
@@ -405,7 +555,7 @@ function stars(lv,st){
 }
 
 function snap(st){
-  return{t:st.t,sm:st.sm,smT:st.smT,ss:st.ss,ssT:st.ssT,L:st.L,prevL:st.prevL,flood:st.flood,
+  return{t:st.t,sm:st.sm,smT:st.smT,ss:st.ss,ssT:st.ssT,smV:st.smV||0,ssV:st.ssV||0,L:st.L,Lv:st.Lv||0,prevL:st.prevL,flood:st.flood,
     sand:st.sand.slice(),eta:st.eta.slice(),sed:st.sed.slice(),extra:st.extra.slice(),
     qx:st.qx.slice(),qy:st.qy.slice(),u:st.u.slice(),v:st.v.slice(),
     boats:st.boats.map(copy),crabs:st.crabs.map(copy),logs:st.logs.map(copy),
@@ -413,7 +563,7 @@ function snap(st){
 }
 function copy(o){var n={};for(var k in o)n[k]=o[k];return n}
 function restore(st,s){
-  st.t=s.t;st.sm=s.sm;st.smT=s.smT;st.ss=s.ss;st.ssT=s.ssT;st.L=s.L;st.prevL=s.prevL;st.flood=s.flood;
+  st.t=s.t;st.sm=s.sm;st.smT=s.smT;st.ss=s.ss;st.ssT=s.ssT;st.smV=s.smV||0;st.ssV=s.ssV||0;st.L=s.L;st.Lv=s.Lv||0;st.prevL=s.prevL;st.flood=s.flood;
   st.sand.set(s.sand);st.eta.set(s.eta);st.sed.set(s.sed);st.extra.set(s.extra);
   st.qx.set(s.qx);st.qy.set(s.qy);st.u.set(s.u);st.v.set(s.v);
   st.boats=s.boats.map(copy);st.crabs=s.crabs.map(copy);st.logs=s.logs.map(copy);

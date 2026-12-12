@@ -1,4 +1,4 @@
-/* Tidekeeper 3D shores (tk-3d3).
+/* Tidekeeper 3D shores (tk-3d4).
    The sim in sim.js stays the source of truth for tide, current, sand, and the boat.
    This view samples that height field into the terrain mesh: vertex heights,
    vertex colors, and normals refresh as the bar erodes and sand settles.
@@ -69,6 +69,11 @@ export function createView(canvas, core) {
   const moonFill = new THREE.DirectionalLight(0xb9cfff, 0);
   scene.add(moonFill);
   scene.add(moonFill.target);
+  // Cool key from high and to the side, only when both bodies are down,
+  // so cliffs still separate from the beaches and the water.
+  const starFill = new THREE.DirectionalLight(0xd5e4ff, 0);
+  scene.add(starFill);
+  scene.add(starFill.target);
 
   const sky = buildSky();
   scene.add(sky.mesh);
@@ -154,17 +159,19 @@ export function createView(canvas, core) {
     normal.needsUpdate = true;
   }
 
-  function refreshWater(st) {
+  function refreshWater(st, dt) {
     const pos = water.geo.attributes.position;
     const depth = water.geo.attributes.aDepth;
     const vel = water.geo.attributes.aVel;
     const xz = water.xz;
+    const k = dt > 0 ? 1 - Math.exp(-14 * Math.min(0.05, dt)) : 1;
     for (let i = 0; i < xz.length / 2; i++) {
       const f = fieldAt(st, xz[i * 2], xz[i * 2 + 1], scratch);
-      pos.setY(i, f.surface);
+      pos.setY(i, pos.getY(i) + (f.surface - pos.getY(i)) * k);
       depth.setX(i, f.depth);
-      if (f.depth > 0.08) vel.setXY(i, f.u, f.v);
-      else vel.setXY(i, 0, 0);
+      const tu = f.depth > 0.08 ? f.u : 0;
+      const tv = f.depth > 0.08 ? f.v : 0;
+      vel.setXY(i, vel.getX(i) + (tu - vel.getX(i)) * k, vel.getY(i) + (tv - vel.getY(i)) * k);
     }
     pos.needsUpdate = true;
     depth.needsUpdate = true;
@@ -174,9 +181,12 @@ export function createView(canvas, core) {
   const SUN_HOT = new THREE.Color(0xfff6e2);
   const SUN_WARM = new THREE.Color(0xff6e2a);
   const HEMI_SKY = new THREE.Color(0xc5e6ff);
-  const HEMI_NIGHT = new THREE.Color(0x24365e);
+  const HEMI_NIGHT = new THREE.Color(0x6a86c0);
+  const HEMI_STAR = new THREE.Color(0x7e9bc4);
   const HEMI_GROUND = new THREE.Color(0xe4c49a);
-  const HEMI_GROUND_NIGHT = new THREE.Color(0x1a2436);
+  const HEMI_GROUND_NIGHT = new THREE.Color(0x4c596e);
+  const HEMI_GROUND_STAR = new THREE.Color(0x564e46);
+  let starAmt = 0;
 
   function basisFromCamera() {
     _z.copy(camera.position).sub(cam.target);
@@ -194,6 +204,8 @@ export function createView(canvas, core) {
     dress(level, st);
     boat = makeBoat();
     props.add(boat);
+    if (boat.userData.lamps) lamps.push.apply(lamps, boat.userData.lamps);
+    coast.sea.position.y = st.L - 0.05;
     gulls = [makeGull(), makeGull()];
     gulls.forEach((g) => props.add(g));
     refreshTerrain(st);
@@ -348,12 +360,21 @@ export function createView(canvas, core) {
     const dayVis = smoothstep(-0.12, 0.18, sunAlt);
     const night = smoothstep(0.42, -0.06, sunAlt);
     const golden = warm * dayVis;
+    const sunGate = smoothstep(-0.22, 0.2, sunAlt);
+    const moonGate = smoothstep(-0.2, 0.28, moonAlt);
+    const bothDown = (1 - sunGate) * (1 - moonGate);
+    starAmt = bothDown;
     sun.color.copy(SUN_HOT).lerp(SUN_WARM, Math.pow(warm, 0.9) * 0.96);
     sun.intensity = dayVis * (0.7 + clamp01(sunAlt) * 3.55) * (1 - golden * 0.18);
-    hemi.intensity = mix(0.52, 0.3, night);
-    hemi.color.copy(HEMI_SKY).lerp(HEMI_NIGHT, night).lerp(SUN_WARM, golden * 0.28);
-    hemi.groundColor.copy(HEMI_GROUND).lerp(HEMI_GROUND_NIGHT, night).lerp(SUN_WARM, golden * 0.2);
-    renderer.toneMappingExposure = mix(1.08, 0.9, night) * mix(1, 0.94, golden);
+    // Night used to multiply a near-black hemisphere by 0.3 and drop exposure,
+    // so a set sun and moon crushed the bay. The floor stays a readable indigo.
+    hemi.intensity = mix(0.52, 0.64, night) + bothDown * 0.2;
+    hemi.color.copy(HEMI_SKY).lerp(HEMI_NIGHT, night).lerp(SUN_WARM, golden * 0.28).lerp(HEMI_STAR, bothDown);
+    hemi.groundColor.copy(HEMI_GROUND).lerp(HEMI_GROUND_NIGHT, night).lerp(SUN_WARM, golden * 0.2).lerp(HEMI_GROUND_STAR, bothDown);
+    starFill.intensity = bothDown * 0.46;
+    starFill.position.set(focus.x + 34, 120, focus.z - 22);
+    starFill.target.position.set(focus.x, 3.2, focus.z);
+    renderer.toneMappingExposure = mix(1.08, 0.98, night) * mix(1, 0.94, golden) + bothDown * 0.03;
     const sunMat = sunOrb.children[0] && sunOrb.children[0].material;
     if (sunMat && sunMat.color) sunMat.color.set(0xfff6d2).lerp(SUN_WARM, warm * 0.78);
     const sunGlow = sunOrb.children[1];
@@ -363,16 +384,18 @@ export function createView(canvas, core) {
     const moonGlow = moonOrb.children[1];
     if (moonGlow) moonGlow.scale.setScalar(3.6 * (1 + night * 0.35));
     paintSky(sky, sunOrb.position, moonOrb.position, sunAlt, moonAlt);
-    const starK = night * (cam.reduce ? 0.7 : 0.62 + Math.sin(time * 0.7) * 0.06);
-    stars.material.opacity = clamp(starK, 0, 0.78);
-    applyLamps(night);
+    const starK = night * (cam.reduce ? 0.72 : 0.66 + bothDown * 0.16 + Math.sin(time * 0.7) * 0.05);
+    stars.material.opacity = clamp(starK, 0, 0.92);
+    applyLamps(night, time);
     const horizon = sky.horizon;
     scene.fog.color.copy(horizon);
     renderer.setClearColor(horizon, 1);
     const dist = camera.position.distanceTo(cam.target);
     scene.fog.near = dist * 0.78;
     scene.fog.far = dist * 1.62;
-    coast.sea.position.y = st.L - 0.05;
+    const seaY = st.L - 0.05;
+    const seaK = dt > 0 ? 1 - Math.exp(-14 * Math.min(0.05, dt)) : 1;
+    coast.sea.position.y += (seaY - coast.sea.position.y) * seaK;
 
     const tSh = terrain.mat.userData.shader;
     if (tSh) tSh.uniforms.uWater.value = st.L;
@@ -385,41 +408,66 @@ export function createView(canvas, core) {
       wSh.uniforms.uMoonDir.value.copy(moonOrb.position).sub(cam.target).normalize();
       wSh.uniforms.uMoonColor.value.set(0xd7e6ff);
       wSh.uniforms.uMoonAmt.value = smoothstep(-0.06, 0.28, moonAlt) * mix(0.12, 1, night);
+      wSh.uniforms.uStarAmt.value = bothDown;
+      wSh.uniforms.uStarColor.value.set(0xc5d4f2);
       wSh.uniforms.uCamXZ.value.set(camera.position.x, camera.position.z);
       wSh.uniforms.uHorizon.value.copy(horizon);
       wSh.uniforms.uZenith.value.copy(sky.zenith);
     }
 
     refreshTerrain(st);
-    refreshWater(st);
+    refreshWater(st, dt);
 
     const b = st.boats[0];
     if (b && boat) {
       core.sampleInto(st, b.x, b.y, scratch);
-      const sit = b.grounded ? heightAt(st, b.x, b.y) + 0.12 : scratch.eta - 0.08;
-      const bob = b.grounded ? 0 : Math.sin(time * 1.7 + b.x * 0.15) * 0.045;
-      boat.position.set(b.x, sit + bob, b.y);
+      const sitTarget = b.grounded ? heightAt(st, b.x, b.y) + 0.12 : scratch.eta - 0.08;
+      const follow = dt > 0 ? 1 - Math.exp(-14 * Math.min(0.05, dt)) : 1;
+      const ud = boat.userData;
+      ud.x = ud.x == null ? b.x : ud.x + (b.x - ud.x) * follow;
+      ud.z = ud.z == null ? b.y : ud.z + (b.y - ud.z) * follow;
+      ud.sit = ud.sit == null ? sitTarget : ud.sit + (sitTarget - ud.sit) * follow;
+      const bob = b.grounded ? 0 : Math.sin(time * 1.45 + b.x * 0.12) * 0.03;
+      boat.position.set(ud.x, ud.sit + bob, ud.z);
+      const simHd = b.hd == null ? Math.atan2(b.vx, b.vy) : b.hd;
+      ud.heading = dampAngle(ud.heading == null ? simHd : ud.heading, simHd, dt);
+      boat.rotation.y = ud.heading;
+      const hd = ud.heading;
+      const surge = b.vx * Math.sin(hd) + b.vy * Math.cos(hd);
+      const sway = b.vx * Math.cos(hd) - b.vy * Math.sin(hd);
+      const prevHd = ud.prevHd == null ? hd : ud.prevHd;
+      let yv = hd - prevHd;
+      while (yv > Math.PI) yv -= Math.PI * 2;
+      while (yv < -Math.PI) yv += Math.PI * 2;
+      ud.prevHd = hd;
+      const yawRate = dt > 1e-4 ? yv / dt : 0;
+      const bankT = clamp(-sway * 0.045 - yawRate * 0.04, -0.12, 0.12);
+      const prevSurge = ud.prevSurge || 0;
+      const surgeAcc = dt > 1e-4 ? (surge - prevSurge) / dt : 0;
+      ud.prevSurge = surge;
+      const pitchT = clamp(-surge * 0.028 - surgeAcc * 0.012, -0.1, 0.1) + (b.grounded ? 0 : Math.sin(time * 1.2 + 0.6) * 0.018);
+      const poseK = dt > 0 ? 1 - Math.exp(-5 * Math.min(0.05, dt)) : 1;
+      ud.bank = (ud.bank || 0) + (bankT - (ud.bank || 0)) * poseK;
+      ud.pitch = (ud.pitch || 0) + (pitchT - (ud.pitch || 0)) * poseK;
+      boat.rotation.z = ud.bank;
+      boat.rotation.x = ud.pitch;
       const sp = Math.hypot(b.vx, b.vy);
-      let desired = boat.userData.heading;
-      if (desired == null) desired = Math.PI;
-      if (sp > 0.2) desired = Math.atan2(b.vx, b.vy);
-      boat.userData.heading = dampAngle(boat.userData.heading == null ? desired : boat.userData.heading, desired, dt);
-      boat.rotation.y = boat.userData.heading;
-      boat.rotation.x = Math.sin(time * 1.25 + 0.6) * 0.035 - clamp(b.vy, -1.4, 1.4) * 0.05;
-      boat.rotation.z = Math.sin(time * 1.05) * 0.025 + clamp(b.vx, -1.2, 1.2) * 0.06;
+      ud.sp = ud.sp == null ? sp : ud.sp + (sp - ud.sp) * follow;
       if (boat.userData.flag) boat.userData.flag.rotation.y = Math.sin(time * 4.2) * 0.45;
       if (boat.userData.sail) boat.userData.sail.rotation.z = Math.sin(time * 0.7) * 0.04;
       if (wSh) {
-        const yaw = boat.userData.heading;
-        wSh.uniforms.uBoat.value.set(b.x, b.y);
-        wSh.uniforms.uBoatDir.value.set(Math.sin(yaw), Math.cos(yaw));
-        wSh.uniforms.uBoatSpeed.value = sp;
+        wSh.uniforms.uBoat.value.set(ud.x, ud.z);
+        wSh.uniforms.uBoatDir.value.set(Math.sin(hd), Math.cos(hd));
+        wSh.uniforms.uBoatSpeed.value = ud.sp;
+        syncLampUniforms(wSh);
       }
-    }
+    } else if (wSh) syncLampUniforms(wSh);
     if (ring) {
       fieldAt(st, ring.position.x, ring.position.z, scratch);
       const y = (scratch.depth > 0 ? scratch.surface : st.L) + 0.12;
-      ring.position.y = y;
+      const rk = dt > 0 ? 1 - Math.exp(-14 * Math.min(0.05, dt)) : 1;
+      ring.userData.y = ring.userData.y == null ? y : ring.userData.y + (y - ring.userData.y) * rk;
+      ring.position.y = ring.userData.y;
       const p = 0.5 + 0.5 * Math.sin(time * 2.1);
       const s = 1 + p * 0.08;
       ring.scale.set(s, s, s);
@@ -464,11 +512,26 @@ export function createView(canvas, core) {
     sun.target.position.set(focus.x, 3.4, focus.z);
   }
 
-  function applyLamps(night) {
+  function syncLampUniforms(wSh) {
+    const amt = wSh.uniforms.uLampAmt.value;
+    const pos = wSh.uniforms.uLampPos.value;
+    amt.set(0, 0, 0);
+    for (let i = 0; i < lamps.length; i++) {
+      const L = lamps[i];
+      const slot = L.slot == null ? -1 : L.slot;
+      if (slot < 0 || slot > 2) continue;
+      L.light.getWorldPosition(pos[slot]);
+      amt.setComponent(slot, Math.min(1.6, L.light.intensity / 12));
+    }
+  }
+
+  function applyLamps(night, time) {
     const k = smoothstep(0.05, 0.85, night);
     for (let i = 0; i < lamps.length; i++) {
       const L = lamps[i];
-      L.light.intensity = mix(L.lo, L.hi, k);
+      let inten = mix(L.lo, L.hi, k);
+      if (L.beacon) inten *= 0.8 + 0.2 * (0.5 + 0.5 * Math.sin(time * 1.7));
+      L.light.intensity = inten;
       if (L.glow && L.glow.material) L.glow.material.opacity = mix(L.glowLo, L.glowHi, k);
       const mats = L.mats;
       for (let m = 0; m < mats.length; m++) {
@@ -597,7 +660,10 @@ export function createView(canvas, core) {
       color: sun.color.getHexString(),
       moonLight: moonFill.intensity,
       lamp: lamp,
-      stars: stars.material.opacity
+      stars: stars.material.opacity,
+      hemi: hemi.intensity,
+      star: starFill.intensity,
+      starAmt: starAmt
     };
   }
 
@@ -633,7 +699,7 @@ function buildTerrain() {
   colors.fill(1);
   g.geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
   const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.9, metalness: 0, vertexColors: true });
-  mat.customProgramCacheKey = function () { return 'tk-terrain-2'; };
+  mat.customProgramCacheKey = function () { return 'tk-terrain-3'; };
   mat.onBeforeCompile = function (shader) {
     shader.uniforms.uWater = { value: 4 };
     shader.vertexShader = 'varying vec3 vTkP;\nvarying vec3 vTkN;\n' + shader.vertexShader;
@@ -667,7 +733,7 @@ function buildTerrain() {
         '  float rock = smoothstep(0.16, 0.48, slope);',
         '  float grass = smoothstep(10.6, 12.3, h) * (1.0 - rock) * (1.0 - wet * 0.75);',
         '  vec3 sand = tkLin(mix(vec3(0.93, 0.78, 0.52), vec3(0.82, 0.64, 0.40), n));',
-        '  vec3 wetSand = tkLin(mix(vec3(0.55, 0.42, 0.28), vec3(0.30, 0.24, 0.18), smoothstep(0.3, 3.0, uWater - h)));',
+        '  vec3 wetSand = tkLin(mix(vec3(0.62, 0.50, 0.34), vec3(0.42, 0.34, 0.26), smoothstep(0.3, 3.0, uWater - h)));',
         '  vec3 rockC = tkLin(mix(vec3(0.72, 0.66, 0.58), vec3(0.42, 0.40, 0.38), n2));',
         '  rockC = mix(rockC, tkLin(vec3(0.58, 0.60, 0.48)), smoothstep(0.5, 0.2, slope) * n * 0.4);',
         '  vec3 grassC = tkLin(mix(vec3(0.40, 0.60, 0.26), vec3(0.58, 0.74, 0.32), n));',
@@ -711,7 +777,7 @@ function buildTerrain() {
 function buildCoast(waterMat) {
   const seabed = new THREE.Mesh(
     new THREE.PlaneGeometry(980, 980),
-    new THREE.MeshStandardMaterial({ color: 0x14324c, roughness: 1, metalness: 0 })
+    new THREE.MeshStandardMaterial({ color: 0x1c4c6c, roughness: 1, metalness: 0 })
   );
   seabed.rotation.x = -Math.PI / 2;
   seabed.position.set(40, -1.4, 60);
@@ -746,7 +812,7 @@ function buildWater() {
   mat.polygonOffset = true;
   mat.polygonOffsetFactor = -1;
   mat.polygonOffsetUnits = -2;
-  mat.customProgramCacheKey = function () { return 'tk-water-2'; };
+  mat.customProgramCacheKey = function () { return 'tk-water-3'; };
   mat.onBeforeCompile = function (shader) {
     shader.uniforms.uTime = { value: 0 };
     shader.uniforms.uSunDir = { value: new THREE.Vector3(0.2, 0.8, 0.3) };
@@ -761,6 +827,10 @@ function buildWater() {
     shader.uniforms.uBoat = { value: new THREE.Vector2(40, 70) };
     shader.uniforms.uBoatDir = { value: new THREE.Vector2(0, -1) };
     shader.uniforms.uBoatSpeed = { value: 0 };
+    shader.uniforms.uStarAmt = { value: 0 };
+    shader.uniforms.uStarColor = { value: new THREE.Color(0xc5d4f2) };
+    shader.uniforms.uLampPos = { value: [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()] };
+    shader.uniforms.uLampAmt = { value: new THREE.Vector3() };
     shader.vertexShader = [
       'attribute float aDepth;',
       'attribute vec2 aVel;',
@@ -818,6 +888,10 @@ function buildWater() {
       'uniform vec2 uBoat;',
       'uniform vec2 uBoatDir;',
       'uniform float uBoatSpeed;',
+      'uniform float uStarAmt;',
+      'uniform vec3 uStarColor;',
+      'uniform vec3 uLampPos[3];',
+      'uniform vec3 uLampAmt;',
       'vec3 tkLin(vec3 c){ return pow(max(c, vec3(0.0)), vec3(2.2)); }',
       ''
     ].join('\n') + shader.fragmentShader;
@@ -830,7 +904,7 @@ function buildWater() {
       [
         'if (vDepth < 0.03) discard;',
         'vec3 shallow = tkLin(vec3(0.28, 0.78, 0.74));',
-        'vec3 deepCol = tkLin(vec3(0.03, 0.15, 0.38));',
+        'vec3 deepCol = tkLin(mix(vec3(0.05, 0.16, 0.36), vec3(0.12, 0.24, 0.42), uStarAmt));',
         'vec3 sandCol = tkLin(vec3(0.76, 0.64, 0.40));',
         'float dK = smoothstep(0.15, 3.2, vDepth);',
         'vec3 alb = mix(shallow, deepCol, dK);',
@@ -854,6 +928,14 @@ function buildWater() {
         '  vec3 moonVS = normalize(mat3(viewMatrix) * normalize(uMoonDir));',
         '  float mspec = pow(clamp(dot(reflect(-moonVS, normalize(normal)), viewDir), 0.0, 1.0), 56.0);',
         '  outgoingLight += uMoonColor * mspec * uMoonAmt * 0.5;',
+        '  outgoingLight += uStarColor * uStarAmt * (0.085 + 0.05 * ndv);',
+        '  float ld0 = distance(vWPos, uLampPos[0]);',
+        '  float ld1 = distance(vWPos, uLampPos[1]);',
+        '  float ld2 = distance(vWPos, uLampPos[2]);',
+        '  vec3 tkWarm = vec3(1.0, 0.62, 0.32);',
+        '  outgoingLight += tkWarm * uLampAmt.x * exp(-ld0 * ld0 / 30.0) * 0.62;',
+        '  outgoingLight += tkWarm * uLampAmt.y * exp(-ld1 * ld1 / 52.0) * 0.5;',
+        '  outgoingLight += tkWarm * uLampAmt.z * exp(-ld2 * ld2 / 90.0) * 0.42;',
         '  vec2 mdir = uMoonDir.xz;',
         '  float ml = length(mdir);',
         '  if (ml > 0.001 && uMoonAmt > 0.02) {',
@@ -868,18 +950,18 @@ function buildWater() {
         '  }',
         '  float edge = 0.55 + 0.12 * sin(vWPos.x * 0.85 + vWPos.z * 0.4 - uTime * 2.1);',
         '  float foam = smoothstep(edge, 0.0, vDepth);',
-        '  foam = max(foam, smoothstep(0.11, 0.17, vSwell) * smoothstep(0.5, 1.4, vDepth) * 0.12);',
+        '  foam = max(foam, smoothstep(0.11, 0.17, vSwell) * smoothstep(0.5, 1.4, vDepth) * mix(0.12, 0.24, uStarAmt));',
         '  float streak = 0.0;',
         '  float sp = length(vVel);',
-        '  if (sp > 0.35) {',
+        '  if (sp > 0.08) {',
         '    vec2 dir = vVel / sp;',
         '    float across = vWPos.x * dir.y - vWPos.z * dir.x;',
         '    float along = dot(vWPos.xz, dir);',
         '    float flow = along - uTime * (0.9 + sp * 0.28);',
         '    float lanes = sin(across * 2.15);',
         '    float dash = sin(flow * 1.25);',
-        '    streak = smoothstep(0.78, 0.98, lanes) * smoothstep(0.35, 0.9, dash);',
-        '    streak *= smoothstep(0.45, 1.6, sp) * smoothstep(0.25, 0.8, vDepth) * 0.42;',
+        '    streak = smoothstep(0.72, 0.98, lanes) * smoothstep(0.28, 0.88, dash);',
+        '    streak *= smoothstep(0.12, 1.15, sp) * smoothstep(0.18, 0.7, vDepth) * mix(0.42, 0.82, uStarAmt);',
         '  }',
         '  float wake = 0.0;',
         '  if (uBoatSpeed > 0.22) {',
@@ -896,8 +978,9 @@ function buildWater() {
         '      wake *= smoothstep(0.22, 0.9, uBoatSpeed);',
         '    }',
         '  }',
-        '  float white = clamp(foam * 0.92 + streak * 0.8 + wake, 0.0, 1.0);',
-        '  outgoingLight = mix(outgoingLight, vec3(0.86, 0.93, 0.97), white);',
+        '  float white = clamp(foam * mix(0.92, 1.16, uStarAmt) + streak * mix(0.8, 1.2, uStarAmt) + wake, 0.0, 1.0);',
+        '  vec3 foamCol = mix(vec3(0.88, 0.94, 0.98), vec3(0.97, 0.98, 1.0), uStarAmt);',
+        '  outgoingLight = mix(outgoingLight, foamCol, white);',
         '  diffuseColor.a = mix(diffuseColor.a, min(0.94, diffuseColor.a + 0.28), white);',
         '  diffuseColor.a = mix(diffuseColor.a, 0.9, fres * 0.4);',
         '}',
@@ -1049,6 +1132,37 @@ function makeBoat() {
   rudder.position.set(0, -0.18, -2.55);
   rudder.rotation.x = 0.15;
   g.add(rudder);
+  const bowPost = solid(new THREE.CylinderGeometry(0.04, 0.05, 0.78, 6), std(0x4a3428, 0.7));
+  bowPost.position.set(0, 0.5, 2.55);
+  g.add(bowPost);
+  const bowMat = new THREE.MeshStandardMaterial({
+    color: 0xffe2b8, emissive: 0xffb15a, emissiveIntensity: 1.3, roughness: 0.32
+  });
+  const bowLamp = solid(new THREE.BoxGeometry(0.24, 0.3, 0.24), bowMat);
+  bowLamp.position.set(0, 0.98, 2.55);
+  g.add(bowLamp);
+  const bowCap = solid(new THREE.ConeGeometry(0.18, 0.16, 4), std(0x33302c, 0.6));
+  bowCap.position.set(0, 1.2, 2.55);
+  bowCap.rotation.y = Math.PI / 4;
+  g.add(bowCap);
+  const bowLight = new THREE.PointLight(0xffb36b, 0.35, 18, 2);
+  bowLight.position.set(0, 1.0, 2.4);
+  g.add(bowLight);
+  const bowGlow = new THREE.Sprite(new THREE.SpriteMaterial({
+    map: glowTexture(255, 186, 110),
+    transparent: true,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    opacity: 0.18
+  }));
+  bowGlow.position.copy(bowLight.position);
+  bowGlow.scale.set(2.6, 2.6, 2.6);
+  g.add(bowGlow);
+  g.userData.lamps = [{
+    light: bowLight, glow: bowGlow, mats: [bowMat],
+    lo: 0.28, hi: 9.5, glowLo: 0.12, glowHi: 0.95, emiLo: 0.18, emiHi: 2.6,
+    slot: 0
+  }];
   g.traverse((o) => {
     if (o.isMesh) {
       o.castShadow = true;
@@ -1188,7 +1302,7 @@ function makeDock(st, harbor) {
   cap.position.set(x1 - 0.35, deckY + 2.05, z);
   cap.rotation.y = Math.PI / 4;
   group.add(cap);
-  const light = new THREE.PointLight(0xffb36b, 0.5, 16, 2);
+  const light = new THREE.PointLight(0xffb36b, 0.5, 26, 2);
   light.position.set(x1 - 0.35, deckY + 1.7, z);
   group.add(light);
   const glow = new THREE.Sprite(new THREE.SpriteMaterial({
@@ -1199,11 +1313,12 @@ function makeDock(st, harbor) {
     opacity: 0.12
   }));
   glow.position.copy(light.position);
-  glow.scale.set(3.2, 3.2, 3.2);
+  glow.scale.set(4.6, 4.6, 4.6);
   group.add(glow);
   group.userData.lamps = [{
     light, glow, mats: [lamp.material],
-    lo: 0.35, hi: 11, glowLo: 0.08, glowHi: 0.9, emiLo: 0.08, emiHi: 2.1
+    lo: 0.45, hi: 22, glowLo: 0.14, glowHi: 1, emiLo: 0.14, emiHi: 2.9,
+    slot: 1
   }];
   return { group, midX: (x0 + x1) / 2, z, deckY };
 }
@@ -1242,7 +1357,7 @@ function makeLighthouse() {
   const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.22, 10, 8), new THREE.MeshBasicMaterial({ color: 0xfff6df }));
   bulb.position.y = y + 0.62;
   g.add(bulb);
-  const lamp = new THREE.PointLight(0xffc58a, 1.2, 26, 2);
+  const lamp = new THREE.PointLight(0xffc58a, 1.4, 48, 2);
   lamp.position.y = y + 0.62;
   g.add(lamp);
   const glow = new THREE.Sprite(new THREE.SpriteMaterial({
@@ -1253,11 +1368,12 @@ function makeLighthouse() {
     opacity: 0.16
   }));
   glow.position.y = y + 0.7;
-  glow.scale.set(6.5, 6.5, 6.5);
+  glow.scale.set(9.2, 9.2, 9.2);
   g.add(glow);
   g.userData.lamps = [{
     light: lamp, glow, mats: [glass.material],
-    lo: 0.8, hi: 18, glowLo: 0.1, glowHi: 0.95, emiLo: 0.12, emiHi: 2.4
+    lo: 1.2, hi: 38, glowLo: 0.18, glowHi: 1, emiLo: 0.24, emiHi: 3.2,
+    slot: 2, beacon: true
   }];
   const roof = solid(new THREE.ConeGeometry(0.78, 0.72, 8), red);
   roof.position.y = y + 1.28;
@@ -1862,9 +1978,9 @@ function writeTerrainColor(attr, i, h, sand, slope, water, depth, x, z) {
   b = mix(b, 0.58, pile * 0.82);
   const wetK = Math.max(smoothstep(0.3, 3.0, Math.max(0, water - h)), clamp(depth / 1.6, 0, 1));
   const wetMix = wet * (1 - rock);
-  r = mix(r, mix(0.55, 0.30, wetK), wetMix);
-  g = mix(g, mix(0.42, 0.24, wetK), wetMix);
-  b = mix(b, mix(0.28, 0.18, wetK), wetMix);
+  r = mix(r, mix(0.62, 0.42, wetK), wetMix);
+  g = mix(g, mix(0.50, 0.34, wetK), wetMix);
+  b = mix(b, mix(0.34, 0.26, wetK), wetMix);
   r = mix(r, mix(0.72, 0.42, n2), rock);
   g = mix(g, mix(0.66, 0.40, n2), rock);
   b = mix(b, mix(0.58, 0.38, n2), rock);
@@ -1873,9 +1989,9 @@ function writeTerrainColor(attr, i, h, sand, slope, water, depth, x, z) {
   g = mix(g, mix(0.60, 0.74, n), gk);
   b = mix(b, mix(0.26, 0.32, n), gk);
   const scour = clamp((0.22 - sand) / 0.22, 0, 1) * clamp((depth - 0.15) / 0.45, 0, 1) * (1 - rock) * (1 - gk);
-  r = mix(r, 0.18, scour * 0.62);
-  g = mix(g, 0.16, scour * 0.62);
-  b = mix(b, 0.14, scour * 0.62);
+  r = mix(r, 0.28, scour * 0.48);
+  g = mix(g, 0.24, scour * 0.48);
+  b = mix(b, 0.20, scour * 0.48);
   attr.setXYZ(i, Math.pow(Math.max(0, r), 2.2), Math.pow(Math.max(0, g), 2.2), Math.pow(Math.max(0, b), 2.2));
 }
 
