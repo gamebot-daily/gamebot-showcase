@@ -6,7 +6,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="theme-color" content="#1a3c52">
-<meta name="tk-version" content="tk-3d1">
+<meta name="tk-version" content="tk-3d2">
 <title>Tidekeeper</title>
 <link rel="icon" href="data:,">
 <style>
@@ -40,17 +40,32 @@ canvas#view {
   display: flex; justify-content: space-between; align-items: flex-start; gap: 10px;
   padding: calc(env(safe-area-inset-top) + 10px) 12px 0;
 }
-.badge, .tools, .dock, .card, .tool {
+.badge, .tools, .dock, .card, .tool, .shores {
   background: var(--glass);
   border: 1px solid var(--line);
   box-shadow: 0 10px 30px rgba(0, 0, 0, 0.22);
   backdrop-filter: blur(16px) saturate(1.2);
 }
 .badge {
-  pointer-events: none; border-radius: 16px; padding: 8px 12px 9px; max-width: min(440px, 62vw);
+  pointer-events: auto; cursor: pointer; text-align: left; color: inherit; font: inherit;
+  border-radius: 16px; padding: 8px 12px 9px; max-width: min(280px, calc(100vw - 188px));
 }
 .badge b { display: block; font-size: 14px; font-weight: 650; letter-spacing: 0.01em; line-height: 1.2; }
 .badge small { display: block; margin-top: 2px; color: var(--muted); font-size: 12px; line-height: 1.3; }
+.badge[aria-expanded="true"] { border-color: rgba(255,255,255,0.34); }
+.shores {
+  position: fixed; z-index: 5; width: min(248px, calc(100vw - 24px));
+  border-radius: 16px; padding: 6px; overflow: auto; pointer-events: auto;
+}
+.shores[hidden] { display: none; }
+.shore {
+  display: block; width: 100%; text-align: left; border: 0; background: transparent;
+  color: inherit; font: inherit; border-radius: 12px; padding: 8px 10px; cursor: pointer;
+}
+.shore b { display: block; font-size: 13px; font-weight: 700; line-height: 1.25; }
+.shore span { display: block; margin-top: 2px; font-size: 11.5px; line-height: 1.3; color: var(--muted); }
+.shore.on { background: rgba(255,255,255,0.12); }
+.shore:active { background: rgba(255,255,255,0.08); }
 .tools { display: flex; gap: 6px; pointer-events: auto; background: transparent; border: 0; box-shadow: none; backdrop-filter: none; }
 .tool, #reset, #replay {
   border: 1px solid var(--line); color: var(--ink); background: var(--glass);
@@ -61,7 +76,7 @@ canvas#view {
 .tool.off { opacity: 0.55; }
 .tool svg { width: 18px; height: 18px; display: block; }
 #reset { height: 40px; padding: 0 14px; font-size: 13px; letter-spacing: 0.02em; }
-.tool:active, #reset:active, #replay:active { transform: translateY(1px); }
+.tool:active, #reset:active, #replay:active, #next:active, .badge:active { transform: translateY(1px); }
 #dock {
   position: fixed; z-index: 4; left: 50%; bottom: calc(env(safe-area-inset-bottom) + 10px);
   transform: translateX(-50%); width: min(560px, calc(100% - 16px));
@@ -109,6 +124,13 @@ input[type="range"]::-moz-range-thumb {
 .phase.slack { color: var(--slack); }
 .phase.docked { color: var(--docked); }
 .phase.at-sea { color: #f0b0a4; }
+.regime {
+  font-style: normal; font-size: 11px; font-weight: 750; letter-spacing: 0.08em;
+  text-transform: uppercase; border-radius: 999px; padding: 3px 8px;
+}
+.regime.king { color: #ffe1a3; background: rgba(255, 186, 72, 0.2); }
+.regime.neap { color: #d5e2f2; background: rgba(190, 208, 230, 0.16); }
+.slider[hidden] { display: none; }
 #hint { margin-top: 4px; text-align: center; font-size: 12.5px; line-height: 1.35; color: var(--muted); }
 #hint[hidden] { display: none; }
 .overlay {
@@ -122,14 +144,16 @@ input[type="range"]::-moz-range-thumb {
 .card p { color: var(--muted); font-size: 15px; line-height: 1.4; }
 .stars { margin: 10px 0 14px; font-size: 22px; letter-spacing: 4px; color: #ffd56a; min-height: 1.2em; }
 .stars i { font-style: normal; }
-#replay {
-  width: 100%; height: 46px; border-radius: 14px; background: #f4f7fb; color: #172033;
-  font-size: 15px; border-color: transparent;
+#next, #replay {
+  width: 100%; height: 46px; border-radius: 14px; font-size: 15px; margin-top: 8px;
 }
+#next { background: #f4f7fb; color: #172033; border-color: transparent; }
+#replay { background: transparent; color: var(--ink); }
+#next[hidden] { display: none; }
 @media (max-width: 560px) {
   .sliders { grid-template-columns: 1fr; gap: 6px; }
-  .badge { max-width: 58vw; }
   .badge b { font-size: 13px; }
+  .shores { width: min(188px, 48vw); }
 }
 </style>
 </head>
@@ -137,10 +161,11 @@ input[type="range"]::-moz-range-thumb {
 <canvas id="view"></canvas>
 <p id="boot">Loading the cove…</p>
 <header id="top">
-  <div class="badge">
-    <b>1 · Ride the Flood</b>
-    <small>Carry the boat into the cove</small>
-  </div>
+  <button class="badge" id="levelBtn" type="button" aria-expanded="false" aria-controls="shores">
+    <b id="hName">1 · Ride the Flood</b>
+    <small id="hGoal">Carry the boat into the cove</small>
+  </button>
+  <div id="shores" class="shores" hidden role="listbox" aria-label="Shores"></div>
   <div class="tools">
     <button class="tool" id="cam" type="button" aria-label="Reset camera">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><path d="M12 3.5v2.2M12 18.3v2.2M3.5 12h2.2M18.3 12h2.2"/><circle cx="12" cy="12" r="7.2"/></svg>
@@ -165,6 +190,7 @@ input[type="range"]::-moz-range-thumb {
   <div class="readout">
     <span id="tide">Tide 3.8</span>
     <em id="phase" class="phase slack">Slack</em>
+    <em id="regime" class="regime" hidden></em>
   </div>
   <p id="hint">Raise the moon. The flood runs into the cove.</p>
 </section>
@@ -174,6 +200,7 @@ input[type="range"]::-moz-range-thumb {
     <h2 id="ovTitle">Anchored</h2>
     <p id="ovMsg"></p>
     <div class="stars" id="ovStars"></div>
+    <button id="next" type="button" hidden>Next shore</button>
     <button id="replay" type="button">Replay</button>
   </div>
 </div>
@@ -184,11 +211,11 @@ window.addEventListener('error', function (e) {
   b.textContent = 'The cove failed to start. ' + (e.message || '');
 });
 </script>
-<script src="sim.js?v=tk-3d1"></script>
-<script src="levels.js?v=tk-3d1"></script>
+<script src="sim.js?v=tk-3d2"></script>
+<script src="levels.js?v=tk-3d2"></script>
 <script type="importmap">
-{ "imports": { "three": "./vendor/three.module.min.js?v=tk-3d1" } }
+{ "imports": { "three": "./vendor/three.module.min.js?v=tk-3d2" } }
 </script>
-<script type="module" src="main.js?v=tk-3d1"></script>
+<script type="module" src="main.js?v=tk-3d2"></script>
 </body>
 </html>

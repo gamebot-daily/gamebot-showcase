@@ -1,8 +1,8 @@
 {
   "name": "Tidekeeper: Coral Bay",
   "short_name": "Tidekeeper",
-  "description": "Raise the moon and ride the flood into the cove.",
-  "start_url": "./game.html?v=tk-3d1",
+  "description": "Move the moon and the sun across four shores, from a flood tide to a bar the sea can cut.",
+  "start_url": "./game.html?v=tk-3d2",
   "scope": "./",
   "id": "./",
   "display": "fullscreen",

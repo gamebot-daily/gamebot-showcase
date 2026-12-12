@@ -1,30 +1,53 @@
-/* Tidekeeper level 1: Ride the Flood.
-   sim.js owns the water. scene.js draws it. Later shores stay in levels.js. */
-import { createView } from './scene.js';
+/* Tidekeeper shores. sim.js owns the water. scene.js draws it.
+   st.pieces stays on the sim state for sandbags, sluices, seawalls, and a tidal mill. */
+import { createView } from './scene.js?v=tk-3d2';
 
 const core = window.TKCore;
 const levels = window.TK_LEVELS;
-const level = levels[0];
 const $ = (id) => document.getElementById(id);
+
+const COPY = [
+  {
+    hint: 'Raise the moon. With the sun high beside it, the king tide floods the cove.',
+    win: (st) => 'The flood carried her into the cove in ' + Math.round(st.t) + 's.',
+    lose: 'The ebb carried the boat out of the bay. Raise the moon with the sun and ride the flood in.'
+  },
+  {
+    hint: 'Lower the moon. Leave the sun off to the side so the water can fall and the ebb can run.',
+    win: (st) => 'The ebb carried her out to the anchorage in ' + Math.round(st.t) + 's.',
+    lose: 'She slipped out to sea. Keep the sun off to the side and let the ebb ease her into the anchorage.'
+  },
+  {
+    hint: 'The moon alone cannot clear the bar. Raise the sun and the moon together for a king tide.',
+    win: (st) => 'The king tide lifted her over the shoal in ' + Math.round(st.t) + 's.',
+    lose: 'She washed out of the bay. Line the sun up with the moon and float over the bar.'
+  },
+  {
+    hint: 'Hold the sun and the moon high. The king tide cuts the bar until she can pass.',
+    win: (st) => 'The tide cut a channel and carried her through in ' + Math.round(st.t) + 's.',
+    lose: 'She was carried out before the cut was deep. Hold a king tide on the bar.'
+  }
+];
 
 const canvas = $('view');
 const view = createView(canvas, core);
-let st = core.newState(level);
-view.build(level, st);
-
-const moon = $('moon');
-const sun = $('sun');
-const hint = $('hint');
-moon.value = String(st.sm);
-sun.value = String(st.ss);
-
+let index = 0;
+let st = null;
 let mode = 'play';
 let acc = 0;
 let last = 0;
 let time = 0;
 let endT = 0;
 let hintOn = true;
+let regimeName = '';
 const audio = makeAudio();
+
+const moon = $('moon');
+const sun = $('sun');
+const hint = $('hint');
+const shores = $('shores');
+
+function level() { return levels[index]; }
 
 function layout() {
   const top = $('top').getBoundingClientRect();
@@ -33,6 +56,15 @@ function layout() {
     top: top.bottom,
     bottom: window.innerHeight - dock.top
   });
+  placeShores();
+}
+
+function placeShores() {
+  const pill = $('levelBtn').getBoundingClientRect();
+  const dock = $('dock').getBoundingClientRect();
+  shores.style.top = Math.round(pill.bottom + 8) + 'px';
+  shores.style.left = Math.round(pill.left) + 'px';
+  shores.style.maxHeight = Math.max(96, Math.round(dock.top - pill.bottom - 20)) + 'px';
 }
 
 function setPhase(name) {
@@ -41,8 +73,18 @@ function setPhase(name) {
   el.className = 'phase ' + name.toLowerCase().replace(/\s+/g, '-');
 }
 
+function setRegime(name) {
+  if (name === regimeName) return;
+  regimeName = name;
+  const el = $('regime');
+  el.hidden = !name;
+  el.textContent = name === 'king' ? 'King Tide' : name === 'neap' ? 'Neap Tide' : '';
+  el.className = 'regime ' + (name || '');
+}
+
 function updateHud() {
   const b = st.boats[0];
+  const lv = level();
   let phase = 'Slack';
   if (b && b.docked) phase = 'Docked';
   else if (b && b.out) phase = 'At sea';
@@ -50,7 +92,8 @@ function updateHud() {
   else if (st.phase === 'ebb') phase = 'Ebb';
   $('tide').textContent = 'Tide ' + st.L.toFixed(1);
   setPhase(phase);
-  if (mode === 'play' && b && !b.docked && level.harbor[core.cellAt(b.x, b.y)]) {
+  setRegime(lv.As ? core.regime(st.sm, st.ss) : '');
+  if (mode === 'play' && b && !b.docked && !lv.boatExit && lv.harbor[core.cellAt(b.x, b.y)]) {
     hint.textContent = 'She is in the cove. Let the water calm.';
     if (!hintOn) {
       hintOn = true;
@@ -62,12 +105,11 @@ function updateHud() {
 
 function showEnd(kind) {
   mode = kind;
-  const n = kind === 'win' ? core.stars(level, st) : 0;
-  $('ovKicker').textContent = '1 · Ride the Flood';
+  const n = kind === 'win' ? core.stars(level(), st) : 0;
+  const copy = COPY[index];
+  $('ovKicker').textContent = (index + 1) + ' · ' + level().name;
   $('ovTitle').textContent = kind === 'win' ? (n === 3 ? 'Perfect tide' : n === 2 ? 'Nice tide' : 'Anchored') : 'Out to sea';
-  $('ovMsg').textContent = kind === 'win'
-    ? 'The flood carried her into the cove in ' + Math.round(st.t) + 's.'
-    : 'The ebb carried the boat out of the bay. Raise the moon and ride the flood in.';
+  $('ovMsg').textContent = kind === 'win' ? copy.win(st) : copy.lose;
   const stars = $('ovStars');
   stars.innerHTML = '';
   if (kind === 'win') {
@@ -81,43 +123,107 @@ function showEnd(kind) {
   } else {
     audio.lose();
   }
+  $('next').hidden = kind !== 'win';
+  $('next').textContent = index < levels.length - 1 ? 'Next shore' : 'First shore';
   $('overlay').hidden = false;
   moon.disabled = true;
   sun.disabled = true;
 }
 
-function restart() {
-  st = core.newState(level);
+function loadLevel(i) {
+  index = (i + levels.length) % levels.length;
+  const lv = level();
+  st = core.newState(lv);
+  if (!Array.isArray(st.pieces)) st.pieces = [];
+  view.build(lv, st);
   moon.value = String(st.sm);
   sun.value = String(st.ss);
   moon.disabled = false;
   sun.disabled = false;
+  $('sunSlider').hidden = !(lv.As > 0);
   acc = 0;
   endT = 0;
   mode = 'play';
-  hint.textContent = 'Raise the moon. The flood runs into the cove.';
+  hint.textContent = COPY[index].hint;
   hint.hidden = false;
   hintOn = true;
+  regimeName = '\0';
+  setRegime('');
   $('moonSlider').classList.add('pulse');
+  $('sunSlider').classList.toggle('pulse', index === 0 || index >= 2);
   $('overlay').hidden = true;
+  $('hName').textContent = (index + 1) + ' · ' + lv.name;
+  $('hGoal').textContent = lv.goal;
+  closeShores();
+  markShores();
+  view.resetCamera();
   layout();
 }
 
-function onSlider(which) {
+function fillShores() {
+  shores.innerHTML = '';
+  levels.forEach((lv, i) => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'shore';
+    b.setAttribute('role', 'option');
+    b.dataset.shore = String(i);
+    b.innerHTML = '<b>' + (i + 1) + ' · ' + lv.name + '</b><span>' + lv.goal + '</span>';
+    b.addEventListener('click', () => {
+      audio.unlock();
+      audio.tap();
+      loadLevel(i);
+    });
+    shores.appendChild(b);
+  });
+}
+
+function markShores() {
+  const buttons = shores.querySelectorAll('.shore');
+  for (let i = 0; i < buttons.length; i++) {
+    const on = Number(buttons[i].dataset.shore) === index;
+    buttons[i].classList.toggle('on', on);
+    buttons[i].setAttribute('aria-selected', on ? 'true' : 'false');
+  }
+}
+
+function openShores() {
+  shores.hidden = false;
+  $('levelBtn').setAttribute('aria-expanded', 'true');
+  markShores();
+  placeShores();
+}
+
+function closeShores() {
+  shores.hidden = true;
+  $('levelBtn').setAttribute('aria-expanded', 'false');
+}
+
+function onSlider() {
   audio.unlock();
   audio.tap();
   $('moonSlider').classList.remove('pulse');
-  if (hintOn && which === 'moon') {
+  $('sunSlider').classList.remove('pulse');
+  if (hintOn) {
     hintOn = false;
     hint.hidden = true;
     layout();
   }
 }
 
-moon.addEventListener('input', () => onSlider('moon'));
-sun.addEventListener('input', () => onSlider('sun'));
-$('reset').addEventListener('click', () => { audio.unlock(); audio.tap(); restart(); });
-$('replay').addEventListener('click', () => { audio.unlock(); audio.tap(); restart(); });
+fillShores();
+loadLevel(0);
+
+moon.addEventListener('input', onSlider);
+sun.addEventListener('input', onSlider);
+$('levelBtn').addEventListener('click', () => {
+  audio.unlock();
+  if (shores.hidden) openShores();
+  else closeShores();
+});
+$('reset').addEventListener('click', () => { audio.unlock(); audio.tap(); loadLevel(index); });
+$('replay').addEventListener('click', () => { audio.unlock(); audio.tap(); loadLevel(index); });
+$('next').addEventListener('click', () => { audio.unlock(); audio.tap(); loadLevel(index + 1); });
 $('cam').addEventListener('click', () => { audio.unlock(); audio.tap(); view.resetCamera(); });
 $('mute').addEventListener('click', () => {
   audio.unlock();
@@ -126,6 +232,12 @@ $('mute').addEventListener('click', () => {
   $('mute').setAttribute('aria-pressed', audio.muted ? 'true' : 'false');
 });
 $('mute').classList.toggle('off', audio.muted);
+
+document.addEventListener('pointerdown', (e) => {
+  if (shores.hidden) return;
+  if (e.target.closest('#shores') || e.target.closest('#levelBtn')) return;
+  closeShores();
+});
 
 canvas.addEventListener('pointerdown', (e) => { audio.unlock(); view.orbitDown(e); });
 canvas.addEventListener('pointermove', (e) => view.orbitMove(e));
@@ -145,15 +257,10 @@ function frame(now) {
   if (mode === 'play' && !st.won && !st.lost) {
     st.smT = parseFloat(moon.value);
     st.ssT = parseFloat(sun.value);
-    if (!level.As) {
-      const d = st.ssT - st.ss;
-      const m = 1.05 * dt;
-      st.ss += Math.abs(d) <= m ? d : Math.sign(d) * m;
-    }
     acc += dt;
     let steps = 0;
     while (acc >= core.DT && steps < 4) {
-      core.step(level, st, core.DT);
+      core.step(level(), st, core.DT);
       acc -= core.DT;
       steps++;
     }
@@ -168,23 +275,24 @@ function frame(now) {
     if (endT > 0.35) showEnd('lose');
   }
   updateHud();
-  view.update(st, level, time, dt);
+  view.update(st, level(), time, dt);
   view.render();
 }
 
+$('boot').hidden = true;
+
 window.TK = {
-  version: 'tk-3d1',
+  version: 'tk-3d2',
   core,
   levels,
-  level: () => level,
+  level: () => level(),
+  index: () => index,
   state: () => st,
   mode: () => mode,
-  restart,
+  loadLevel,
   view
 };
 
-$('boot').hidden = true;
-layout();
 requestAnimationFrame(frame);
 
 function makeAudio() {

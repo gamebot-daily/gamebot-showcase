@@ -1,5 +1,6 @@
-/* Tidekeeper shores. Four bays live here so later steps can add them;
-   the visual prototype plays shore 1 only.
+/* Tidekeeper shores. Four handcrafted bays. The sun's weight (As) is
+   live on every shore: aligned with the moon it raises a king tide,
+   opposed it dampens to a neap. st.pieces stays empty for the building step.
    Heights are ledges: neighbor bed gaps stay above the slump threshold so
    bars and beaches hold their shape, while the view smooths the steps
    into slopes. Gameplay water is the deep channel. */
@@ -90,8 +91,8 @@ function ride(){
   return bay({
     name:'Ride the Flood',
     goal:'Carry the boat into the cove',
-    hint:'Lift the moon. The flood current runs into the cove and carries the boat. Let the water go calm so it can dock.',
-    base:6,Am:2.2,As:0,moon:0,par:18,
+    hint:'Lift the moon toward the top of its path. The sun is already high: together they raise a king tide, and the flood carries the boat into the cove. Let the water go calm so it can dock.',
+    base:6,Am:2.2,As:1.6,moon:0,sun:0.5,par:18,
     wave:0.4,oceanRow:22,cliffRow:4,beach:7.55,bluff:10.5,cliff:13.7,
     boats:[{c:10,r:17}],
     marks:[{kind:'light',c:5,r:8},{kind:'tree',c:14,r:9}],
@@ -113,8 +114,8 @@ function ebb(){
   return bay({
     name:'Ebb Away',
     goal:'Sail out past the headland',
-    hint:'The cove is full and the water is still. Lower the moon. The ebb runs out past the headland. Let the water calm so the boat can reach the outer anchorage.',
-    base:6,Am:2.2,As:0,moon:0.5,par:44,
+    hint:'The cove is full and the water is still. Lower the moon and leave the sun off to the side. A high sun holds the water up. The ebb runs out past the headland. Let the water calm so the boat can reach the outer anchorage.',
+    base:6,Am:2.2,As:1.55,moon:0.5,sun:0.25,par:44,
     wave:1.3,oceanRow:20,cliffRow:3,beach:7.7,bluff:10.7,cliff:13.8,
     boats:[{c:10,r:6}],
     marks:[{kind:'light',c:6,r:12},{kind:'tree',c:5,r:9}],
@@ -218,7 +219,7 @@ return [ride(),ebb(),king(),cut()];
 
 var TK_SOLUTIONS=[
   [[0.5,0.5,14]],
-  [[0,0.5,36]],
+  [[0,0.25,36]],
   [[0.5,0.5,14]],
   [[0.5,0.5,20]]
 ];
