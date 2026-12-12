@@ -1,4 +1,4 @@
-/* Tidekeeper 3D bay (tk-sail3).
+/* Tidekeeper 3D bay (tk-sail4).
    The sim owns the tide plane. This view samples it into the terrain and the
    water, locks the hull to that surface, and follows the boat you steer.
    Sun stays high and only warms a little as the tide falls, so the bay
@@ -21,6 +21,28 @@ const BOAT_SCALE = 1.22;
 // The keel bottom sits about 0.83 below the origin, so this leaves the keel
 // in the water while the boot stripe, gunwales, and deck stay dry.
 const HULL_OFFSET = 0.30;
+
+const MOODS = {
+  day: {
+    id: 'day', sky: '', seabed: 0x1c4c6c, lampFloor: 0, foam: 1,
+    shallow: [0.28, 0.78, 0.74], deep: [0.05, 0.16, 0.36], deepNight: [0.12, 0.24, 0.42]
+  },
+  golden: {
+    id: 'golden', sky: 'golden', seabed: 0x1c4034, lampFloor: 0, foam: 1.05,
+    fogNear: 92, fogFar: 270,
+    shallow: [0.46, 0.64, 0.40], deep: [0.12, 0.24, 0.26], deepNight: [0.20, 0.28, 0.24]
+  },
+  dusk: {
+    id: 'dusk', sky: 'dusk', seabed: 0x14243c, lampFloor: 6.2, foam: 0.95,
+    fogNear: 110, fogFar: 320,
+    shallow: [0.36, 0.55, 0.72], deep: [0.10, 0.16, 0.34], deepNight: [0.16, 0.22, 0.42]
+  },
+  overcast: {
+    id: 'overcast', sky: 'overcast', seabed: 0x1a3040, lampFloor: 1.4, foam: 1.7,
+    fogNear: 64, fogFar: 200,
+    shallow: [0.42, 0.58, 0.60], deep: [0.08, 0.15, 0.20], deepNight: [0.12, 0.18, 0.22]
+  }
+};
 
 export function createView(canvas, core) {
   const renderer = new THREE.WebGLRenderer({
@@ -100,6 +122,8 @@ export function createView(canvas, core) {
   let ring = null;
   let staff = null;
   let lamps = [];
+  let sweep = null;
+  let mood = MOODS.day;
   let built = false;
   let sunAlt = 1;
   let moonAlt = 0;
@@ -246,16 +270,72 @@ export function createView(canvas, core) {
     _y.crossVectors(_z, _x).normalize();
   }
 
+  function disposeProps() {
+    const seen = new Set();
+    while (props.children.length) {
+      const child = props.children[0];
+      props.remove(child);
+      child.traverse((o) => {
+        if (o.geometry && !seen.has(o.geometry)) {
+          seen.add(o.geometry);
+          o.geometry.dispose();
+        }
+        const mats = o.material ? (Array.isArray(o.material) ? o.material : [o.material]) : [];
+        for (let m = 0; m < mats.length; m++) {
+          const mat = mats[m];
+          if (!mat || seen.has(mat)) continue;
+          seen.add(mat);
+          if (mat.map) mat.map.dispose();
+          mat.dispose();
+        }
+      });
+    }
+  }
+
+  function applyMood(level) {
+    const id = (level && level.mood) || 'day';
+    mood = MOODS[id] || MOODS.day;
+    sky.mood = mood.sky || '';
+    coast.seabed.material.color.setHex(mood.seabed);
+  }
+
+  function tuneMood() {
+    if (!mood || mood.id === 'day') return;
+    if (mood.id === 'golden') {
+      sun.color.lerp(SUN_WARM, 0.4);
+      hemi.color.lerp(SUN_WARM, 0.2);
+      hemi.groundColor.lerp(SUN_WARM, 0.16);
+      sun.intensity *= 0.9;
+    } else if (mood.id === 'dusk') {
+      hemi.intensity = Math.max(hemi.intensity, 0.88);
+      starFill.intensity = Math.max(starFill.intensity, 0.4);
+      renderer.toneMappingExposure = Math.max(renderer.toneMappingExposure, 1.06);
+      hemi.color.lerp(DUSK_HEMI, 0.28);
+      hemi.groundColor.lerp(DUSK_GROUND, 0.34);
+    } else if (mood.id === 'overcast') {
+      sun.color.lerp(OVER_SUN, 0.75);
+      sun.intensity *= 0.58;
+      hemi.color.lerp(OVER_SUN, 0.5);
+      hemi.groundColor.lerp(OVER_GROUND, 0.3);
+      hemi.intensity = Math.max(hemi.intensity, 0.74);
+      renderer.toneMappingExposure = Math.max(renderer.toneMappingExposure, 1.14);
+      starFill.intensity *= 0.15;
+    }
+  }
+
   function build(level, st) {
     cam.frame = frameFor(level);
     sailMode = !!level.sail;
+    disposeProps();
     lootMeshes.clear();
+    lamps = [];
+    sweep = null;
+    applyMood(level);
     if (sailMode) {
       cam.lookX = null;
       cam.fx = null;
       cam.camHd = null;
     }
-    while (props.children.length) props.remove(props.children[0]);
     dress(level, st);
     boat = makeBoat();
     props.add(boat);
@@ -286,6 +366,11 @@ export function createView(canvas, core) {
     lh.rotation.y = Math.atan2(harbor.x - lx, harbor.z - lz);
     props.add(lh);
     if (lh.userData.lamps) lamps.push.apply(lamps, lh.userData.lamps);
+    if (level.beam) {
+      sweep = makeSweep();
+      sweep.position.y = lh.userData.lampY || 6.8;
+      lh.add(sweep);
+    }
     avoid.push({ x: lx, z: lz, r: 3.2 });
 
     const cottageMarks = marks.filter((m) => m.kind === 'cottage');
@@ -336,6 +421,21 @@ export function createView(canvas, core) {
     staff.position.set(sx, heightAt(st, sx, sz), sz);
     props.add(staff);
     avoid.push({ x: sx, z: sz, r: 2.2 });
+
+    (level.cairns || []).forEach((p) => {
+      const cairn = makeCairn(p.s || 1);
+      cairn.position.set(p.x, heightAt(st, p.x, p.z) - 0.04, p.z);
+      cairn.rotation.y = p.rot || 0;
+      props.add(cairn);
+      avoid.push({ x: p.x, z: p.z, r: 2.2 });
+    });
+    (level.pillars || []).forEach((p) => {
+      const pillar = makePillar();
+      pillar.position.set(p.x, heightAt(st, p.x, p.z) - 0.02, p.z);
+      props.add(pillar);
+      avoid.push({ x: p.x, z: p.z, r: 2.4 });
+    });
+    if (level.road) props.add(makeRoad(st, level.road));
 
     (level.wrecks || []).forEach((w) => {
       const x = (w.c + 0.5) * core.DX;
@@ -397,7 +497,7 @@ export function createView(canvas, core) {
     }
     shoreRocks(level).forEach((p, n) => {
       const y = heightAt(st, p[0], p[1]);
-      if (y < 2.4 || y > 13.4) return;
+      if (y < 2.4 || y > 16.5) return;
       rocks.push({
         x: p[0], y: y - 0.25, z: p[1],
         sx: (p[2] || 0.85) + n * 0.04,
@@ -414,7 +514,7 @@ export function createView(canvas, core) {
     }
     if (trees.length) props.add(instancedTrees(trees));
     if (shrubs.length) props.add(instancedShrubs(shrubs));
-    if (rocks.length) props.add(instancedRocks(rocks));
+    if (rocks.length) props.add(instancedRocks(rocks, level && level.rockTint));
   }
 
   function followBoat(st, dt) {
@@ -550,6 +650,7 @@ export function createView(canvas, core) {
     starFill.position.set(focus.x + 34, 120, focus.z - 22);
     starFill.target.position.set(focus.x, 3.2, focus.z);
     renderer.toneMappingExposure = mix(1.08, 0.98, night) * mix(1, 0.94, golden) + bothDown * 0.03;
+    tuneMood();
     const sunMat = sunOrb.children[0] && sunOrb.children[0].material;
     if (sunMat && sunMat.color) sunMat.color.set(0xfff6d2).lerp(SUN_WARM, warm * 0.78);
     const sunGlow = sunOrb.children[1];
@@ -561,6 +662,9 @@ export function createView(canvas, core) {
     paintSky(sky, sunOrb.position, moonOrb.position, sunAlt, moonAlt);
     const starK = night * (cam.reduce ? 0.72 : 0.66 + bothDown * 0.16 + Math.sin(time * 0.7) * 0.05);
     stars.material.opacity = clamp(starK, 0, 0.92);
+    if (mood.id === 'dusk') stars.material.opacity = Math.min(stars.material.opacity, 0.34);
+    else if (mood.id === 'overcast') stars.material.opacity = 0;
+    else if (mood.id === 'golden') stars.material.opacity = Math.min(stars.material.opacity, 0.05);
     applyLamps(night, time);
     const horizon = sky.horizon;
     scene.fog.color.copy(horizon);
@@ -569,8 +673,8 @@ export function createView(canvas, core) {
     scene.fog.near = dist * 0.78;
     scene.fog.far = dist * 1.62;
     if (sailMode) {
-      scene.fog.near = 100;
-      scene.fog.far = 290;
+      scene.fog.near = mood.fogNear || 100;
+      scene.fog.far = mood.fogFar || 290;
     }
     const seaY = st.L - 0.05;
     const seaK = dt > 0 ? 1 - Math.exp(-14 * Math.min(0.05, dt)) : 1;
@@ -592,6 +696,12 @@ export function createView(canvas, core) {
       wSh.uniforms.uCamXZ.value.set(camera.position.x, camera.position.z);
       wSh.uniforms.uHorizon.value.copy(horizon);
       wSh.uniforms.uZenith.value.copy(sky.zenith);
+      if (wSh.uniforms.uShallow) {
+        wSh.uniforms.uShallow.value.set(mood.shallow[0], mood.shallow[1], mood.shallow[2]);
+        wSh.uniforms.uDeep.value.set(mood.deep[0], mood.deep[1], mood.deep[2]);
+        wSh.uniforms.uDeepNight.value.set(mood.deepNight[0], mood.deepNight[1], mood.deepNight[2]);
+        wSh.uniforms.uFoam.value = mood.foam;
+      }
     }
 
     refreshTerrain(st);
@@ -688,6 +798,7 @@ export function createView(canvas, core) {
       mark.position.y = along;
       mark.material.emissiveIntensity = waterY > base + 0.15 ? 0.9 : 0.2;
     }
+    if (sweep) sweep.rotation.y = time * 0.55;
     gulls.forEach((g, i) => {
       const phase = i * 2.2;
       const radius = 15 + i * 7;
@@ -733,9 +844,11 @@ export function createView(canvas, core) {
 
   function applyLamps(night, time) {
     const k = smoothstep(0.05, 0.85, night);
+    const floor = mood && mood.lampFloor ? mood.lampFloor : 0;
     for (let i = 0; i < lamps.length; i++) {
       const L = lamps[i];
       let inten = mix(L.lo, L.hi, k);
+      if (floor) inten = Math.max(inten, floor);
       if (L.beacon) inten *= 0.8 + 0.2 * (0.5 + 0.5 * Math.sin(time * 1.7));
       L.light.intensity = inten;
       if (L.glow && L.glow.material) L.glow.material.opacity = mix(L.glowLo, L.glowHi, k);
@@ -1053,7 +1166,7 @@ function buildWater() {
   mat.polygonOffset = true;
   mat.polygonOffsetFactor = -1;
   mat.polygonOffsetUnits = -2;
-  mat.customProgramCacheKey = function () { return 'tk-water-sail1'; };
+  mat.customProgramCacheKey = function () { return 'tk-water-sail4'; };
   mat.onBeforeCompile = function (shader) {
     shader.uniforms.uTime = { value: 0 };
     shader.uniforms.uSunDir = { value: new THREE.Vector3(0.2, 0.8, 0.3) };
@@ -1072,6 +1185,10 @@ function buildWater() {
     shader.uniforms.uStarColor = { value: new THREE.Color(0xc5d4f2) };
     shader.uniforms.uLampPos = { value: [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()] };
     shader.uniforms.uLampAmt = { value: new THREE.Vector3() };
+    shader.uniforms.uShallow = { value: new THREE.Vector3(0.28, 0.78, 0.74) };
+    shader.uniforms.uDeep = { value: new THREE.Vector3(0.05, 0.16, 0.36) };
+    shader.uniforms.uDeepNight = { value: new THREE.Vector3(0.12, 0.24, 0.42) };
+    shader.uniforms.uFoam = { value: 1 };
     shader.vertexShader = [
       'attribute float aDepth;',
       'attribute vec2 aVel;',
@@ -1133,6 +1250,10 @@ function buildWater() {
       'uniform vec3 uStarColor;',
       'uniform vec3 uLampPos[3];',
       'uniform vec3 uLampAmt;',
+      'uniform vec3 uShallow;',
+      'uniform vec3 uDeep;',
+      'uniform vec3 uDeepNight;',
+      'uniform float uFoam;',
       'vec3 tkLin(vec3 c){ return pow(max(c, vec3(0.0)), vec3(2.2)); }',
       ''
     ].join('\n') + shader.fragmentShader;
@@ -1144,8 +1265,8 @@ function buildWater() {
       '#include <color_fragment>',
       [
         'if (vDepth < 0.03) discard;',
-        'vec3 shallow = tkLin(vec3(0.28, 0.78, 0.74));',
-        'vec3 deepCol = tkLin(mix(vec3(0.05, 0.16, 0.36), vec3(0.12, 0.24, 0.42), uStarAmt));',
+        'vec3 shallow = tkLin(uShallow);',
+        'vec3 deepCol = tkLin(mix(uDeep, uDeepNight, uStarAmt));',
         'vec3 sandCol = tkLin(vec3(0.76, 0.64, 0.40));',
         'float dK = smoothstep(0.15, 3.2, vDepth);',
         'vec3 alb = mix(shallow, deepCol, dK);',
@@ -1220,7 +1341,7 @@ function buildWater() {
         '      wake *= smoothstep(0.35, 2.2, uBoatSpeed);',
         '    }',
         '  }',
-        '  float white = clamp(foam * mix(0.92, 1.16, uStarAmt) + streak * mix(0.8, 1.2, uStarAmt) + wake, 0.0, 1.0);',
+        '  float white = clamp((foam * mix(0.92, 1.16, uStarAmt) + streak * mix(0.8, 1.2, uStarAmt)) * uFoam + wake, 0.0, 1.0);',
         '  vec3 foamCol = mix(vec3(0.88, 0.94, 0.98), vec3(0.97, 0.98, 1.0), uStarAmt);',
         '  outgoingLight = mix(outgoingLight, foamCol, white);',
         '  diffuseColor.a = mix(diffuseColor.a, min(0.94, diffuseColor.a + 0.28), white);',
@@ -1633,9 +1754,11 @@ function makeLighthouse() {
   const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.22, 10, 8), new THREE.MeshBasicMaterial({ color: 0xfff6df }));
   bulb.position.y = y + 0.62;
   g.add(bulb);
+  const lampY = y + 0.62;
   const lamp = new THREE.PointLight(0xffc58a, 1.4, 48, 2);
-  lamp.position.y = y + 0.62;
+  lamp.position.y = lampY;
   g.add(lamp);
+  g.userData.lampY = lampY;
   const glow = new THREE.Sprite(new THREE.SpriteMaterial({
     map: glowTexture(255, 214, 150),
     transparent: true,
@@ -1843,7 +1966,7 @@ function instancedShrubs(list) {
   return mesh;
 }
 
-function instancedRocks(list) {
+function instancedRocks(list, tint) {
   const geo = new THREE.DodecahedronGeometry(0.62, 0);
   const mesh = new THREE.InstancedMesh(geo, std(0x8a8680, 0.9), list.length);
   const dummy = new THREE.Object3D();
@@ -1853,7 +1976,9 @@ function instancedRocks(list) {
     dummy.scale.set(t.sx, t.sy, t.sz);
     dummy.updateMatrix();
     mesh.setMatrixAt(i, dummy.matrix);
-    mesh.setColorAt(i, new THREE.Color(0.88 + (i % 4) * 0.05, 0.9, 0.86));
+    const col = new THREE.Color(0.88 + (i % 4) * 0.05, 0.9, 0.86);
+    if (tint) col.multiply(new THREE.Color(tint[0], tint[1], tint[2]));
+    mesh.setColorAt(i, col);
   });
   if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
   mesh.castShadow = true;
@@ -1995,6 +2120,16 @@ const _below = new THREE.Color();
 const _tmp = new THREE.Color();
 const _sunGlow = new THREE.Color(0xfff1c2);
 const _moonGlow = new THREE.Color(0xe7eeff);
+const SKY_GOLD_EXTRA_H = new THREE.Color(0xff7a32);
+const SKY_GOLD_EXTRA_Z = new THREE.Color(0x6e84ae);
+const SKY_DUSK_Z = new THREE.Color(0x2c3f6e);
+const SKY_DUSK_H = new THREE.Color(0xe08a62);
+const SKY_OVER_Z = new THREE.Color(0x8e99a3);
+const SKY_OVER_H = new THREE.Color(0xb7c0c6);
+const DUSK_HEMI = new THREE.Color(0x9aafd4);
+const DUSK_GROUND = new THREE.Color(0x6e5648);
+const OVER_SUN = new THREE.Color(0xc5ccd2);
+const OVER_GROUND = new THREE.Color(0x8a9298);
 const _moonZen = new THREE.Color(0x355888);
 const _goldHot = new THREE.Color(0xff7a32);
 const _seaBelow = new THREE.Color(0x7ea4b8);
@@ -2015,13 +2150,25 @@ function paintSky(sky, sunPos, moonPos, sunAlt, moonAlt) {
   _horizon.lerp(SKY_AFTER_H, smoothstep(0.05, -0.18, sunAlt) * 0.55);
   _horizon.lerp(SKY_NIGHT_H, night);
   _below.copy(_horizon).lerp(night > 0.5 ? SKY_NIGHT_Z : _seaBelow, 0.35);
+  if (sky.mood === 'golden') {
+    _horizon.lerp(SKY_GOLD_EXTRA_H, 0.42);
+    _zenith.lerp(SKY_GOLD_EXTRA_Z, 0.22);
+  } else if (sky.mood === 'dusk') {
+    _zenith.lerp(SKY_DUSK_Z, 0.4);
+    _horizon.lerp(SKY_DUSK_H, 0.5);
+  } else if (sky.mood === 'overcast') {
+    _zenith.lerp(SKY_OVER_Z, 0.84);
+    _horizon.lerp(SKY_OVER_H, 0.86);
+    _below.lerp(SKY_OVER_H, 0.45);
+  }
   sky.horizon.copy(_horizon);
   sky.zenith.copy(_zenith);
   const center = sky.mesh.position;
   _sunDir.copy(sunPos).sub(center).normalize();
   _moonDir.copy(moonPos).sub(center).normalize();
   _sunGlow.set(0xfff1c2).lerp(_goldHot, 1 - day);
-  const sunGlowK = (0.22 + clamp01(sunAlt) * 0.45) * smoothstep(-0.2, 0.05, sunAlt);
+  let sunGlowK = (0.22 + clamp01(sunAlt) * 0.45) * smoothstep(-0.2, 0.05, sunAlt);
+  if (sky.mood === 'overcast') sunGlowK *= 0.12;
   const moonGlowK = smoothstep(-0.05, 0.4, moonAlt) * (0.12 + night * 0.5);
   for (let i = 0; i < pos.count; i++) {
     const dx = pos.getX(i);
@@ -2201,6 +2348,7 @@ function frameFor(level) {
 }
 
 function shoreRocks(level) {
+  if (level && level.visualRocks && level.visualRocks.length) return level.visualRocks;
   const name = level && level.name;
   if (name === 'Ebb Away') {
     return [
@@ -2284,6 +2432,70 @@ function writeTerrainColor(attr, i, h, sand, slope, water, depth, x, z) {
 // slopeAt and the dock/staff helpers need the live height function. Wire it
 // once createView exists by replacing slopeAt.height from the module init below.
 slopeAt.height = function () { return 0; };
+
+function makeCairn(scale) {
+  const g = new THREE.Group();
+  const cols = [0x8a8176, 0x6e675e, 0x9a9184];
+  for (let i = 0; i < 3; i++) {
+    const s = 1.15 - i * 0.22;
+    const rock = solid(new THREE.DodecahedronGeometry(0.55 * s, 0), std(cols[i], 0.94));
+    rock.position.y = 0.32 + i * 0.46;
+    rock.rotation.set(i * 0.4, i * 0.8, 0.2);
+    g.add(rock);
+  }
+  g.scale.setScalar(scale || 1);
+  return g;
+}
+
+function makePillar() {
+  const g = new THREE.Group();
+  const shaft = solid(new THREE.CylinderGeometry(0.55, 0.78, 3.6, 7), std(0x8d877e, 0.92));
+  shaft.position.y = 1.8;
+  const cap = solid(new THREE.BoxGeometry(1.55, 0.42, 1.55), std(0x6a645c, 0.94));
+  cap.position.y = 3.7;
+  g.add(shaft, cap);
+  return g;
+}
+
+function makeRoad(st, road) {
+  const g = new THREE.Group();
+  const mat = std(0x9a9186, 0.94);
+  const mat2 = std(0x6e675e, 0.96);
+  let n = 0;
+  for (let x = road.x0; x <= road.x1; x += 3.2) {
+    for (let z = road.z0; z <= road.z1; z += 3.1) {
+      const y = heightOf(st, x, z);
+      if (y < 4.4 || y > 8.4) continue;
+      const slab = solid(new THREE.BoxGeometry(2.6, 0.2, 2.35), n % 2 ? mat : mat2);
+      slab.position.set(x, y + 0.06, z);
+      slab.rotation.y = ((n * 17) % 7) * 0.05;
+      g.add(slab);
+      n++;
+    }
+  }
+  return g;
+}
+
+function makeSweep() {
+  const g = new THREE.Group();
+  const len = 42;
+  const geo = new THREE.ConeGeometry(8, len, 18, 1, true);
+  geo.translate(0, -len * 0.5, 0);
+  geo.rotateX(-Math.PI / 2);
+  const cone = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({
+    color: 0xffe3a8,
+    transparent: true,
+    opacity: 0.13,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+    blending: THREE.AdditiveBlending,
+    toneMapped: false
+  }));
+  cone.frustumCulled = false;
+  cone.renderOrder = 4;
+  g.add(cone);
+  return g;
+}
 
 function makeWreck() {
   const g = new THREE.Group();
