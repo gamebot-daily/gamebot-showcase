@@ -1,6 +1,6 @@
 /* Tidekeeper sailing. sim.js holds the tide plane, scene.js draws the bay,
    sail.js drives the boat, the hold, and the yard. */
-import { createView } from './scene.js?v=tk-sail1';
+import { createView } from './scene.js?v=tk-sail2';
 
 const core = window.TKCore;
 const levels = window.TK_LEVELS;
@@ -13,6 +13,8 @@ const view = createView(canvas, core);
 const audio = makeAudio();
 const keys = {};
 const stick = { id: null, ox: 0, oy: 0, x: 0, y: 0, on: false };
+const STICK_R = 48;
+const STICK_DEAD = 0.12;
 let run = null;
 let shownGold = 0;
 let hintOn = true;
@@ -152,6 +154,19 @@ function handleEvents(events) {
       persist();
     }
   }
+}
+
+/* Pull distance past a small deadzone, then pow(mag, 1.5), so a light
+   push creeps, half push cruises, and full push is top speed. */
+function shapeStick(dx, dy) {
+  let mag = Math.hypot(dx, dy);
+  if (mag > 1) { dx /= mag; dy /= mag; mag = 1; }
+  const visual = { x: dx, y: dy };
+  if (mag <= STICK_DEAD) return { x: 0, y: 0, visual: visual };
+  const t = (mag - STICK_DEAD) / (1 - STICK_DEAD);
+  const shaped = Math.pow(t, 1.5);
+  const s = shaped / mag;
+  return { x: dx * s, y: -dy * s, visual: visual };
 }
 
 function readInput() {
@@ -316,13 +331,10 @@ window.addEventListener('pointerdown', (e) => {
 });
 window.addEventListener('pointermove', (e) => {
   if (!stick.on || e.pointerId !== stick.id) return;
-  let dx = (e.clientX - stick.ox) / 48;
-  let dy = (e.clientY - stick.oy) / 48;
-  const m = Math.hypot(dx, dy);
-  if (m > 1) { dx /= m; dy /= m; }
-  stick.x = Math.abs(dx) < 0.14 ? 0 : dx;
-  stick.y = Math.abs(dy) < 0.14 ? 0 : -dy;
-  $('knob').style.transform = 'translate(' + (dx * 34) + 'px, ' + (dy * 34) + 'px)';
+  const shaped = shapeStick((e.clientX - stick.ox) / STICK_R, (e.clientY - stick.oy) / STICK_R);
+  stick.x = shaped.x;
+  stick.y = shaped.y;
+  $('knob').style.transform = 'translate(' + (shaped.visual.x * 34) + 'px, ' + (shaped.visual.y * 34) + 'px)';
 });
 function endStick(e) {
   if (!stick.on || (e && e.pointerId !== stick.id)) return;
@@ -339,7 +351,7 @@ if (window.visualViewport) window.visualViewport.addEventListener('resize', layo
 document.addEventListener('contextmenu', (e) => e.preventDefault());
 
 window.TK = {
-  version: 'tk-sail1',
+  version: 'tk-sail2',
   run: () => run,
   level: () => level(),
   boat: () => {

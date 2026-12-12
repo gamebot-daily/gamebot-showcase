@@ -1,11 +1,13 @@
 /* Direct sailing on top of the tide sim.
-   The sim owns the water plane. This owns the boat, the hold, and the yard. */
+   The sim owns the water plane. This owns the boat, the hold, and the yard.
+   Throttle picks a target speed. Holding it ramps up; letting go bleeds
+   speed on water drag; reverse is a short gentle cap. Low speed still pivots. */
 var TKSail=(function(){
 var ENGINE=[
-  {speed:10.5,accel:6.6,name:'Lug sail'},
-  {speed:13,accel:8.2,name:'Gaff sail'},
-  {speed:15.5,accel:10,name:'Cutter'},
-  {speed:18,accel:12,name:'Racer'}
+  {speed:6.0,accel:3.5,name:'Lug sail'},
+  {speed:7.4,accel:4.3,name:'Gaff sail'},
+  {speed:8.8,accel:5.1,name:'Cutter'},
+  {speed:10.2,accel:6.0,name:'Racer'}
 ];
 var HOLDS=[4,7,11,16];
 var DRAFTS=[1.08,0.72,0.46,0.28];
@@ -141,6 +143,14 @@ function gradient(st,core,x,y){
   return {x:gx/l,y:gy/l};
 }
 
+function moveToward(sp,target,dt,rate){
+  var diff=target-sp;
+  var step=rate*dt;
+  if(Math.abs(diff)<=step)return target;
+  return sp+(diff>0?step:-step);
+}
+function dragRate(sp,lin,quad){return lin+quad*Math.abs(sp)}
+
 function clampBoat(b,core){
   var min=core.DX*0.7;
   var maxX=core.DX*(core.C-0.7);
@@ -191,21 +201,37 @@ function drive(run,input,dt,core){
   if(run.scraping&&!was)run.events.push({type:'scrape'});
 
   var boosting=run.boostT>0;
-  var cap=run.maxSp*(boosting?1.34:1);
-  var driveAmt=throttle>=0?throttle:throttle*0.62;
-  var target=driveAmt*cap*(1-shallow*0.72);
-  var rate=Math.abs(throttle)>0.08?run.accel:run.accel*0.36;
-  b.sp+=(target-b.sp)*(1-Math.exp(-rate*dt));
-  var over=cap+1.4;
-  if(b.sp>over)b.sp=over;
-  if(b.sp<-cap*0.62)b.sp=-cap*0.62;
+  // A raised cap the hull accelerates into. No speed kick, so the burst stays steerable.
+  var cap=run.maxSp*(boosting?1.22:1);
+  var accel=run.accel*(boosting?1.45:1);
+  var reverseCap=cap*0.34;
+  var target,rate;
+  if(throttle>0.04){
+    target=throttle*cap*(1-shallow*0.72);
+    // Easing the stick (or the boost ending) sheds the extra way on drag,
+    // instead of holding the old speed.
+    rate=b.sp>target+0.05?dragRate(b.sp-target,2.2,0.45):accel*(0.82+0.18*Math.min(1,throttle));
+  }else if(throttle<-0.04){
+    target=throttle*reverseCap;
+    rate=b.sp>0.12?dragRate(b.sp,6.4,0.22):accel*0.72;
+  }else{
+    target=0;
+    rate=dragRate(b.sp,2.8,0.55);
+  }
+  b.sp=moveToward(b.sp,target,dt,rate);
+  if(Math.abs(b.sp)<0.045&&Math.abs(target)<0.045)b.sp=0;
+  if(b.sp>run.maxSp*1.7)b.sp=run.maxSp*1.7;
+  if(b.sp<-run.maxSp*0.6)b.sp=-run.maxSp*0.6;
 
-  var turn=(2.15+Math.min(0.65,Math.abs(b.sp)*0.045))*(0.78+0.22*Math.min(1,Math.abs(b.sp)/4));
+  var asp=Math.abs(b.sp);
+  // Helm stays crisp as speed falls, and a near-stop can still pivot onto the dock.
+  var turn=1.55+0.9*Math.exp(-asp/2.1);
   b.hd-=steer*turn*dt;
 
   fx=Math.sin(b.hd);fz=Math.cos(b.hd);
   var tx=fx*b.sp,ty=fz*b.sp;
-  var vk=1-Math.exp(-3.5*dt);
+  var align=3.5+6.4*Math.exp(-asp/1.7);
+  var vk=1-Math.exp(-align*dt);
   b.vx+=(tx-b.vx)*vk;
   b.vy+=(ty-b.vy)*vk;
   if(center<draft*0.82){
@@ -273,9 +299,8 @@ function boost(run,input,dt){
   var want=!!(input&&input.boost);
   var throttle=input&&input.throttle||0;
   if(want&&!run.boostHeld&&run.boostCd<=0&&throttle>0.2){
-    run.boostT=0.48;
-    run.boostCd=2.7;
-    run.st.boats[0].sp+=3.4;
+    run.boostT=0.7;
+    run.boostCd=2.6;
     run.events.push({type:'boost'});
   }
   run.boostHeld=want;
