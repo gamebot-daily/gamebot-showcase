@@ -1,4 +1,4 @@
-/* Tidekeeper 3D bay (tk-sail1).
+/* Tidekeeper 3D bay (tk-sail2).
    The sim owns the tide plane. This view samples it into the terrain and the
    water, keeps the hull riding dry, and follows the boat you steer.
    Sun stays high and only warms a little as the tide falls, so the bay
