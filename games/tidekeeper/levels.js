@@ -67,6 +67,7 @@ function finish(def,M){
     sunLo:def.sunLo,
     sunHi:def.sunHi,
     heist:def.heist||null,
+    arches:def.arches||null,
     cols:C,rows:R,
     islands:def.islands||0
   };
@@ -76,6 +77,34 @@ function wx(c){return (c+0.5)*4}
 function wz(r){return (r+0.5)*4}
 function rockAt(c,r,sx,sy){return [wx(c),wz(r),sx,sy]}
 function visualAt(c,r,sx,sy,sz){return [wx(c),wz(r),sx,sy,sz]}
+/* Raise a noisy mound. Distance is warped so the shore wiggles, and the
+   bed steps down through beach, shoal, and shelf instead of a cliff. */
+function rise(M,c,r,bed){
+  if(c<0||r<0||c>=C||r>=R)return;
+  if(M.harbor[idx(c,r)])return;
+  if(c>=22&&c<=24)return;
+  var i=idx(c,r);
+  if(M.bed[i]>=bed)return;
+  setCell(M,c,r,bed,0);
+}
+function blob(M,cx,cz,rx,ry,top,seed){
+  var c0=Math.floor(cx-rx-2.4),c1=Math.ceil(cx+rx+2.4);
+  var r0=Math.floor(cz-ry-2.4),r1=Math.ceil(cz+ry+2.4);
+  for(var r=r0;r<=r1;r++)for(var c=c0;c<=c1;c++){
+    var dx=(c+0.5-cx)/rx,dz=(r+0.5-cz)/ry;
+    var ang=Math.atan2(dz,dx);
+    var wob=0.76+0.16*Math.sin(ang*3+seed)+0.1*Math.sin(ang*7+seed*1.6);
+    var d=Math.sqrt(dx*dx+dz*dz)/wob;
+    var bed=0;
+    if(d<0.38)bed=top;
+    else if(d<0.58)bed=top*0.74+0.35;
+    else if(d<0.78)bed=top*0.5+0.2;
+    else if(d<0.98)bed=Math.max(2.45,top*0.32);
+    else if(d<1.18)bed=2.4;
+    else continue;
+    rise(M,c,r,bed);
+  }
+}
 
 /* Southern cove, dock shore, and ocean mouth. Shared by the later charts
    so every boat still ties up on the same kind of home ring. */
@@ -119,16 +148,16 @@ function lumen(){
   paint(M,20,26,42,46,1.84,0,'harbor');
   paint(M,21,25,41,41,1.7,0);
 
-  // West cove island, east island, north island.
-  paint(M,7,13,30,36,12.35,0);
-  paint(M,31,37,23,29,12.15,0);
-  paint(M,26,32,15,19,11.9,0);
-  // Spit that closes a small west cove.
-  paint(M,4,6,24,26,11.6,0.08);
-
-  // Bars that bare near low water, off the straight run home.
-  paint(M,16,18,26,27,5.35,0);
-  paint(M,15,17,20,21,5.5,0);
+  // Three islands and the west spit. Shoulders fall off into the water
+  // so the shore is a beach, and the radius wobbles so it is not a box.
+  blob(M,9.2,33.0,4.4,3.9,11.25,1.1);
+  blob(M,34.2,25.8,4.0,3.5,11.05,2.6);
+  blob(M,29.6,17.0,3.3,2.9,10.95,3.4);
+  blob(M,5.2,25.2,2.6,1.35,10.55,4.7);
+  // Mid-bay shoals off the straight run home: a wreck bar, a cache, a rock arch.
+  blob(M,20.0,25.0,2.3,1.9,5.6,6.2);
+  blob(M,27.0,23.0,2.4,1.9,5.7,7.4);
+  blob(M,18.6,19.5,2.0,1.6,6.7,8.1);
 
   paint(M,22,25,53,54,1.15,0,'ocean');
 
@@ -162,36 +191,42 @@ function lumen(){
       {kind:'cottage',c:8,r:46},
       {kind:'staff',c:18,r:45},
       {kind:'tree',c:9,r:33},
-      {kind:'tree',c:11,r:34},
-      {kind:'tree',c:33,r:26},
+      {kind:'tree',c:10,r:34},
+      {kind:'tree',c:34,r:26},
       {kind:'tree',c:35,r:25},
-      {kind:'tree',c:28,r:17},
-      {kind:'tree',c:30,r:16},
+      {kind:'tree',c:29,r:17},
+      {kind:'tree',c:30,r:17},
       {kind:'tree',c:5,r:49},
       {kind:'tree',c:14,r:50},
       {kind:'tree',c:6,r:28}
     ],
     rocks:[
       rockAt(9,33,1.15,0.75),
-      rockAt(11,35,1.05,0.68),
-      rockAt(33,26,1.2,0.78),
-      rockAt(35,24,1.0,0.64),
-      rockAt(28,17,1.1,0.7),
-      rockAt(30,16,0.95,0.6),
-      rockAt(6,48,1.05,0.66)
+      rockAt(11,33,1.35,2.45),
+      rockAt(34,26,1.2,0.78),
+      rockAt(35.2,24.4,1.0,0.64),
+      rockAt(29,17,1.1,0.7),
+      rockAt(30.4,16.2,0.95,0.6),
+      rockAt(6,48,1.05,0.66),
+      rockAt(18.1,19.6,1.15,0.82),
+      rockAt(19.6,19.5,1.1,0.78)
     ],
     visualRocks:[
       visualAt(9,33,1.15,0.75,1.0),
-      visualAt(11,35,1.05,0.68,0.92),
-      visualAt(33,26,1.2,0.78,1.05),
-      visualAt(35,24,1.0,0.64,0.88),
-      visualAt(28,17,1.1,0.7,0.96),
-      visualAt(30,16,0.95,0.6,0.84),
-      visualAt(6,48,1.05,0.66,0.9)
+      visualAt(11,33,1.35,2.45,1.25),
+      visualAt(34,26,1.2,0.78,1.05),
+      visualAt(35.2,24.4,1.0,0.64,0.88),
+      visualAt(29,17,1.1,0.7,0.96),
+      visualAt(30.4,16.2,0.95,0.6,0.84),
+      visualAt(6,48,1.05,0.66,0.9),
+      visualAt(18.1,19.6,1.15,0.82,1.0),
+      visualAt(19.6,19.5,1.1,0.78,0.95)
     ],
+    arches:[{x:wx(18.85),z:wz(19.55),yaw:0.35}],
     wrecks:[
       {c:17,r:26,yaw:0.6,value:90},
-      {c:16,r:21,yaw:-0.4,value:70}
+      {c:16,r:21,yaw:-0.4,value:70},
+      {c:19,r:24,yaw:0.85,value:120}
     ],
     crates:[
       {c:23,r:40,value:18},
@@ -199,6 +234,7 @@ function lumen(){
       {c:5,r:33,value:26},
       {c:38,r:32,value:30},
       {c:23,r:28,value:34},
+      {c:27,r:23,value:46},
       {c:16,r:22,value:40},
       {c:38,r:20,value:44},
       {c:12,r:16,value:48},

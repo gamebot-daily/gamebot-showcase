@@ -402,7 +402,6 @@ function paintHud(dt) {
   paintChain();
   paintMark();
   paintSurge();
-  if (run.inRing && hintOn) hideHint();
   const title = bayTitle();
   if ($('bayName').textContent !== title) $('bayName').textContent = title;
   if ($('bayTitle') && $('bayTitle').textContent !== title) $('bayTitle').textContent = title;
@@ -538,6 +537,13 @@ function paintMinimap() {
   for (let i = 0; i < guns.length; i++) {
     dot('gun' + i, guns[i].x, guns[i].z, guns[i].alive ? '#ff6d5c' : '#9aa', 5);
   }
+  const lv = level();
+  (lv.wrecks || []).forEach((w, i) => {
+    dot('wreck' + i, (w.c + 0.5) * core.DX, (w.r + 0.5) * core.DX, '#e7d7b0', 3.4);
+  });
+  (lv.arches || []).forEach((a, i) => {
+    dot('arch' + i, a.x, a.z, '#5c5954', 4.2);
+  });
   const echoes = run.heist && run.heist.live ? run.heist.live : [];
   for (let i = 0; i < echoes.length; i++) {
     if (echoes[i].sunk) continue;
@@ -1145,8 +1151,74 @@ window.TK = {
   forceGunboatSink: (target) => {
     if (!window.TKLoop || !run.heist) return { ok: false };
     const res = TKLoop.forceGunboatSink(run, target);
+    handleEvents(run.events.splice(0, run.events.length));
     refreshView();
     return res;
+  },
+  hullLength: (kind) => view.hullLength(kind),
+  proofCam: (name) => {
+    const lock = (spec) => {
+      view.update(run.st, level(), time, 0);
+      view.frameLock(spec);
+      view.render();
+    };
+    const press = (x, z, hd) => {
+      TK.place(x, z, hd, 0);
+      let prev = null;
+      let last = null;
+      for (let i = 0; i < 22; i++) {
+        last = TK.ram('player', 0, 0.22);
+        if (prev && Math.hypot(last.x - prev.x, last.z - prev.z) < 0.03) break;
+        prev = { x: last.x, z: last.z };
+      }
+      view.update(run.st, level(), time, 0);
+      return TK.boat();
+    };
+    const close = (b) => {
+      const hd = b.hd || 0;
+      const fx = Math.sin(hd);
+      const fz = Math.cos(hd);
+      const rx = -fz;
+      const rz = fx;
+      lock({
+        x: b.x - fx * 1.2 + rx * 11,
+        y: b.y + 3.8,
+        z: b.z - fz * 1.2 + rz * 11,
+        look: [b.x + fx * 4.2, b.y + 0.35, b.z + fz * 1.5],
+        fov: 42
+      });
+    };
+    const hintEl = $('hint');
+    if (hintEl) hintEl.hidden = true;
+    if (name === 'size') {
+      TK.place(40, 60, Math.PI, 0);
+      lock({ x: 54, y: 9.2, z: 76, look: [40, 2.4, 60], fov: 34 });
+    } else if (name === 'bank') {
+      close(press(72, 133, -Math.PI / 2));
+    } else if (name === 'rock') {
+      TK.place(52.8, 134, -Math.PI / 2, 0);
+      view.update(run.st, level(), time, 0);
+      close(TK.boat());
+    } else if (name === 'pier') {
+      const b = press(96, 181.6, -Math.PI / 2);
+      const hd = b.hd || 0;
+      const fx = Math.sin(hd);
+      const fz = Math.cos(hd);
+      lock({
+        x: b.x + 3,
+        y: b.y + 3.2,
+        z: b.z - 8,
+        look: [b.x - 5, b.y + 0.35, b.z],
+        fov: 46
+      });
+    } else if (name === 'crate') {
+      const item = (run.loot || []).filter((it) => it.id === 'c3')[0];
+      const x = item ? item.x : 154;
+      const z = item ? item.z : 130;
+      const y = run.st.L;
+      lock({ x: x + 3.6, y: y + 1.55, z: z + 4.4, look: [x, y + 0.25, z], fov: 26 });
+    } else return null;
+    return { name: name, boat: TK.boat(), clip: TK.hullClip('player'), tide: TK.tide() };
   },
   placeEcho: (index, x, z, hd) => {
     const res = TKLoop.placeEcho(run, index, x, z, hd);
@@ -1159,6 +1231,11 @@ window.TK = {
     const n = view.hullClip(which, index);
     TK.hullClip.last = view.hullClip.last;
     return n;
+  },
+  crateSeat: () => {
+    view.update(run.st, level(), time, 0);
+    view.render();
+    return view.crateSeat(run.st, time);
   },
   boatSpan: () => {
     view.update(run.st, level(), time, 0);

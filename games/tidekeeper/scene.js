@@ -599,6 +599,14 @@ export function createView(canvas, core) {
       props.add(wreck);
       avoid.push({ x: x, z: z, r: 2.6 });
     });
+    (level.arches || []).forEach((a) => {
+      const arch = makeArch();
+      arch.position.set(a.x, seatY(st, a.x, a.z), a.z);
+      arch.rotation.y = a.yaw || 0;
+      arch.userData.groundKind = 'arch';
+      props.add(arch);
+      avoid.push({ x: a.x, z: a.z, r: 3.4 });
+    });
 
     scatterNature(st, level, avoid, marks);
   }
@@ -852,7 +860,8 @@ export function createView(canvas, core) {
         }
         item.beaconOn = marked && !!(beacon && beacon.visible);
       } else {
-        mesh.position.set(item.x, wy + 0.38 + Math.sin(time * 1.8 + item.x * 0.2) * 0.07, item.z);
+        const bob = Math.sin(time * 1.8 + item.x * 0.2) * 0.04;
+        mesh.position.set(item.x, wy + bob, item.z);
         mesh.rotation.y = time * 0.22 + item.x;
         mesh.rotation.z = Math.sin(time * 1.4 + item.z) * 0.06;
       }
@@ -1860,6 +1869,57 @@ export function createView(canvas, core) {
     return { overlap: worst > 0.012 ? worst : 0, at };
   }
 
+  function crateSeat(st, time) {
+    const rows = [];
+    lootMeshes.forEach((mesh, id) => {
+      if (!mesh.visible) return;
+      mesh.updateMatrixWorld(true);
+      const v = new THREE.Vector3();
+      let bottom = Infinity;
+      mesh.traverse((o) => {
+        if (!o.isMesh || !o.geometry || !o.geometry.attributes.position) return;
+        const pos = o.geometry.attributes.position;
+        for (let i = 0; i < pos.count; i++) {
+          v.fromBufferAttribute(pos, i).applyMatrix4(o.matrixWorld);
+          if (v.y < bottom) bottom = v.y;
+        }
+      });
+      const item = (st.loot || []).filter((it) => it.id === id)[0];
+      if (!item || item.kind !== 'crate') return;
+      const x = item.x;
+      const z = item ? item.z : mesh.position.z;
+      const w = waterSurfaceAt(x, z, time == null ? clock : time);
+      const water = w ? w.y : (st.L || 0);
+      rows.push({ id, x, z, bottom, water, gap: bottom - water });
+    });
+    let worst = null;
+    for (let i = 0; i < rows.length; i++) {
+      if (!worst || Math.abs(rows[i].gap) > Math.abs(worst.gap)) worst = rows[i];
+    }
+    return { worst, rows };
+  }
+
+  function spanOf(group) {
+    if (!group || !group.userData || !group.userData.hull) return null;
+    const pos = group.userData.hull.geometry.attributes.position;
+    let z0 = Infinity;
+    let z1 = -Infinity;
+    for (let i = 0; i < pos.count; i++) {
+      const z = pos.getZ(i);
+      if (z < z0) z0 = z;
+      if (z > z1) z1 = z;
+    }
+    const scale = Math.abs(group.scale.x) || 1;
+    return { length: (z1 - z0) * scale, scale: scale };
+  }
+
+  function hullLength(kind) {
+    if (!kind || kind === 'player') return spanOf(boat);
+    if (kind === 'echo') return heistKit ? spanOf(heistKit.echoes[0].boat) : null;
+    if (kind === 'gunboat' || kind === 'gun') return heistKit ? spanOf(heistKit.guns[0]) : null;
+    return null;
+  }
+
   function hullClip(which, index) {
     const crafts = [];
     if (boat) crafts.push({ id: 'player', mesh: boat });
@@ -1934,7 +1994,7 @@ export function createView(canvas, core) {
   return {
     build, update, resize, render, resetCamera, orbitDown, orbitMove, orbitUp,
     camera, scene, meshSample, skyBodies, projectPoint, renderer,
-    boatPose, waterAt, inspect, waterline, frameLock, echoFade, occluded, hullClip, boatSpan
+    boatPose, waterAt, inspect, waterline, frameLock, echoFade, occluded, hullClip, boatSpan, crateSeat, hullLength
   };
 }
 
@@ -3920,6 +3980,39 @@ function makeSweep() {
     return mesh;
   }
   g.add(beam(3.1, 30, 0.04), beam(1.15, 34, 0.075));
+  return g;
+}
+
+function makeArch() {
+  const g = new THREE.Group();
+  const stone = std(0x8d8880, 0.9);
+  function crag(seed, sx, sy, sz) {
+    const geo = new THREE.IcosahedronGeometry(0.72, 1);
+    const pos = geo.attributes.position;
+    for (let i = 0; i < pos.count; i++) {
+      let x = pos.getX(i);
+      let y = pos.getY(i);
+      let z = pos.getZ(i);
+      const n = noise(x * 2.4 + seed, z * 2.2 + seed * 1.4);
+      x *= 0.86 + n * 0.36;
+      z *= 0.84 + (1 - n) * 0.32;
+      y *= 0.55 + n * 0.35;
+      pos.setXYZ(i, x, y, z);
+    }
+    geo.computeVertexNormals();
+    const mesh = solid(geo, stone);
+    mesh.scale.set(sx, sy, sz);
+    return mesh;
+  }
+  const left = crag(2.2, 1.35, 2.5, 1.2);
+  left.position.set(-1.55, 1.15, 0);
+  const right = crag(5.1, 1.25, 2.7, 1.15);
+  right.position.set(1.6, 1.2, 0.08);
+  const lintel = crag(8.4, 2.55, 0.72, 1.15);
+  lintel.position.set(0.05, 2.45, 0.02);
+  lintel.rotation.z = 0.08;
+  g.add(left, right, lintel);
+  sitOnGround(g);
   return g;
 }
 
