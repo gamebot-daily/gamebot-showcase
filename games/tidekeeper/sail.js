@@ -11,6 +11,13 @@ var ENGINE=[
 ];
 var HOLDS=[4,7,11,16];
 var DRAFTS=[1.08,0.72,0.46,0.28];
+/* Cargo sits the hull down. Later hold tiers sit each piece deeper. */
+var CARGO_DRAFT=[0.05,0.07,0.10,0.14];
+/* Past the second sail, the rig carries more way and turns wider. */
+var TURN_MUL=[1,1,0.78,0.62];
+var CHAIN=[1,1.25,1.5];
+var CHAIN_WINDOW=6;
+var MARK_S=-0.8;
 var COSTS={
   engine:[50,110,190],
   hold:[40,95,170],
@@ -40,7 +47,31 @@ function apply(run){
   run.maxSp=e.speed;
   run.accel=e.accel;
   run.cap=HOLDS[run.tiers.hold];
-  run.draft=DRAFTS[run.tiers.hull];
+  refreshDraft(run);
+}
+function refreshDraft(run){
+  var per=CARGO_DRAFT[run.tiers.hold|0];
+  if(per==null)per=CARGO_DRAFT[0];
+  var turn=TURN_MUL[run.tiers.engine|0];
+  if(turn==null)turn=1;
+  run.perDraft=per;
+  run.turnMul=turn;
+  run.draft=DRAFTS[run.tiers.hull|0]+per*run.hold.length;
+}
+function resetChain(run){
+  run.chain=1;
+  run.chainStep=0;
+  run.chainT=0;
+}
+function takeBest(run){
+  if(!run.hold.length)return null;
+  var bi=0;
+  for(var i=1;i<run.hold.length;i++){
+    if((run.hold[i].value|0)>(run.hold[bi].value|0))bi=i;
+  }
+  var lost=run.hold.splice(bi,1)[0];
+  refreshDraft(run);
+  return lost;
 }
 
 function publish(run){
@@ -98,6 +129,14 @@ function create(level,core,saved){
     boostT:0,
     boostCd:0,
     boostHeld:false,
+    chain:1,
+    chainStep:0,
+    chainT:0,
+    phase:st.phase||'',
+    groundLock:false,
+    caughtT:0,
+    warnGap:0,
+    markedId:null,
     cycle:Math.floor((st.t+1e-4)/(level.tidePeriod||52)),
     milestone:!!saved.milestone,
     fullPing:false,
@@ -109,40 +148,105 @@ function create(level,core,saved){
   if(run.milestone)run.earned=Math.max(run.earned,GOAL);
   (level.crates||[]).forEach(function(c,i){
     var p=core.center(c.c,c.r);
-    run.loot.push({id:'c'+i,kind:'crate',x:p.x,z:p.y,value:c.value|0,alive:true,hot:true,flying:false,flyT:0,bed:0});
+    run.loot.push({id:'c'+i,kind:'crate',x:p.x,z:p.y,value:c.value|0,alive:true,hot:true,flying:false,flyT:0,bed:0,goneCycle:-1,marked:false});
   });
   (level.wrecks||[]).forEach(function(w,i){
     var p=core.center(w.c,w.r);
     var g=core.sample(st,p.x,p.y).ground;
-    run.loot.push({id:'w'+i,kind:'chest',x:p.x,z:p.y,value:w.value|0,alive:true,hot:false,flying:false,flyT:0,bed:g,yaw:w.yaw||0});
+    run.loot.push({id:'w'+i,kind:'chest',x:p.x,z:p.y,value:w.value|0,alive:true,hot:false,flying:false,flyT:0,bed:g,yaw:w.yaw||0,marked:false,mult:1,wasHot:false});
   });
+  if(saved.hold&&saved.hold.length){
+    for(var hi=0;hi<saved.hold.length;hi++){
+      var h=saved.hold[hi];
+      if(!h||!isFinite(h.value))continue;
+      run.hold.push({kind:h.kind==='chest'?'chest':'crate',value:h.value|0});
+    }
+  }
   apply(run);
   run.obstacles=obstaclesFor(level,core);
-  syncHot(run);
+  if(isFinite(saved.tideT))applyClock(run,level,core,saved.tideT);
+  else {markWreck(run);syncHot(run,true)}
+  refreshDraft(run);
   publish(run);
   return run;
 }
 
-function syncHot(run){
-  var L=run.st.L;
+function markWreck(run){
+  var wrecks=[];
+  for(var i=0;i<run.loot.length;i++)if(run.loot[i].kind==='chest')wrecks.push(run.loot[i]);
+  var idx=wrecks.length?((run.cycle%wrecks.length)+wrecks.length)%wrecks.length:-1;
+  var prev=run.markedId;
+  for(var j=0;j<wrecks.length;j++){
+    wrecks[j].marked=j===idx;
+    wrecks[j].mult=j===idx?2:1;
+  }
+  run.markedId=idx>=0?wrecks[idx].id:null;
+  if(run.markedId!==prev&&idx>=0)wrecks[idx].wasHot=false;
+}
+function regrowOne(run){
+  var best=null;
   for(var i=0;i<run.loot.length;i++){
     var it=run.loot[i];
-    it.hot=it.kind==='chest'?(L-it.bed)<HOT:true;
+    if(it.kind!=='crate'||it.alive)continue;
+    if(!best||it.goneCycle<best.goneCycle||(it.goneCycle===best.goneCycle&&String(it.id)<String(best.id)))best=it;
   }
+  if(!best)return;
+  best.alive=true;
+  best.flying=false;
+  best.flyT=0;
+  best.goneCycle=-1;
+  run.events.push({type:'regrow',id:best.id});
+}
+function syncHot(run,silent){
+  var L=run.st.L;
+  var tideS=run.st.tideS||0;
+  for(var i=0;i<run.loot.length;i++){
+    var it=run.loot[i];
+    var hot=true;
+    if(it.kind==='chest'){
+      var cover=L-it.bed;
+      hot=it.marked?(tideS<MARK_S&&cover<0.9):(cover<HOT);
+    }
+    if(it.marked&&hot&&!it.wasHot&&!silent)run.events.push({type:'wreckHot',id:it.id,x:it.x,z:it.z});
+    it.wasHot=!!hot;
+    it.hot=!!hot;
+  }
+}
+function syncPhase(run){
+  var p=run.st.phase||'';
+  if(p===run.phase)return;
+  run.phase=p;
+  if(p)run.events.push({type:'tide',phase:p});
+}
+function applyClock(run,level,core,t){
+  var target=Math.max(0,+t||0);
+  var dt=0.02;
+  run.st.t=Math.max(0,target-dt);
+  core.step(level,run.st,dt);
+  run.cycle=Math.floor((run.st.t+1e-4)/(level.tidePeriod||52));
+  run.phase=run.st.phase||'';
+  markWreck(run);
+  syncHot(run,true);
 }
 
 function syncCycle(run,level){
   var period=level.tidePeriod||52;
   var cycle=Math.floor((run.st.t+1e-4)/period);
   if(cycle===run.cycle)return;
+  var steps=cycle-run.cycle;
   run.cycle=cycle;
+  if(steps<1)steps=1;
+  if(steps>12)steps=12;
   for(var i=0;i<run.loot.length;i++){
     var it=run.loot[i];
+    if(it.kind!=='chest')continue;
     it.alive=true;
     it.flying=false;
     it.flyT=0;
   }
-  run.events.push({type:'cycle',n:cycle});
+  for(var s=0;s<steps;s++)regrowOne(run);
+  markWreck(run);
+  run.events.push({type:'cycle',n:cycle,regrew:steps});
 }
 
 function depth(st,core,x,y){return core.depthAt(st,x,y)}
@@ -402,7 +506,8 @@ function drive(run,input,dt,core){
 
   var asp=Math.abs(b.sp);
   // Helm stays crisp as speed falls, and a near-stop can still pivot onto the dock.
-  var turn=1.55+0.9*Math.exp(-asp/2.1);
+  // Sails past tier 2 widen that turn (TURN_MUL).
+  var turn=(1.55+0.9*Math.exp(-asp/2.1))*(run.turnMul||1);
   b.hd-=steer*turn*dt;
 
   fx=Math.sin(b.hd);fz=Math.cos(b.hd);
@@ -417,6 +522,31 @@ function drive(run,input,dt,core){
   var sp=hypot(b.vx,b.vy);
   if(center<draft*0.72&&sp<0.85)run.groundedT+=dt;
   else run.groundedT=Math.max(0,run.groundedT-dt*3);
+  var caught=run.shallow>0.52&&sp<1.05&&!run.inRing;
+  if(caught)run.caughtT+=dt;
+  else run.caughtT=Math.max(0,run.caughtT-dt*2);
+  var keelDown=(b.grounded||run.caughtT>0.45)&&!run.inRing;
+  if(keelDown){
+    if(!run.groundLock){
+      run.groundLock=true;
+      resetChain(run);
+      if(run.hold.length){
+        var lost=takeBest(run);
+        if(lost)run.events.push({type:'jettison',value:lost.value|0,kind:lost.kind,reason:'ground'});
+      }
+    }
+  }else if(!b.grounded&&run.shallow<0.2){
+    run.groundLock=false;
+    if(!caught)run.caughtT=0;
+  }
+  var warn=run.shallow>0.22&&!b.grounded&&run.caughtT<0.2&&!run.inRing;
+  if(warn){
+    run.warnGap-=dt;
+    if(run.warnGap<=0){
+      run.events.push({type:'near',shallow:run.shallow});
+      run.warnGap=1.4;
+    }
+  }else run.warnGap=0;
 }
 
 function collect(run){
@@ -429,13 +559,23 @@ function collect(run){
     var r=it.kind==='chest'?CHEST_R:CRATE_R;
     if(dx*dx+dz*dz>r*r)continue;
     if(run.hold.length>=run.cap){nearFull=true;continue}
+    var prevChain=run.chain;
+    if(run.chainT>0)run.chainStep=Math.min(CHAIN.length-1,run.chainStep+1);
+    else run.chainStep=0;
+    run.chain=CHAIN[run.chainStep];
+    run.chainT=CHAIN_WINDOW;
+    var mark=it.kind==='chest'&&it.marked?2:1;
+    var pay=Math.max(1,Math.round((it.value|0)*mark*run.chain));
     it.alive=false;
     it.flying=true;
     it.flyT=0;
     it.fromX=it.x;
     it.fromZ=it.z;
-    run.hold.push({kind:it.kind,value:it.value});
-    run.events.push({type:'pop',value:it.value,kind:it.kind,x:it.x,z:it.z});
+    if(it.kind==='crate')it.goneCycle=run.cycle;
+    run.hold.push({kind:it.kind,value:pay,base:it.value|0,marked:!!it.marked,chain:run.chain});
+    run.events.push({type:'pop',value:pay,base:it.value|0,kind:it.kind,x:it.x,z:it.z,chain:run.chain,marked:!!it.marked});
+    if(run.chainStep>0&&run.chain>prevChain+1e-6)run.events.push({type:'chain',mult:run.chain});
+    refreshDraft(run);
   }
   if(nearFull&&!run.fullPing){
     run.fullPing=true;
@@ -458,12 +598,13 @@ function touchPort(run){
   run.hold.splice(0,run.hold.length);
   run.gold+=sum;
   run.earned+=sum;
+  resetChain(run);
+  refreshDraft(run);
   run.events.push({type:'bank',amount:sum,x:b.x,z:b.y});
   if(!run.milestone&&run.earned>=GOAL){
     run.milestone=true;
     run.events.push({type:'milestone',earned:run.earned});
   }
-  run.events.push({type:'yard'});
 }
 
 function boost(run,input,dt){
@@ -485,7 +626,12 @@ function step(run,input,dt,core,level){
   input=input||{};
   core.step(level,run.st,dt);
   syncCycle(run,level);
+  syncPhase(run);
   syncHot(run);
+  if(run.chainT>0){
+    run.chainT-=dt;
+    if(run.chainT<=0){run.chainT=0;run.chain=1;run.chainStep=0}
+  }
   boost(run,input,dt);
   var sub=dt*0.5;
   drive(run,input,sub,core);
@@ -507,10 +653,18 @@ function seek(run,seconds,core,level){
   while(left>1e-6){
     var dt=Math.min(0.05,left);
     core.step(level,run.st,dt);
+    if(run.chainT>0){
+      run.chainT-=dt;
+      if(run.chainT<=0){run.chainT=0;run.chain=1;run.chainStep=0}
+    }
     left-=dt;
   }
   syncCycle(run,level);
   syncHot(run);
+  if((run.st.phase||'')!==(run.phase||'')){
+    run.phase=run.st.phase||'';
+    if(run.phase)run.events.push({type:'tide',phase:run.phase});
+  }
   publish(run);
 }
 
@@ -537,8 +691,15 @@ function tow(run){
   b.grounded=false;
   run.groundedT=0;
   run.shallow=0;
+  run.caughtT=0;
+  run.groundLock=false;
   run.wasInRing=false;
   run.inRing=false;
+  resetChain(run);
+  if(run.hold.length){
+    var lost=takeBest(run);
+    if(lost)run.events.push({type:'jettison',value:lost.value|0,kind:lost.kind,reason:'tow'});
+  }
   touchPort(run);
   run.events.push({type:'tow'});
   publish(run);
@@ -552,8 +713,14 @@ function snapshot(run){
     milestone:run.milestone,
     tiers:{engine:run.tiers.engine,hold:run.tiers.hold,hull:run.tiers.hull},
     bay:run.bay|0,
-    charts:(run.charts||[1,0,0,0]).slice()
+    charts:(run.charts||[1,0,0,0]).slice(),
+    hold:run.hold.map(function(h){return{kind:h.kind,value:h.value|0}}),
+    tideT:run.st.t
   };
+}
+function recompute(run){
+  refreshDraft(run);
+  publish(run);
 }
 
 function unlockChart(run,index,levels){
@@ -583,13 +750,15 @@ function depart(run,index,levels,core){
   }
   var snap=snapshot(run);
   snap.bay=index;
+  delete snap.tideT;
+  delete snap.hold;
   var next=create(levels[index],core,snap);
   return {ok:true,run:next,banked:banked};
 }
 
 return {
-  ENGINE:ENGINE,HOLDS:HOLDS,DRAFTS:DRAFTS,COSTS:COSTS,GOAL:GOAL,
-  create:create,step:step,seek:seek,buy:buy,tow:tow,snapshot:snapshot,
+  ENGINE:ENGINE,HOLDS:HOLDS,DRAFTS:DRAFTS,CARGO_DRAFT:CARGO_DRAFT,TURN_MUL:TURN_MUL,CHAIN:CHAIN,COSTS:COSTS,GOAL:GOAL,
+  create:create,step:step,seek:seek,buy:buy,tow:tow,snapshot:snapshot,recompute:recompute,clock:applyClock,
   unlockChart:unlockChart,depart:depart,bayIndex:bayIndex,chartsOf:chartsOf
 };
 })();

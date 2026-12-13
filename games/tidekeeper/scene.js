@@ -1,4 +1,4 @@
-/* Tidekeeper 3D bay (tk-sail7).
+/* Tidekeeper 3D bay (tk-sail8).
    The sim owns the tide plane. This view samples it into the terrain and the
    water, locks the hull to that surface, and follows the boat you steer.
    Props sit on the drawn terrain triangles, not the analytical height.
@@ -758,9 +758,15 @@ export function createView(canvas, core) {
         lootMeshes.set(item.id, mesh);
         props.add(mesh);
       }
-      const show = item.flying || (item.alive && (item.kind !== 'chest' || item.hot));
+      const marked = !!(item.marked && item.alive && !item.flying);
+      const show = item.flying || (item.alive && (item.kind !== 'chest' || item.hot || marked));
       mesh.visible = !!show;
-      if (!show) continue;
+      item.beaconOn = false;
+      if (!show) {
+        if (mesh.userData.beacon) mesh.userData.beacon.visible = false;
+        if (mesh.userData.ping) mesh.userData.ping.visible = false;
+        continue;
+      }
       if (item.flying && boatPos) {
         if (item.fromY == null) item.fromY = mesh.position.y > 0.4 ? mesh.position.y : st.L + 0.5;
         item.flyT = (item.flyT || 0) + dt;
@@ -773,6 +779,8 @@ export function createView(canvas, core) {
         mesh.scale.setScalar(Math.max(0.2, 1.05 - e * 0.6));
         if (mesh.userData.ring) mesh.userData.ring.visible = false;
         if (mesh.userData.halo) mesh.userData.halo.visible = false;
+        if (mesh.userData.beacon) mesh.userData.beacon.visible = false;
+        if (mesh.userData.ping) mesh.userData.ping.visible = false;
         if (u >= 1) { item.flying = false; mesh.visible = false; }
         mesh.userData.skipSeat = true;
         continue;
@@ -787,13 +795,35 @@ export function createView(canvas, core) {
         mesh.position.set(item.x, seatY(st, item.x, item.z), item.z);
         mesh.rotation.y = item.yaw || 0;
         const ringM = mesh.userData.ring;
+        const hot = !!item.hot;
         if (ringM) {
-          ringM.visible = true;
-          const p = 0.5 + 0.5 * Math.sin(time * 3.4 + item.x);
-          ringM.material.opacity = 0.42 + p * 0.48;
-          ringM.scale.setScalar(1 + p * 0.14);
+          ringM.visible = hot || marked;
+          const p = 0.5 + 0.5 * Math.sin(time * (marked && hot ? 6.4 : 3.4) + item.x);
+          ringM.material.opacity = marked ? (0.55 + p * 0.4) : (0.42 + p * 0.48);
+          ringM.material.color && ringM.material.color.setHex(marked ? (hot ? 0xffe08a : 0x9dffe0) : 0xffd56a);
+          ringM.scale.setScalar(1 + p * (marked ? 0.28 : 0.14));
         }
-        if (mesh.userData.halo) mesh.userData.halo.visible = true;
+        if (mesh.userData.halo) mesh.userData.halo.visible = hot || marked;
+        const beacon = mesh.userData.beacon;
+        const ping = mesh.userData.ping;
+        if (beacon) {
+          beacon.visible = marked;
+          if (marked) {
+            const p = 0.5 + 0.5 * Math.sin(time * (hot ? 7.2 : 2.5));
+            beacon.material.opacity = (hot ? 0.34 : 0.18) + p * 0.28;
+            beacon.material.color.setHex(hot ? 0xffe08a : 0x8dffe0);
+            beacon.scale.set(1, hot ? 1.08 : 0.92, 1);
+          }
+        }
+        if (ping) {
+          ping.visible = marked;
+          if (marked) {
+            const p = 0.5 + 0.5 * Math.sin(time * (hot ? 5.6 : 2.1) + 0.8);
+            ping.material.opacity = (hot ? 0.5 : 0.24) + p * 0.4;
+            ping.scale.setScalar(1 + p * (hot ? 0.55 : 0.2));
+          }
+        }
+        item.beaconOn = marked && !!(beacon && beacon.visible);
       } else {
         mesh.position.set(item.x, wy + 0.38 + Math.sin(time * 1.8 + item.x * 0.2) * 0.07, item.z);
         mesh.rotation.y = time * 0.22 + item.x;
@@ -3167,5 +3197,29 @@ function makeChest() {
   g.add(halo);
   g.userData.ring = ring;
   g.userData.halo = halo;
+  const beacon = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.14, 0.62, 8.2, 10, 1, true),
+    new THREE.MeshBasicMaterial({
+      color: 0x9dffce, transparent: true, opacity: 0, depthWrite: false,
+      side: THREE.DoubleSide, toneMapped: false
+    })
+  );
+  beacon.position.y = 4.4;
+  beacon.visible = false;
+  beacon.renderOrder = 4;
+  g.add(beacon);
+  const ping = new THREE.Mesh(
+    new THREE.TorusGeometry(2.55, 0.1, 8, 40),
+    new THREE.MeshBasicMaterial({
+      color: 0xb8ffd2, transparent: true, opacity: 0, depthWrite: false, toneMapped: false
+    })
+  );
+  ping.rotation.x = Math.PI / 2;
+  ping.position.y = 0.28;
+  ping.visible = false;
+  ping.renderOrder = 4;
+  g.add(ping);
+  g.userData.beacon = beacon;
+  g.userData.ping = ping;
   return sitOnGround(g);
 }

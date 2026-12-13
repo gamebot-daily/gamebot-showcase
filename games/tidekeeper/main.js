@@ -1,6 +1,6 @@
 /* Tidekeeper sailing. sim.js holds the tide plane, scene.js draws the bay,
    sail.js drives the boat, the hold, and the yard. */
-import { createView } from './scene.js?v=tk-sail7';
+import { createView } from './scene.js?v=tk-sail8';
 
 const core = window.TKCore;
 const levels = window.TK_LEVELS;
@@ -23,6 +23,11 @@ let last = 0;
 let time = 0;
 let toastT = 0;
 let chartSig = '';
+let paused = false;
+let surgeHeld = false;
+let surgePulse = false;
+let resetArm = 0;
+let resetTimer = 0;
 
 function level() { return levels[(run && run.bay) | 0] || levels[0]; }
 function bayTitle() { const lv = level(); return lv.title || lv.name; }
@@ -44,6 +49,17 @@ function num(v) {
   return Math.abs(v - Math.round(v)) < 0.05 ? String(Math.round(v)) : v.toFixed(1);
 }
 
+function turnRate(tier) {
+  return 1.55 * (Sail.TURN_MUL[tier] == null ? 1 : Sail.TURN_MUL[tier]);
+}
+function perItem(tier) {
+  return Sail.CARGO_DRAFT[tier] == null ? Sail.CARGO_DRAFT[0] : Sail.CARGO_DRAFT[tier];
+}
+function fmtMult(m) {
+  const t = Math.round((m || 1) * 100) / 100;
+  if (t === 1 || t === 1.5) return 'x' + t.toFixed(1);
+  return 'x' + t.toFixed(2);
+}
 function upView(id) {
   const tier = run.tiers[id];
   const maxed = tier >= 3;
@@ -52,9 +68,20 @@ function upView(id) {
   if (id === 'engine') {
     const a = Sail.ENGINE[tier];
     const b = Sail.ENGINE[Math.min(3, tier + 1)];
-    desc = maxed ? a.name : 'Speed ' + num(a.speed) + ' → ' + num(b.speed);
+    const ta = turnRate(tier);
+    const tb = turnRate(Math.min(3, tier + 1));
+    desc = maxed ? (a.name + ' · Turn ' + ta.toFixed(2)) : ('Speed ' + num(a.speed) + ' → ' + num(b.speed));
+    if (!maxed && tb < ta - 0.01) desc += ' · Turn ' + ta.toFixed(2) + ' → ' + tb.toFixed(2);
   } else if (id === 'hold') {
-    desc = maxed ? 'Sixteen aboard' : 'Carry ' + Sail.HOLDS[tier] + ' → ' + Sail.HOLDS[tier + 1];
+    const pa = perItem(tier);
+    const pb = perItem(Math.min(3, tier + 1));
+    if (maxed) desc = 'Sixteen aboard · +' + pa.toFixed(2) + '/item';
+    else {
+      desc = 'Carry ' + Sail.HOLDS[tier] + ' → ' + Sail.HOLDS[tier + 1];
+      desc += pb > pa + 0.001
+        ? (' · Draft +' + pa.toFixed(2) + ' → +' + pb.toFixed(2) + '/item')
+        : (' · Draft +' + pa.toFixed(2) + '/item');
+    }
   } else {
     const a = Sail.DRAFTS[tier];
     const b = Sail.DRAFTS[Math.min(3, tier + 1)];
@@ -97,7 +124,9 @@ function paintUps() {
     buttons[i].querySelector('.cost').textContent = v.maxed ? 'Max' : v.cost + 'g';
     buttons[i].disabled = !v.afford;
   }
-  $('statline').textContent = 'Speed ' + num(run.maxSp) + '  ·  Hold ' + run.hold.length + '/' + run.cap + '  ·  Draft ' + run.draft.toFixed(2);
+  $('statline').textContent = 'Speed ' + num(run.maxSp) + '  ·  Hold ' + run.hold.length + '/' + run.cap
+    + '  ·  Draft ' + run.draft.toFixed(2) + '  ·  +' + (run.perDraft || 0).toFixed(2) + '/item'
+    + '  ·  Turn ' + turnRate(run.tiers.engine).toFixed(2);
 }
 
 function paintCharts() {
@@ -170,10 +199,26 @@ function onChart(index) {
   paintHud(0.016);
 }
 
+function disarmReset() {
+  resetArm = 0;
+  if (resetTimer) { clearTimeout(resetTimer); resetTimer = 0; }
+  const btn = $('reset');
+  if (!btn) return;
+  btn.textContent = 'Reset voyage';
+  btn.dataset.confirm = '0';
+}
+function setPlayChrome(on) {
+  $('top').hidden = !on;
+  $('surge').hidden = !on;
+  if (!on) $('hint').hidden = true;
+  else if (hintOn) $('hint').hidden = false;
+}
 function openCard() {
   cardOpen = true;
   $('card').hidden = false;
   $('yard').hidden = true;
+  $('hint').hidden = true;
+  setPlayChrome(false);
   if (!$('ups').children.length) renderUps();
   paintUps();
   paintCharts();
@@ -181,6 +226,8 @@ function openCard() {
 function closeCard() {
   cardOpen = false;
   $('card').hidden = true;
+  disarmReset();
+  setPlayChrome(true);
 }
 
 function floater(text, x, y) {
@@ -197,24 +244,34 @@ function project(x, z, y) {
   return view.projectPoint(x, y == null ? run.st.L + 1.4 : y, z);
 }
 
+function showToast(text, seconds) {
+  toastT = seconds == null ? 1.8 : seconds;
+  $('toast').hidden = false;
+  $('toast').textContent = text;
+}
 function handleEvents(events) {
   for (let i = 0; i < events.length; i++) {
     const ev = events[i];
     if (ev.type === 'pop') {
       audio.chime();
       const p = project(ev.x, ev.z, run.st.L + 1.6);
-      if (p && !p.behind) floater('+' + ev.value + 'g', p.x, p.y);
+      const tag = (ev.chain > 1 ? (fmtMult(ev.chain) + ' ') : '') + '+' + ev.value + 'g';
+      if (p && !p.behind) floater(tag, p.x, p.y);
+      persist();
     } else if (ev.type === 'bank') {
       audio.coins(ev.amount);
       const p = project(ev.x, ev.z, run.st.L + 2);
       if (p && !p.behind) floater('+' + ev.amount + 'g', p.x, p.y);
+      const prev = $('toast').hidden ? '' : $('toast').textContent;
+      const line = '+' + ev.amount + 'g';
+      showToast(prev.indexOf('Jettisoned') === 0 ? (prev + ' · ' + line) : line, 1.8);
       persist();
-    } else if (ev.type === 'yard') {
-      openCard();
+    } else if (ev.type === 'jettison') {
+      audio.scrape();
+      showToast('Jettisoned ' + ev.value + 'g', 2.2);
+      persist();
     } else if (ev.type === 'milestone') {
-      toastT = 3.2;
-      $('toast').hidden = false;
-      $('toast').textContent = '500g. The bay is yours.';
+      showToast('500g. The bay is yours.', 3.2);
       audio.win();
       persist();
     } else if (ev.type === 'full') {
@@ -225,6 +282,15 @@ function handleEvents(events) {
       audio.scrape();
     } else if (ev.type === 'tow') {
       persist();
+    } else if (ev.type === 'tide') {
+      audio.tide();
+      persist();
+    } else if (ev.type === 'wreckHot') {
+      audio.wreckHot();
+    } else if (ev.type === 'chain') {
+      audio.chainUp();
+    } else if (ev.type === 'near') {
+      audio.near();
     }
   }
 }
@@ -243,12 +309,49 @@ function shapeStick(dx, dy) {
 }
 
 function readInput() {
+  const pulse = surgePulse;
+  surgePulse = false;
+  const boost = !!(keys[' '] || keys['shift'] || surgeHeld || pulse);
   if (stick.on) {
-    return { throttle: stick.y, steer: stick.x, boost: !!(keys[' '] || keys['shift']) };
+    return { throttle: stick.y, steer: stick.x, boost: boost };
   }
   const throttle = (keys['w'] || keys['arrowup'] ? 1 : 0) - (keys['s'] || keys['arrowdown'] ? 1 : 0);
   const steer = (keys['d'] || keys['arrowright'] ? 1 : 0) - (keys['a'] || keys['arrowleft'] ? 1 : 0);
-  return { throttle: throttle, steer: steer, boost: !!(keys[' '] || keys['shift']) };
+  return { throttle: throttle, steer: steer, boost: boost };
+}
+function paintChain() {
+  const mult = run.chain || 1;
+  $('chainMult').textContent = fmtMult(mult);
+  const pips = $('chainPips').children;
+  const step = run.chainStep || 0;
+  const live = run.chainT > 0;
+  for (let i = 0; i < pips.length; i++) {
+    pips[i].classList.toggle('on', i === 0 ? true : (live && i <= step));
+  }
+}
+function paintMark() {
+  const el = $('markHud');
+  let wreck = null;
+  for (let i = 0; i < run.loot.length; i++) {
+    if (run.loot[i].marked) { wreck = run.loot[i]; break; }
+  }
+  if (!wreck) { el.hidden = true; return; }
+  el.hidden = false;
+  const b = run.st.boats[0];
+  let rel = Math.atan2(wreck.x - b.x, wreck.z - b.y) - b.hd;
+  while (rel > Math.PI) rel -= Math.PI * 2;
+  while (rel < -Math.PI) rel += Math.PI * 2;
+  $('markArrow').style.transform = 'rotate(' + rel.toFixed(3) + 'rad)';
+  $('markRead').textContent = wreck.hot ? '2× HOT' : '2×';
+  el.classList.toggle('hot', !!wreck.hot);
+}
+function paintSurge() {
+  const cd = Math.max(0, run.boostCd || 0);
+  const ring = $('surgeRing');
+  const circ = 2 * Math.PI * 26;
+  ring.style.strokeDasharray = circ.toFixed(2);
+  ring.style.strokeDashoffset = (circ * (cd / 2.6)).toFixed(2);
+  $('surge').classList.toggle('hot', run.boostT > 0);
 }
 
 function paintHud(dt) {
@@ -265,13 +368,18 @@ function paintHud(dt) {
   $('tideFill').style.width = ((run.st.tide01 || 0) * 100) + '%';
   const stuck = run.groundedT > 0.75 && !run.inRing;
   $('shallow').hidden = !(run.shallow > 0.28 && !stuck);
-  $('stuck').hidden = !stuck;
+  $('stuck').hidden = !stuck || cardOpen;
   $('home').textContent = stuck ? 'Tow' : 'Port';
   $('yard').hidden = cardOpen || !run.inRing;
+  paintChain();
+  paintMark();
+  paintSurge();
+  if (run.inRing && hintOn) hideHint();
   const title = bayTitle();
   if ($('bayName').textContent !== title) $('bayName').textContent = title;
   if ($('bayTitle') && $('bayTitle').textContent !== title) $('bayTitle').textContent = title;
   if (cardOpen) {
+    $('hint').hidden = true;
     paintUps();
     paintCharts();
   }
@@ -301,12 +409,23 @@ function onHome() {
   audio.unlock();
   audio.tap();
   hideHint();
-  handleEvents(Sail.tow(run));
+  const stuck = run.groundedT > 0.75 && !run.inRing;
+  if (stuck) handleEvents(Sail.tow(run));
+  else openCard();
 }
 
 function onReset() {
   audio.unlock();
   audio.tap();
+  const btn = $('reset');
+  if (!resetArm) {
+    resetArm = 1;
+    btn.textContent = 'Confirm reset';
+    btn.dataset.confirm = '1';
+    resetTimer = window.setTimeout(disarmReset, 3200);
+    return;
+  }
+  disarmReset();
   try { localStorage.removeItem(SAVE); } catch (e) {}
   closeCard();
   bootRun({});
@@ -325,8 +444,9 @@ function bootRun(saved) {
   view.render();
   hintOn = !saved || !saved.earned;
   const coarse = window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
-  $('hint').textContent = coarse
-    ? 'Drag the left side to sail. Low tide bares the wrecks. High tide opens the reef.'
+  const phone = coarse || window.innerWidth < 900;
+  $('hint').textContent = phone
+    ? 'Drag anywhere to sail. Low tide bares the wrecks. High tide opens the reef.'
     : 'WASD or arrows to sail. Low tide bares the wrecks. High tide opens the north reef.';
   $('hint').hidden = !hintOn;
   closeCard();
@@ -336,6 +456,7 @@ function bootRun(saved) {
 
 function frame(now) {
   requestAnimationFrame(frame);
+  if (paused) { last = now; return; }
   const raw = last ? (now - last) / 1000 : 0;
   last = now;
   // A slow frame still plays the time that passed, in short bites, so a
@@ -354,7 +475,6 @@ function frame(now) {
     guard++;
   }
   const frameDt = Math.min(0.12, Math.max(0.001, raw || 0.016));
-  if (cardOpen && !run.inRing) closeCard();
   view.update(run.st, level(), time, frameDt);
   view.render();
   handleEvents(events);
@@ -368,6 +488,18 @@ bootRun(saved);
 $('boot').hidden = true;
 
 $('home').addEventListener('click', onHome);
+function armSurge(e) {
+  if (e && e.preventDefault) e.preventDefault();
+  surgeHeld = true;
+  surgePulse = true;
+  audio.unlock();
+}
+$('surge').addEventListener('pointerdown', armSurge);
+$('surge').addEventListener('click', () => { surgePulse = true; audio.unlock(); });
+function endSurge() { surgeHeld = false; }
+window.addEventListener('pointerup', endSurge);
+window.addEventListener('pointercancel', endSurge);
+window.addEventListener('pagehide', () => { if (run && !window.__tkHoldSave) persist(); });
 $('yard').addEventListener('click', () => { audio.unlock(); openCard(); });
 $('close').addEventListener('click', () => { audio.tap(); closeCard(); });
 $('reset').addEventListener('click', onReset);
@@ -434,7 +566,7 @@ if (window.visualViewport) window.visualViewport.addEventListener('resize', layo
 document.addEventListener('contextmenu', (e) => e.preventDefault());
 
 window.TK = {
-  version: 'tk-sail7',
+  version: 'tk-sail8',
   inspect: () => view.inspect(run.st),
   run: () => run,
   level: () => level(),
@@ -469,9 +601,94 @@ window.TK = {
   draft: () => run.draft,
   maxSp: () => run.maxSp,
   inRing: () => run.inRing,
-  loot: () => run.loot.map((it) => ({ id: it.id, kind: it.kind, alive: it.alive, hot: it.hot, value: it.value, x: it.x, z: it.z })),
-  seek: (s) => Sail.seek(run, s, core, level()),
+  loot: () => run.loot.map((it) => ({
+    id: it.id, kind: it.kind, alive: it.alive, hot: it.hot, value: it.value,
+    x: it.x, z: it.z, marked: !!it.marked, beacon: !!it.beaconOn, mult: it.marked ? 2 : 1
+  })),
+  seek: (s) => {
+    Sail.seek(run, s, core, level());
+    const ev = run.events.splice(0, run.events.length);
+    handleEvents(ev);
+    view.update(run.st, level(), time, 0.05);
+    view.render();
+    paintHud(0.016);
+    return TK.tide();
+  },
   hold: () => run.hold.map((h) => ({ kind: h.kind, value: h.value })),
+  chain: () => ({ mult: run.chain, step: run.chainStep, left: run.chainT }),
+  marked: () => {
+    const it = run.loot.filter((x) => x.marked)[0];
+    if (!it) return null;
+    return {
+      id: it.id, value: it.value, mult: 2, hot: !!it.hot, alive: !!it.alive,
+      x: it.x, z: it.z, beacon: !!it.beaconOn
+    };
+  },
+  boost: () => ({ t: run.boostT, cd: run.boostCd }),
+  cues: () => audio.counts(),
+  perDraft: () => run.perDraft,
+  turn: () => turnRate(run.tiers.engine),
+  cardOpen: () => cardOpen,
+  toast: () => ($('toast').hidden ? '' : $('toast').textContent),
+  pause: (v) => { paused = v !== false; },
+  place: (x, z, hd, sp) => {
+    const b = run.st.boats[0];
+    b.x = x;
+    b.y = z;
+    const speed = sp || 0;
+    if (hd != null) b.hd = hd;
+    b.sp = speed;
+    b.vx = Math.sin(b.hd) * speed;
+    b.vy = Math.cos(b.hd) * speed;
+    b.grounded = false;
+    run.groundLock = false;
+    run.caughtT = 0;
+    run.groundedT = 0;
+    run.shallow = 0;
+    run.wasInRing = false;
+    run.inRing = false;
+  },
+  setHold: (items) => {
+    run.hold = (items || []).map((h) => ({
+      kind: h && h.kind === 'chest' ? 'chest' : 'crate',
+      value: (h && h.value) | 0
+    }));
+    Sail.recompute(run);
+    persist();
+    paintHud(0.016);
+    return run.draft;
+  },
+  drive: (seconds, input) => {
+    const events = [];
+    let left = Math.max(0, +seconds || 0);
+    const steer = input || {};
+    while (left > 1e-6) {
+      const dt = Math.min(0.05, left);
+      const ev = Sail.step(run, steer, dt, core, level());
+      for (let i = 0; i < ev.length; i++) events.push(ev[i]);
+      left -= dt;
+      time += dt;
+    }
+    handleEvents(events);
+    view.update(run.st, level(), time, 0.05);
+    view.render();
+    paintHud(0.016);
+    const b = run.st.boats[0];
+    return {
+      x: b.x, z: b.y, grounded: !!b.grounded, shallow: run.shallow, draft: run.draft,
+      chain: run.chain, hold: run.hold.map((h) => h.value), events: events.map((e) => e.type)
+    };
+  },
+  persist: () => { persist(); return loadSave(); },
+  warp: (t) => {
+    Sail.clock(run, level(), core, t);
+    const ev = run.events.splice(0, run.events.length);
+    handleEvents(ev);
+    view.update(run.st, level(), time, 0.05);
+    view.render();
+    paintHud(0.016);
+    return TK.tide();
+  },
   buy: (id) => {
     const res = Sail.buy(run, id);
     if (res.ok) persist();
@@ -568,6 +785,12 @@ function makeAudio() {
       partial(freq * 2.01, when || 0, dur * 0.35, peak * 0.12, 'triangle');
     } catch (e) {}
   }
+  const counts = { tide: 0, wreck: 0, near: 0, chain: 0 };
+  function tone(freq, when, dur, peak, type) {
+    unlock();
+    if (!ac || muted) return;
+    try { partial(freq, when || 0, dur, peak, type || 'sine'); } catch (e) {}
+  }
   return {
     get muted() { return muted; },
     unlock: unlock,
@@ -593,6 +816,28 @@ function makeAudio() {
       if (!wash || !ac) return;
       const g = muted ? 0 : 0.012 + Math.min(0.07, (speed || 0) * 0.0045);
       wash.gain.setTargetAtTime(g, ac.currentTime, 0.18);
-    }
+    },
+    tide() {
+      counts.tide++;
+      tone(196, 0, 0.28, 0.05, 'sine');
+      tone(146, 0.14, 0.36, 0.04, 'triangle');
+    },
+    wreckHot() {
+      counts.wreck++;
+      tone(880, 0, 0.1, 0.045, 'sine');
+      tone(1318, 0.08, 0.16, 0.036, 'triangle');
+      tone(1760, 0.16, 0.18, 0.028, 'sine');
+    },
+    near() {
+      counts.near++;
+      tone(180, 0, 0.16, 0.05, 'triangle');
+      tone(128, 0.1, 0.2, 0.04, 'sawtooth');
+    },
+    chainUp() {
+      counts.chain++;
+      tone(988, 0, 0.09, 0.042, 'sine');
+      tone(1318, 0.06, 0.16, 0.034, 'triangle');
+    },
+    counts() { return { tide: counts.tide, wreck: counts.wreck, near: counts.near, chain: counts.chain }; }
   };
 }
