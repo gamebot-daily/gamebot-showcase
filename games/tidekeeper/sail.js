@@ -287,9 +287,28 @@ function syncCycle(run,level){
 function depth(st,core,x,y){return core.depthAt(st,x,y)}
 
 /* Keel footprint stays in water at least `draft` deep. The raised stem
-   may overhang a beach; it must not pass through the dock or a rock. */
+   may overhang a beach; it must not pass through the dock or a rock.
+   Outline matches buildHull() in scene.js (z -2.68..4.02, beam 1.18)
+   at BOAT_SCALE, plus a margin so the drawn mesh stays off the bank. */
+var BOAT_SCALE=0.85;
+var GUN_SCALE=0.85*1.06;
+var LOCAL_FWD=4.02,LOCAL_AFT=2.68,LOCAL_BEAM=1.18;
+var HULL_MARGIN=0.5;
 var KEEL_FWD=1.55,KEEL_AFT=1.35,KEEL_BEAM=1.12;
-var HULL_FWD=4.55,HULL_AFT=2.9,HULL_BEAM=1.32;
+function metricsFor(scale){
+  scale=scale||BOAT_SCALE;
+  return {
+    scale:scale,
+    fwd:LOCAL_FWD*scale+HULL_MARGIN,
+    aft:LOCAL_AFT*scale+HULL_MARGIN,
+    beam:LOCAL_BEAM*scale+HULL_MARGIN,
+    keelFwd:KEEL_FWD*scale,
+    keelAft:KEEL_AFT*scale,
+    keelBeam:KEEL_BEAM*scale
+  };
+}
+var PLAYER_HULL=metricsFor(BOAT_SCALE);
+var activeHull=null;
 var SHORE_ROCKS=[
   [14,78,1.15,0.95],
   [18,86,0.9,0.78],
@@ -432,9 +451,27 @@ function consider(worst,hit){
   return worst;
 }
 
+function meshHit(x,z,st,scale){
+  var api=typeof window!=='undefined'?window.TKMesh:null;
+  if(!api||!api.terrainY)return null;
+  var ty=api.terrainY(x,z);
+  // Keel world height at this scale, a little under the posed hull.
+  var limit=st.L+0.42-0.74*(scale||BOAT_SCALE)-0.22;
+  if(!(ty>limit))return null;
+  var e=0.65;
+  var gx=api.terrainY(x+e,z)-api.terrainY(x-e,z);
+  var gz=api.terrainY(x,z+e)-api.terrainY(x,z-e);
+  var len=hypot(gx,gz);
+  var nx=len<0.02?0:-gx/len;
+  var ny=len<0.02?-1:-gz/len;
+  var pen=Math.min(1.55,(ty-limit)*0.42+0.06);
+  return {pen:pen,nx:nx,ny:ny,soft:pen,solid:true};
+}
+
 function hullHit(st,core,x,y,hd,draft,obs){
   var worst=null;
-  var keel=hullPoints(x,y,hd,KEEL_FWD,KEEL_AFT,KEEL_BEAM);
+  var m=activeHull||PLAYER_HULL;
+  var keel=hullPoints(x,y,hd,m.keelFwd,m.keelAft,m.keelBeam);
   for(var i=0;i<keel.length;i++){
     var px=keel[i][0],py=keel[i][1];
     var d=depth(st,core,px,py);
@@ -449,13 +486,15 @@ function hullHit(st,core,x,y,hd,draft,obs){
     worst=consider(worst,dockHit(px,py,obs.dock));
     worst=consider(worst,rockHit(px,py,obs.rocks));
     worst=consider(worst,gateHit(px,py,obs.gate));
+    worst=consider(worst,meshHit(px,py,st,m.scale));
   }
-  var hull=hullPoints(x,y,hd,HULL_FWD,HULL_AFT,HULL_BEAM);
+  var hull=hullPoints(x,y,hd,m.fwd,m.aft,m.beam);
   for(var j=0;j<hull.length;j++){
     worst=consider(worst,dockHit(hull[j][0],hull[j][1],obs.dock));
     worst=consider(worst,rockHit(hull[j][0],hull[j][1],obs.rocks));
     worst=consider(worst,gateHit(hull[j][0],hull[j][1],obs.gate));
     worst=consider(worst,boundsHit(hull[j][0],hull[j][1],core));
+    worst=consider(worst,meshHit(hull[j][0],hull[j][1],st,m.scale));
   }
   return worst;
 }
@@ -496,10 +535,7 @@ function freeEmbedded(b,st,core,dt,draft,obs){
   }
 }
 
-function tryMove(run,core,dt){
-  var st=run.st,b=st.boats[0],draft=run.draft;
-  var obs=run.obstacles;
-  if(!obs)obs=obstaclesFor({harbor:st.harbor},core);
+function slideBody(b,st,core,dt,draft,obs){
   var steps=1;
   var travel=hypot(b.vx,b.vy)*dt;
   if(travel>0.4)steps=Math.ceil(travel/0.4);
@@ -507,6 +543,24 @@ function tryMove(run,core,dt){
   for(var s=0;s<steps;s++)slideOnce(b,st,core,sub,draft,obs);
   freeEmbedded(b,st,core,dt,draft,obs);
   clampBoat(b,core);
+}
+
+function tryMove(run,core,dt){
+  var st=run.st,b=st.boats[0],draft=run.draft;
+  var obs=run.obstacles;
+  if(!obs)obs=obstaclesFor({harbor:st.harbor},core);
+  slideBody(b,st,core,dt,draft,obs);
+}
+
+function nudge(run,body,dt,core,scale){
+  var prev=activeHull;
+  activeHull=metricsFor(scale||BOAT_SCALE);
+  var st=run.st;
+  var obs=run.obstacles;
+  if(!obs)obs=obstaclesFor({harbor:st.harbor},core);
+  slideBody(body,st,core,dt,run.draft,obs);
+  activeHull=prev;
+  return {x:body.x,z:body.y,hd:body.hd};
 }
 
 function drive(run,input,dt,core){
@@ -837,8 +891,9 @@ function depart(run,index,levels,core){
 
 return {
   ENGINE:ENGINE,HOLDS:HOLDS,DRAFTS:DRAFTS,CARGO_DRAFT:CARGO_DRAFT,TURN_MUL:TURN_MUL,CHAIN:CHAIN,COSTS:COSTS,GOAL:GOAL,
+  BOAT_SCALE:BOAT_SCALE,GUN_SCALE:GUN_SCALE,metricsFor:metricsFor,
   create:create,step:step,seek:seek,buy:buy,tow:tow,snapshot:snapshot,recompute:recompute,clock:applyClock,
-  unlockChart:unlockChart,depart:depart,bayIndex:bayIndex,chartsOf:chartsOf
+  unlockChart:unlockChart,depart:depart,bayIndex:bayIndex,chartsOf:chartsOf,nudge:nudge
 };
 })();
 if(typeof module!=='undefined'&&module.exports)module.exports=TKSail;
