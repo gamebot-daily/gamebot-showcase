@@ -1,6 +1,7 @@
-/* Tidekeeper 3D bay (tk-sail4).
+/* Tidekeeper 3D bay (tk-sail5).
    The sim owns the tide plane. This view samples it into the terrain and the
    water, locks the hull to that surface, and follows the boat you steer.
+   Props sit on the drawn terrain triangles, not the analytical height.
    Sun stays high and only warms a little as the tide falls, so the bay
    never crushes to black. st.pieces stays empty. */
 import * as THREE from 'three';
@@ -14,13 +15,19 @@ const _lightDir = new THREE.Vector3();
 const _up = new THREE.Vector3(0, 1, 0);
 const _raycaster = new THREE.Raycaster();
 
-const TERRAIN = { x0: -140, x1: 220, z0: -210, z1: 168, segX: 144, segZ: 132 };
-const WATER = { x0: -6, x1: 86, z0: 8, z1: 124, segX: 64, segZ: 78 };
+// Spacing is 2 so a vertex lands on every sim cell center (x,z ≡ 2 mod 4).
+// A coarser grid shaved those centers off and left props floating or buried.
+const TERRAIN = { x0: -140, x1: 220, z0: -210, z1: 168, segX: 180, segZ: 189 };
+// South edge meets the outer sea plane at z = 120. No overlap, no gap.
+const WATER = { x0: -6, x1: 86, z0: 8, z1: 120, segX: 64, segZ: 80 };
 const BOAT_SCALE = 1.22;
 // Sheer (local y = 0) above the drawn water at the hull center.
 // The keel bottom sits about 0.83 below the origin, so this leaves the keel
 // in the water while the boot stripe, gunwales, and deck stay dry.
 const HULL_OFFSET = 0.30;
+// Trunks and rock bases tuck this far into the drawn triangle so a slope
+// facet cannot leave a lit edge hovering. Kept under the 0.05 seat budget.
+const SEAT = 0.03;
 
 const MOODS = {
   day: {
@@ -120,6 +127,8 @@ export function createView(canvas, core) {
   let boat = null;
   let gulls = [];
   let ring = null;
+  let liveLevel = null;
+  let placedRocks = [];
   let staff = null;
   let lamps = [];
   let sweep = null;
@@ -168,6 +177,48 @@ export function createView(canvas, core) {
     return fieldAt(st, x, z, scratch).visual;
   }
 
+  // Barycentric height of the terrain triangle under (x, z).
+  // gridGeometry splits each cell on the (ix, iz+1)-(ix+1, iz) diagonal,
+  // which is tx + tz = 1. ensureUp only flips winding, not the vertex set.
+  function triHeight(x, z, sampleY) {
+    const x0 = TERRAIN.x0, x1 = TERRAIN.x1, z0 = TERRAIN.z0, z1 = TERRAIN.z1;
+    const segX = TERRAIN.segX, segZ = TERRAIN.segZ;
+    let fx = ((x - x0) / (x1 - x0)) * segX;
+    let fz = ((z - z0) / (z1 - z0)) * segZ;
+    fx = clamp(fx, 0, segX);
+    fz = clamp(fz, 0, segZ);
+    const ix = Math.min(segX - 1, Math.floor(fx));
+    const iz = Math.min(segZ - 1, Math.floor(fz));
+    const tx = fx - ix;
+    const tz = fz - iz;
+    const y00 = sampleY(ix, iz);
+    const y10 = sampleY(ix + 1, iz);
+    const y01 = sampleY(ix, iz + 1);
+    const y11 = sampleY(ix + 1, iz + 1);
+    if (tx + tz <= 1) return y00 * (1 - tx - tz) + y01 * tz + y10 * tx;
+    return y10 * (1 - tz) + y01 * (1 - tx) + y11 * (tx + tz - 1);
+  }
+
+  function drawnTerrainHeightAt(st, x, z) {
+    const x0 = TERRAIN.x0, x1 = TERRAIN.x1, z0 = TERRAIN.z0, z1 = TERRAIN.z1;
+    const segX = TERRAIN.segX, segZ = TERRAIN.segZ;
+    return triHeight(x, z, (i, j) => {
+      const px = x0 + (i / segX) * (x1 - x0);
+      const pz = z0 + (j / segZ) * (z1 - z0);
+      return heightAt(st, px, pz);
+    });
+  }
+
+  function sampleMeshY(x, z) {
+    const pos = terrain.geo.attributes.position;
+    const vx = TERRAIN.segX + 1;
+    return triHeight(x, z, (i, j) => pos.getY(j * vx + i));
+  }
+
+  function seatY(st, x, z) {
+    return drawnTerrainHeightAt(st, x, z) - SEAT;
+  }
+
   // Drawn water at a world XZ: the filtered mesh height plus the same swell
   // the vertex shader adds. Null when the point is outside the bay grid.
   function waterSurfaceAt(x, z, time) {
@@ -206,29 +257,38 @@ export function createView(canvas, core) {
     return tide + swellAt(x, z, time, 1);
   }
 
-  function refreshTerrain(st) {
+  let terrainMoved = false;
+  function refreshTerrain(st, move) {
     const pos = terrain.geo.attributes.position;
     const col = terrain.geo.attributes.color;
     const xz = terrain.xz;
     const sand = terrain.sand;
     const depth = terrain.depth;
     const n = xz.length / 2;
-    for (let i = 0; i < n; i++) {
-      const f = fieldAt(st, xz[i * 2], xz[i * 2 + 1], scratch);
-      pos.setY(i, f.visual);
-      sand[i] = f.sand;
-      depth[i] = f.depth;
+    // Sail ground is static. Rebuild vertices when the bay changes, then only
+    // recolor as the tide line moves, so a finer mesh stays cheap.
+    const reshape = move !== false || !terrainMoved;
+    if (reshape) {
+      for (let i = 0; i < n; i++) {
+        const f = fieldAt(st, xz[i * 2], xz[i * 2 + 1], scratch);
+        pos.setY(i, f.visual);
+        sand[i] = f.sand;
+        depth[i] = f.depth;
+      }
+      pos.needsUpdate = true;
+      terrain.geo.computeVertexNormals();
+      ensureUp(terrain.geo);
+      terrainMoved = true;
+    } else {
+      for (let i = 0; i < n; i++) depth[i] = st.L - pos.getY(i);
     }
-    pos.needsUpdate = true;
-    terrain.geo.computeVertexNormals();
-    ensureUp(terrain.geo);
     const normal = terrain.geo.attributes.normal;
     for (let i = 0; i < n; i++) {
       const slope = 1 - clamp(normal.getY(i), 0, 1);
       writeTerrainColor(col, i, pos.getY(i), sand[i], slope, st.L, depth[i], xz[i * 2], xz[i * 2 + 1]);
     }
     col.needsUpdate = true;
-    normal.needsUpdate = true;
+    if (reshape) normal.needsUpdate = true;
   }
 
   function refreshWater(st, dt) {
@@ -325,9 +385,11 @@ export function createView(canvas, core) {
 
   function build(level, st) {
     cam.frame = frameFor(level);
+    liveLevel = level;
     sailMode = !!level.sail;
     disposeProps();
     lootMeshes.clear();
+    terrainMoved = false;
     lamps = [];
     sweep = null;
     applyMood(level);
@@ -340,7 +402,7 @@ export function createView(canvas, core) {
     boat = makeBoat();
     props.add(boat);
     if (boat.userData.lamps) lamps.push.apply(lamps, boat.userData.lamps);
-    coast.sea.position.y = st.L - 0.05;
+    coast.sea.position.y = st.L;
     gulls = [makeGull(), makeGull()];
     if (sailMode) gulls.push(makeGull());
     gulls.forEach((g) => props.add(g));
@@ -362,7 +424,8 @@ export function createView(canvas, core) {
     const lx = (light.c + 0.5) * core.DX;
     const lz = (light.r + 0.5) * core.DX;
     const lh = makeLighthouse();
-    lh.position.set(lx, heightAt(st, lx, lz) - 0.05, lz);
+    lh.position.set(lx, seatY(st, lx, lz), lz);
+    lh.userData.groundKind = 'lighthouse';
     lh.rotation.y = Math.atan2(harbor.x - lx, harbor.z - lz);
     props.add(lh);
     if (lh.userData.lamps) lamps.push.apply(lamps, lh.userData.lamps);
@@ -379,24 +442,24 @@ export function createView(canvas, core) {
       const cx = m.raw ? m.c * core.DX : (m.c + 0.5) * core.DX;
       const cz = m.raw ? m.r * core.DX : (m.r + 0.5) * core.DX;
       const cottage = makeCottage();
-      cottage.position.set(cx, heightAt(st, cx, cz) - 0.02, cz);
+      cottage.position.set(cx, seatY(st, cx, cz), cz);
+      cottage.userData.groundKind = 'cottage';
       cottage.rotation.y = Math.atan2(harbor.x - cx, harbor.z - cz);
       props.add(cottage);
       if (cottage.userData.lamps) lamps.push.apply(lamps, cottage.userData.lamps);
       avoid.push({ x: cx, z: cz, r: 4.2 });
     });
 
-    const dock = makeDock(st, harbor);
+    const dock = makeDock(st, harbor, (x, z) => drawnTerrainHeightAt(st, x, z));
     props.add(dock.group);
     if (dock.group.userData.lamps) lamps.push.apply(lamps, dock.group.userData.lamps);
     avoid.push({ x: dock.midX, z: dock.z, r: 7 });
 
-    ring = makeRing();
     if (level.sail) {
-      ring.position.set(harbor.x, st.L + 0.14, harbor.z);
-      ring.scale.setScalar(2.65);
-      ring.material.color.set(0xb7ffd6);
+      ring = makePort(level.portRadius || 6);
+      ring.position.set(harbor.x, 0, harbor.z);
     } else {
+      ring = makeRing();
       ring.position.set(harbor.x + 1.2, st.L + 0.12, harbor.z + 1.4);
     }
     props.add(ring);
@@ -418,30 +481,34 @@ export function createView(canvas, core) {
       sx = spot.x;
       sz = spot.z;
     }
-    staff.position.set(sx, heightAt(st, sx, sz), sz);
+    staff.position.set(sx, seatY(st, sx, sz), sz);
+    staff.userData.groundKind = 'staff';
     props.add(staff);
     avoid.push({ x: sx, z: sz, r: 2.2 });
 
     (level.cairns || []).forEach((p) => {
       const cairn = makeCairn(p.s || 1);
-      cairn.position.set(p.x, heightAt(st, p.x, p.z) - 0.04, p.z);
+      cairn.position.set(p.x, seatY(st, p.x, p.z), p.z);
+      cairn.userData.groundKind = 'cairn';
       cairn.rotation.y = p.rot || 0;
       props.add(cairn);
       avoid.push({ x: p.x, z: p.z, r: 2.2 });
     });
     (level.pillars || []).forEach((p) => {
       const pillar = makePillar();
-      pillar.position.set(p.x, heightAt(st, p.x, p.z) - 0.02, p.z);
+      pillar.position.set(p.x, seatY(st, p.x, p.z), p.z);
+      pillar.userData.groundKind = 'pillar';
       props.add(pillar);
       avoid.push({ x: p.x, z: p.z, r: 2.4 });
     });
-    if (level.road) props.add(makeRoad(st, level.road));
+    if (level.road) props.add(makeRoad((x, z) => seatY(st, x, z), level.road));
 
     (level.wrecks || []).forEach((w) => {
       const x = (w.c + 0.5) * core.DX;
       const z = (w.r + 0.5) * core.DX;
       const wreck = makeWreck();
-      wreck.position.set(x, heightAt(st, x, z) - 0.04, z);
+      wreck.position.set(x, seatY(st, x, z), z);
+      wreck.userData.groundKind = 'wreck';
       wreck.rotation.y = w.yaw || 0;
       props.add(wreck);
       avoid.push({ x: x, z: z, r: 2.6 });
@@ -454,15 +521,21 @@ export function createView(canvas, core) {
     const trees = [];
     const shrubs = [];
     const rocks = [];
+    const stacks = [];
     const seenTree = new Set();
+    const tideTop = (level.tideMid || level.base || 6) + (level.tideAmp || level.Am || 1.2);
     function addTree(x, z, scale) {
       const key = (x | 0) + ',' + (z | 0);
       if (seenTree.has(key)) return;
       if (!clearOf(x, z, avoid, 2.4)) return;
-      const y = heightAt(st, x, z);
-      if (y < 10.5) return;
+      const land = heightAt(st, x, z);
+      if (land < 10.5) return;
       seenTree.add(key);
-      trees.push({ x, y, z, s: scale, rot: hash(x * 10 | 0, z * 10 | 0) * Math.PI * 2 });
+      trees.push({
+        x, y: seatY(st, x, z), z, s: scale,
+        rot: hash(x * 10 | 0, z * 10 | 0) * Math.PI * 2,
+        variant: hash(x * 3 | 0, z * 5 | 0)
+      });
     }
     marks.forEach((m) => {
       if (m.kind === 'tree') addTree((m.c + 0.5) * core.DX, (m.r + 0.5) * core.DX, 1.15);
@@ -481,30 +554,35 @@ export function createView(canvas, core) {
         const n = hash(c + 1, r + 4);
         if (y > 11.7 && slope < 0.42 && clump > 0.42 && n > 0.38 && trees.length < 24) addTree(x, z, 0.82 + hash(c, r + 8) * 0.5);
         else if (y > 9.4 && y < 13.2 && slope < 0.5 && n > 0.8 && shrubs.length < 28 && clearOf(x, z, avoid, 1.8)) {
-          shrubs.push({ x, y, z, s: 0.75 + hash(r, c) * 0.7, rot: n * 6.2 });
+          shrubs.push({ x, y: seatY(st, x, z), z, s: 0.75 + hash(r, c) * 0.7, rot: n * 6.2 });
         }
-        const rockFloor = level.sail ? 7.6 : 4.6;
-        if (y > rockFloor && y < 9.2 && slope > 0.28 && hash(c + 8, r + 2) > 0.72 && rocks.length < 16 && clearOf(x, z, avoid, 1.6)) {
+        // Scatter stays above high water so a boulder the boat can reach is never decoration-only.
+        const rockFloor = Math.max(level.sail ? 8.6 : 4.6, tideTop + 0.7);
+        const seated = seatY(st, x, z);
+        if (y > rockFloor && seated + SEAT > tideTop + 0.55 && y < 10.4 && slope > 0.28 && hash(c + 8, r + 2) > 0.72 && rocks.length < 16 && clearOf(x, z, avoid, 1.6)) {
           rocks.push({
-            x, y: y - 0.15, z,
+            x, y: seated, z,
             sx: 0.55 + hash(c, r) * 0.9,
             sy: 0.4 + hash(r, c + 3) * 0.55,
             sz: 0.5 + hash(c + 2, r + 6) * 0.85,
-            rot: hash(r + 1, c + 1) * 6
+            rot: hash(r + 1, c + 1) * 6,
+            authored: false
           });
         }
       }
     }
     shoreRocks(level).forEach((p, n) => {
-      const y = heightAt(st, p[0], p[1]);
-      if (y < 2.4 || y > 16.5) return;
-      rocks.push({
-        x: p[0], y: y - 0.25, z: p[1],
-        sx: (p[2] || 0.85) + n * 0.04,
-        sy: p[3] || 0.55,
-        sz: p[4] || 0.78,
-        rot: n * 0.7 + 0.2
-      });
+      const sy = p[3] || 0.55;
+      const spot = {
+        x: p[0], y: seatY(st, p[0], p[1]), z: p[1],
+        sx: p[2] || 0.85,
+        sy: sy,
+        sz: p[4] || p[2] || 0.78,
+        rot: n * 0.7 + 0.2,
+        authored: true
+      };
+      if (sy > 2.2) stacks.push(spot);
+      else rocks.push(spot);
     });
     for (let i = 0; i < 16; i++) {
       const x = -70 + hash(i, 21) * 220;
@@ -512,9 +590,19 @@ export function createView(canvas, core) {
       if (z > 6 && x > -4 && x < 84) continue;
       addTree(x, z, 0.85 + hash(i, 4) * 0.45);
     }
+    placedRocks = [];
+    rocks.forEach((r) => { if (r.authored) placedRocks.push(r); });
+    stacks.forEach((s) => placedRocks.push(s));
     if (trees.length) props.add(instancedTrees(trees));
     if (shrubs.length) props.add(instancedShrubs(shrubs));
     if (rocks.length) props.add(instancedRocks(rocks, level && level.rockTint));
+    stacks.forEach((s) => {
+      const stack = makeSeaStack(s, level && level.rockTint);
+      stack.position.set(s.x, s.y, s.z);
+      stack.rotation.y = s.rot;
+      stack.userData.groundKind = 'stack';
+      props.add(stack);
+    });
   }
 
   function followBoat(st, dt) {
@@ -548,14 +636,21 @@ export function createView(canvas, core) {
     const cy = 3.1 + dist * spn;
     const cz = cam.target.z + Math.cos(yaw) * dist * cp;
     const ck = snap || !(dt > 0) || gap > 14 ? 1 : 1 - Math.exp(-3.4 * Math.min(0.14, dt));
-    if (cam.fx == null || snap) { cam.fx = cx; cam.fy = cy; cam.fz = cz; }
+    const gAhead = drawnTerrainHeightAt(st, cx, cz);
+    const gHere = cam.fx == null ? gAhead : drawnTerrainHeightAt(st, cam.fx, cam.fz);
+    const ty = Math.max(cy, Math.max(gAhead, gHere) + 6);
+    if (cam.fx == null || snap) { cam.fx = cx; cam.fy = ty; cam.fz = cz; }
     else {
       cam.fx += (cx - cam.fx) * ck;
-      cam.fy += (cy - cam.fy) * ck;
+      cam.fy += (ty - cam.fy) * ck;
       cam.fz += (cz - cam.fz) * ck;
+      // A cliff that slides under the lens lifts the camera over a few frames.
+      const live = drawnTerrainHeightAt(st, cam.fx, cam.fz) + 6;
+      if (cam.fy < live) {
+        const uk = !(dt > 0) ? 1 : 1 - Math.exp(-7.5 * Math.min(0.08, dt));
+        cam.fy += (live - cam.fy) * uk;
+      }
     }
-    const ground = heightAt(st, cam.fx, cam.fz);
-    if (cam.fy < ground + 6) cam.fy = ground + 6;
     camera.position.set(cam.fx, cam.fy, cam.fz);
     camera.lookAt(cam.target);
     camera.updateMatrixWorld(true);
@@ -588,14 +683,17 @@ export function createView(canvas, core) {
         if (mesh.userData.ring) mesh.userData.ring.visible = false;
         if (mesh.userData.halo) mesh.userData.halo.visible = false;
         if (u >= 1) { item.flying = false; mesh.visible = false; }
+        mesh.userData.skipSeat = true;
         continue;
       }
+      mesh.userData.skipSeat = false;
       mesh.scale.setScalar(1);
       const w = waterSurfaceAt(item.x, item.z, time);
       const wy = w ? w.y : st.L;
       if (item.kind === 'chest') {
-        const sand = heightAt(st, item.x, item.z);
-        mesh.position.set(item.x, sand + 0.46, item.z);
+        mesh.userData.groundKind = 'chest';
+        mesh.userData.skipSeat = false;
+        mesh.position.set(item.x, seatY(st, item.x, item.z), item.z);
         mesh.rotation.y = item.yaw || 0;
         const ringM = mesh.userData.ring;
         if (ringM) {
@@ -676,7 +774,7 @@ export function createView(canvas, core) {
       scene.fog.near = mood.fogNear || 100;
       scene.fog.far = mood.fogFar || 290;
     }
-    const seaY = st.L - 0.05;
+    const seaY = st.L;
     const seaK = dt > 0 ? 1 - Math.exp(-14 * Math.min(0.05, dt)) : 1;
     coast.sea.position.y += (seaY - coast.sea.position.y) * seaK;
 
@@ -704,7 +802,7 @@ export function createView(canvas, core) {
       }
     }
 
-    refreshTerrain(st);
+    refreshTerrain(st, !sailMode);
     refreshWater(st, dt);
 
     const b = st.boats[0];
@@ -777,19 +875,51 @@ export function createView(canvas, core) {
         syncLampUniforms(wSh);
       }
     } else if (wSh) syncLampUniforms(wSh);
-    if (ring) {
+    if (ring && ring.userData.port) {
+      const hx = ring.position.x;
+      const hz = ring.position.z;
+      const radius = ring.userData.radius;
+      const buoys = ring.userData.buoys;
+      let sum = 0;
+      for (let i = 0; i < buoys.length; i++) {
+        const b = buoys[i];
+        const wx = hx + b.position.x;
+        const wz = hz + b.position.z;
+        const wy = visualWaterY(wx, wz, time, st.L);
+        const bob = Math.sin(time * 1.7 + b.userData.phase) * 0.07;
+        b.position.y = wy + bob;
+        sum += wy;
+      }
+      const mid = buoys.length ? sum / buoys.length : visualWaterY(hx, hz, time, st.L);
+      ring.userData.rope.position.y = mid + 0.04;
+      ring.userData.disc.position.y = mid + 0.03;
+      const hold = st.hold ? st.hold.length : 0;
+      const bx = boat ? boat.position.x : hx;
+      const bz = boat ? boat.position.z : hz;
+      const inside = Math.hypot(bx - hx, bz - hz) < radius;
+      const warm = hold > 0 ? (inside ? 1 : 0.55) : 0;
+      ring.userData.warm = warm;
+      const discM = ring.userData.disc.material;
+      discM.color.setHex(warm > 0 ? 0xffc56a : 0xb7e6d4);
+      discM.opacity = 0.14 + warm * 0.34 + Math.sin(time * 1.6) * 0.02;
+      const ropeM = ring.userData.rope.material;
+      ropeM.emissive.setHex(warm > 0 ? 0xffb15a : 0x000000);
+      ropeM.emissiveIntensity = warm * 0.45;
+      for (let i = 0; i < buoys.length; i++) {
+        const lamp = buoys[i].userData.lamp;
+        if (lamp) lamp.material.emissiveIntensity = 0.15 + warm * 1.35;
+      }
+    } else if (ring && ring.material) {
       fieldAt(st, ring.position.x, ring.position.z, scratch);
       const y = (scratch.depth > 0 ? scratch.surface : st.L) + 0.12;
       const rk = dt > 0 ? 1 - Math.exp(-14 * Math.min(0.05, dt)) : 1;
       ring.userData.y = ring.userData.y == null ? y : ring.userData.y + (y - ring.userData.y) * rk;
       ring.position.y = ring.userData.y;
       const p = 0.5 + 0.5 * Math.sin(time * 2.1);
-      const s = 1 + p * 0.08;
-      ring.scale.set(s, s, s);
       ring.material.opacity = 0.28 + (1 - p) * 0.4;
     }
     if (staff) {
-      const gy = heightAt(st, staff.position.x, staff.position.z);
+      const gy = seatY(st, staff.position.x, staff.position.z);
       staff.position.y += (gy - staff.position.y) * Math.min(1, dt * 6);
       const waterY = st.L;
       const base = staff.position.y;
@@ -1033,10 +1163,126 @@ export function createView(canvas, core) {
     return waterSurfaceAt(x, z, t == null ? clock : t);
   }
 
+  function seaMinZ(geo) {
+    const pos = geo.attributes.position;
+    let minZ = 1e9;
+    for (let i = 0; i < pos.count; i++) {
+      const z = pos.getZ(i);
+      if (z < minZ) minZ = z;
+    }
+    return minZ;
+  }
+
+  function southEdge() {
+    const pos = water.geo.attributes.position;
+    const segX = WATER.segX;
+    const segZ = WATER.segZ;
+    const vx = segX + 1;
+    let min = 1e9;
+    let max = -1e9;
+    let z = 0;
+    for (let ix = 0; ix <= segX; ix++) {
+      const i = segZ * vx + ix;
+      const y = pos.getY(i);
+      if (y < min) min = y;
+      if (y > max) max = y;
+      z = pos.getZ(i);
+    }
+    return { min: min, max: max, z: z };
+  }
+
+  function inspect(st) {
+    const gaps = [];
+    let maxAbs = 0;
+    let worst = null;
+    const dummyP = new THREE.Vector3();
+    const dummyQ = new THREE.Quaternion();
+    const dummyS = new THREE.Vector3();
+    const mat = new THREE.Matrix4();
+    function push(kind, x, y, z) {
+      const drawn = sampleMeshY(x, z);
+      const delta = y - drawn;
+      const abs = Math.abs(delta);
+      const row = { kind, x, z, y, drawn, delta };
+      gaps.push(row);
+      if (abs > maxAbs) { maxAbs = abs; worst = row; }
+    }
+    props.traverse((o) => {
+      if (!o.userData) return;
+      if (o.userData.spots && o.isInstancedMesh) {
+        for (let i = 0; i < o.count; i++) {
+          o.getMatrixAt(i, mat);
+          mat.decompose(dummyP, dummyQ, dummyS);
+          push(o.userData.groundKind || 'prop', dummyP.x, dummyP.y, dummyP.z);
+        }
+        return;
+      }
+      if (!o.userData.groundKind || o.userData.skipSeat || o.visible === false) return;
+      push(o.userData.groundKind, o.position.x, o.position.y, o.position.z);
+    });
+    const level = liveLevel;
+    const tideTop = level ? (level.tideMid || level.base || 6) + (level.tideAmp || level.Am || 1.2) : 8;
+    const collision = (level && level.rocks && level.rocks.length) ? level.rocks : shoreRocks(level);
+    const shown = [];
+    props.traverse((o) => {
+      if (!o.userData || !o.userData.groundKind) return;
+      if (o.userData.groundKind === 'pillar' || o.userData.groundKind === 'stack' || o.userData.groundKind === 'cairn') {
+        shown.push({ x: o.position.x, z: o.position.z, kind: o.userData.groundKind });
+      }
+    });
+    placedRocks.forEach((r) => shown.push({ x: r.x, z: r.z, kind: r.sy > 2.2 ? 'stack' : 'rock', y: r.y }));
+    function near(x, z, list, rad) {
+      for (let i = 0; i < list.length; i++) {
+        const p = list[i];
+        const px = p.x != null ? p.x : p[0];
+        const pz = p.z != null ? p.z : p[1];
+        if ((px - x) * (px - x) + (pz - z) * (pz - z) <= rad * rad) return true;
+      }
+      return false;
+    }
+    const missingVisual = [];
+    collision.forEach((r) => {
+      if (!near(r[0], r[1], shown, 1.6)) missingVisual.push([r[0], r[1]]);
+    });
+    const missingCollision = [];
+    placedRocks.forEach((r) => {
+      const drawn = r.y + SEAT;
+      if (drawn > tideTop + 0.35) return;
+      if (!near(r.x, r.z, collision, 1.6)) missingCollision.push([r.x, r.z, drawn]);
+    });
+    const port = ring && ring.userData.port ? {
+      radius: ring.userData.radius,
+      x: ring.position.x,
+      z: ring.position.z,
+      warm: ring.userData.warm || 0,
+      buoyR: ring.userData.buoys.map((b) => Math.hypot(b.position.x, b.position.z)),
+      buoyY: ring.userData.buoys.map((b) => b.position.y),
+      discY: ring.userData.disc.position.y,
+      water: st ? visualWaterY(ring.position.x, ring.position.z, clock, st.L) : null
+    } : null;
+    const edge = southEdge();
+    return {
+      count: gaps.length,
+      maxAbs: maxAbs,
+      worst: worst,
+      gaps: gaps,
+      missingVisual: missingVisual,
+      missingCollision: missingCollision,
+      collision: collision.length,
+      visuals: placedRocks.length,
+      port: port,
+      seaY: coast.sea.position.y,
+      seaNorth: coast.sea.position.z + seaMinZ(coast.sea.geometry),
+      tide: st ? st.L : null,
+      south: edge,
+      camY: camera.position.y
+    };
+  }
+
   return {
     build, update, resize, render, resetCamera, orbitDown, orbitMove, orbitUp,
     camera, scene, meshSample, skyBodies, projectPoint, renderer,
-    boatPose, waterAt
+    boatPose, waterAt, inspect
   };
 }
 
@@ -1166,7 +1412,7 @@ function buildWater() {
   mat.polygonOffset = true;
   mat.polygonOffsetFactor = -1;
   mat.polygonOffsetUnits = -2;
-  mat.customProgramCacheKey = function () { return 'tk-water-sail4'; };
+  mat.customProgramCacheKey = function () { return 'tk-water-sail5'; };
   mat.onBeforeCompile = function (shader) {
     shader.uniforms.uTime = { value: 0 };
     shader.uniforms.uSunDir = { value: new THREE.Vector3(0.2, 0.8, 0.3) };
@@ -1205,7 +1451,8 @@ function buildWater() {
       [
         '#include <begin_vertex>',
         'float tkAmp = smoothstep(0.05, 1.4, aDepth) * 0.14;',
-        'vec2 tkP = position.xz;',
+        'vec3 tkWorldP = (modelMatrix * vec4(position, 1.0)).xyz;',
+        'vec2 tkP = tkWorldP.xz;',
         'float tkW1 = sin(dot(tkP, vec2(0.155, 0.06)) + uTime * 1.15);',
         'float tkW2 = sin(dot(tkP, vec2(-0.075, 0.16)) - uTime * 0.92);',
         'float tkW3 = sin(dot(tkP, vec2(0.12, -0.09)) + uTime * 1.5);',
@@ -1457,6 +1704,36 @@ function solid(geo, mat) {
   return m;
 }
 
+function sitGeo(geo) {
+  geo.computeBoundingBox();
+  const dy = -geo.boundingBox.min.y;
+  if (Math.abs(dy) > 1e-5) geo.translate(0, dy, 0);
+  return geo;
+}
+
+// Drop a group's mesh bottom onto local y = 0. Sprites and lights are ignored
+// so a glow card cannot drag the prop into the air.
+function sitOnGround(group) {
+  const box = new THREE.Box3();
+  const tmp = new THREE.Box3();
+  let any = false;
+  group.updateMatrixWorld(true);
+  group.traverse((o) => {
+    if (!o.isMesh || !o.geometry) return;
+    if (!o.geometry.boundingBox) o.geometry.computeBoundingBox();
+    tmp.copy(o.geometry.boundingBox).applyMatrix4(o.matrixWorld);
+    box.union(tmp);
+    any = true;
+  });
+  if (!any || !isFinite(box.min.y)) return group;
+  const dy = -box.min.y;
+  if (Math.abs(dy) < 1e-4) return group;
+  const s = Math.abs(group.scale.y) || 1;
+  for (let i = 0; i < group.children.length; i++) group.children[i].position.y += dy / s;
+  if (group.userData.lampY != null) group.userData.lampY += dy / s;
+  return group;
+}
+
 // Keep this identical to tkSwell in the water vertex shader.
 function swellAt(x, z, time, depth) {
   const amp = smoothstep(0.05, 1.4, depth) * 0.14;
@@ -1637,14 +1914,15 @@ function buildSail() {
   return geo;
 }
 
-function makeDock(st, harbor) {
+function makeDock(st, harbor, groundY) {
   const group = new THREE.Group();
   const wood = std(0x8d5a34, 0.74);
   const dark = std(0x5e3c24, 0.78);
   const x0 = harbor.x - 14;
   const x1 = harbor.x - 1.5;
   const z = harbor.z - 0.2;
-  const landH = heightOf(st, x0, z);
+  const sample = groundY || ((x, zz) => heightOf(st, x, zz));
+  const landH = sample(x0, z);
   const deckY = Math.max(9.55, Math.min(landH + 0.05, 11.1));
   const length = x1 - x0;
   const planks = 8;
@@ -1657,20 +1935,34 @@ function makeDock(st, harbor) {
   }
   for (let x = x0 + 0.3; x <= x1 + 0.05; x += 2.15) {
     for (const s of [-0.82, 0.82]) {
-      const gh = Math.min(heightOf(st, x, z + s), deckY - 0.4);
+      const gh = Math.min(sample(x, z + s), deckY - 0.4);
       const h = Math.max(0.4, deckY - gh);
-      const piling = solid(new THREE.CylinderGeometry(0.09, 0.12, h, 6), dark);
+      const piling = solid(new THREE.CylinderGeometry(0.11, 0.16, h, 8), dark);
       piling.position.set(x, gh + h / 2, z + s);
       group.add(piling);
+      const collar = solid(new THREE.CylinderGeometry(0.18, 0.18, 0.08, 8), std(0x6a5038, 0.8));
+      collar.position.set(x, deckY - 0.08, z + s);
+      group.add(collar);
     }
   }
-  [[x0 + 0.15, -1.05], [x0 + 0.15, 1.05], [x1 - 0.15, -1.05], [x1 - 0.15, 1.05]].forEach((p) => {
-    const post = solid(new THREE.CylinderGeometry(0.1, 0.12, 1.35, 6), dark);
+  const posts = [[x0 + 0.15, -1.05], [x0 + 0.15, 1.05], [x1 - 0.15, -1.05], [x1 - 0.15, 1.05]];
+  posts.forEach((p) => {
+    const post = solid(new THREE.CylinderGeometry(0.1, 0.12, 1.35, 8), dark);
     post.position.set(p[0], deckY + 0.62, z + p[1]);
     group.add(post);
     const cap = solid(new THREE.SphereGeometry(0.13, 8, 6), std(0xf2efe8, 0.5));
     cap.position.set(p[0], deckY + 1.32, z + p[1]);
     group.add(cap);
+  });
+  [-1.05, 1.05].forEach((s) => {
+    const span = (x1 - 0.15) - (x0 + 0.15);
+    const rail = solid(new THREE.CylinderGeometry(0.035, 0.035, span, 6), std(0x6a5038, 0.85));
+    rail.rotation.z = Math.PI / 2;
+    rail.position.set((x0 + x1) / 2, deckY + 0.95, z + s);
+    group.add(rail);
+    const rail2 = rail.clone();
+    rail2.position.y = deckY + 0.48;
+    group.add(rail2);
   });
   const crate = std(0xb5814a, 0.8);
   const c1 = solid(new THREE.BoxGeometry(0.7, 0.55, 0.7), crate);
@@ -1712,10 +2004,29 @@ function makeDock(st, harbor) {
   glow.position.copy(light.position);
   glow.scale.set(4.6, 4.6, 4.6);
   group.add(glow);
+  const shorePost = solid(new THREE.CylinderGeometry(0.055, 0.065, 1.45, 6), dark);
+  shorePost.position.set(x0 + 0.55, deckY + 0.72, z + 0.15);
+  group.add(shorePost);
+  const shoreLamp = solid(new THREE.BoxGeometry(0.26, 0.32, 0.26), new THREE.MeshStandardMaterial({
+    color: 0xffe2b8, emissive: 0xffb15a, emissiveIntensity: 1.1, roughness: 0.35
+  }));
+  shoreLamp.position.set(x0 + 0.55, deckY + 1.52, z + 0.15);
+  group.add(shoreLamp);
+  const shoreCap = solid(new THREE.ConeGeometry(0.2, 0.16, 4), std(0x33302c, 0.6));
+  shoreCap.position.set(x0 + 0.55, deckY + 1.76, z + 0.15);
+  shoreCap.rotation.y = Math.PI / 4;
+  group.add(shoreCap);
+  const shoreLight = new THREE.PointLight(0xffb36b, 0.35, 16, 2);
+  shoreLight.position.set(x0 + 0.55, deckY + 1.5, z + 0.15);
+  group.add(shoreLight);
   group.userData.lamps = [{
     light, glow, mats: [lamp.material],
     lo: 0.45, hi: 22, glowLo: 0.14, glowHi: 1, emiLo: 0.14, emiHi: 2.9,
     slot: 1
+  }, {
+    light: shoreLight, glow: null, mats: [shoreLamp.material],
+    lo: 0.2, hi: 10, glowLo: 0, glowHi: 0, emiLo: 0.1, emiHi: 2.2,
+    slot: -1
   }];
   return { group, midX: (x0 + x1) / 2, z, deckY };
 }
@@ -1780,7 +2091,7 @@ function makeLighthouse() {
   const door = solid(new THREE.BoxGeometry(0.42, 0.78, 0.08), std(0x4a3428, 0.7));
   door.position.set(0, 1.15, 1.28);
   g.add(door);
-  return g;
+  return sitOnGround(g);
 }
 
 function makeCottage() {
@@ -1836,7 +2147,7 @@ function makeCottage() {
     light: warm, glow: winGlow, mats: [glass],
     lo: 0.25, hi: 7.5, glowLo: 0.06, glowHi: 0.85, emiLo: 0.06, emiHi: 2.2
   }];
-  return g;
+  return sitOnGround(g);
 }
 
 function makeStaff() {
@@ -1857,7 +2168,7 @@ function makeStaff() {
   marker.position.y = 1;
   g.add(marker);
   g.userData.marker = marker;
-  return g;
+  return sitOnGround(g);
 }
 
 function makeRing() {
@@ -1908,48 +2219,92 @@ function wingShape(sign) {
   return geo;
 }
 
+function treeParts(variant) {
+  const wind = variant === 1 ? 0.46 : variant === 2 ? -0.3 : 0.12;
+  const trunk = new THREE.CylinderGeometry(0.08, 0.2, 1.5, 8);
+  trunk.translate(0, 0.75, 0);
+  const tp = trunk.attributes.position;
+  for (let i = 0; i < tp.count; i++) {
+    const y = tp.getY(i);
+    if (y > 0.35) tp.setX(i, tp.getX(i) + wind * (y - 0.35) * 0.22);
+  }
+  trunk.computeVertexNormals();
+  const layers = variant === 2
+    ? [[1.2, 0.9, 1.2, 0.18], [0.95, 0.8, 1.8, 0.32], [0.66, 0.72, 2.4, 0.42], [0.38, 0.6, 2.95, 0.5]]
+    : variant === 1
+      ? [[1.28, 0.78, 1.08, 0.16], [1.05, 0.7, 1.62, 0.3], [0.78, 0.64, 2.15, 0.42], [0.46, 0.56, 2.68, 0.52]]
+      : [[1.02, 1.12, 1.22, 0.1], [0.8, 0.98, 1.98, 0.2], [0.55, 0.82, 2.68, 0.3], [0.3, 0.66, 3.28, 0.38]];
+  const parts = layers.map((L) => {
+    const c = new THREE.ConeGeometry(L[0], L[1], 8);
+    c.translate(wind * L[3], L[2], 0);
+    return c;
+  });
+  if (variant === 1) {
+    const puff = new THREE.SphereGeometry(0.5, 8, 6);
+    puff.scale(1.4, 0.58, 1.05);
+    puff.translate(wind * 0.85, 1.55, 0.1);
+    parts.push(puff);
+    const puff2 = new THREE.SphereGeometry(0.34, 8, 6);
+    puff2.scale(1.15, 0.7, 0.95);
+    puff2.translate(wind * 0.45, 2.35, -0.06);
+    parts.push(puff2);
+  } else if (variant === 2) {
+    const tuft = new THREE.SphereGeometry(0.28, 7, 5);
+    tuft.scale(1.3, 0.65, 1);
+    tuft.translate(wind * 0.2, 3.15, 0.05);
+    parts.push(tuft);
+  }
+  return { trunk: sitGeo(trunk), leaf: mergeParts(parts) };
+}
+
 function instancedTrees(list) {
   const group = new THREE.Group();
-  const trunkGeo = new THREE.CylinderGeometry(0.1, 0.18, 1.5, 5);
-  trunkGeo.translate(0, 0.75, 0);
-  const leafGeo = mergeParts([
-    cone(1.05, 1.7, 1.7),
-    cone(0.82, 1.45, 2.55),
-    cone(0.5, 1.15, 3.35)
-  ]);
-  const trunks = new THREE.InstancedMesh(trunkGeo, std(0x6b4a2e, 0.86), list.length);
-  const leaves = new THREE.InstancedMesh(leafGeo, std(0xffffff, 0.9), list.length);
-  const leafB = new THREE.Color(0x4e9a52);
-  const leafA = new THREE.Color(0x2f6d3c);
+  const buckets = [[], [], []];
+  list.forEach((t) => {
+    const v = Math.min(2, Math.floor((t.variant || 0) * 3));
+    buckets[v].push(t);
+  });
+  const pals = [new THREE.Color(0x2d6b3c), new THREE.Color(0x3e8a46), new THREE.Color(0x567a38)];
   const dummy = new THREE.Object3D();
-    list.forEach((t, i) => {
+  buckets.forEach((bucket, v) => {
+    if (!bucket.length) return;
+    const parts = treeParts(v);
+    const trunks = new THREE.InstancedMesh(parts.trunk, std(0x6a4630, 0.86), bucket.length);
+    const leaves = new THREE.InstancedMesh(parts.leaf, std(0xffffff, 0.88), bucket.length);
+    bucket.forEach((t, i) => {
       dummy.position.set(t.x, t.y, t.z);
       dummy.rotation.set(0, t.rot, 0);
       dummy.scale.setScalar(t.s);
       dummy.updateMatrix();
       trunks.setMatrixAt(i, dummy.matrix);
       leaves.setMatrixAt(i, dummy.matrix);
-      const tint = (i % 3 === 0 ? leafB : leafA).clone();
-      tint.multiplyScalar(0.92 + (i % 4) * 0.03);
+      const tint = pals[v].clone();
+      tint.offsetHSL(0, 0, ((i % 5) - 2) * 0.018);
       leaves.setColorAt(i, tint);
     });
     if (leaves.instanceColor) leaves.instanceColor.needsUpdate = true;
-  trunks.castShadow = leaves.castShadow = true;
-  trunks.receiveShadow = leaves.receiveShadow = true;
-  group.add(trunks, leaves);
+    trunks.castShadow = leaves.castShadow = true;
+    trunks.receiveShadow = leaves.receiveShadow = true;
+    trunks.userData.groundKind = 'tree';
+    trunks.userData.spots = true;
+    group.add(trunks, leaves);
+  });
   return group;
 }
 
-function cone(radius, height, y) {
-  const geo = new THREE.ConeGeometry(radius, height, 6);
-  geo.translate(0, y, 0);
-  return geo;
+function shrubGeo() {
+  const parts = [];
+  [[0, 0.34, 0, 0.42, 1.2], [0.3, 0.26, 0.08, 0.3, 1.05], [-0.24, 0.24, -0.06, 0.28, 0.95], [0.06, 0.46, -0.14, 0.22, 0.9]].forEach((p) => {
+    const s = new THREE.SphereGeometry(p[3], 7, 5);
+    s.scale(p[4], 0.75, 0.95);
+    s.translate(p[0], p[1], p[2]);
+    parts.push(s);
+  });
+  return sitGeo(mergeParts(parts));
 }
 
 function instancedShrubs(list) {
-  const geo = new THREE.IcosahedronGeometry(0.48, 0);
-  geo.scale(1.05, 0.72, 1);
-  geo.translate(0, 0.32, 0);
+  const geo = shrubGeo();
   const mesh = new THREE.InstancedMesh(geo, std(0x3f7d40, 0.92), list.length);
   const dummy = new THREE.Object3D();
   list.forEach((t, i) => {
@@ -1958,32 +2313,152 @@ function instancedShrubs(list) {
     dummy.scale.setScalar(t.s);
     dummy.updateMatrix();
     mesh.setMatrixAt(i, dummy.matrix);
-    mesh.setColorAt(i, new THREE.Color(0.9 + (i % 3) * 0.06, 1, 0.92));
+    mesh.setColorAt(i, new THREE.Color(0.86 + (i % 3) * 0.05, 1, 0.9));
   });
   if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
   mesh.castShadow = true;
   mesh.receiveShadow = true;
+  mesh.userData.groundKind = 'shrub';
+  mesh.userData.spots = true;
   return mesh;
 }
 
+function cragGeo(seed) {
+  const geo = new THREE.IcosahedronGeometry(0.62, 1);
+  const pos = geo.attributes.position;
+  for (let i = 0; i < pos.count; i++) {
+    let x = pos.getX(i);
+    let y = pos.getY(i);
+    let z = pos.getZ(i);
+    const n = noise(x * 2.6 + seed, z * 2.6 + seed * 1.3);
+    const n2 = noise(y * 3.2 + seed * 2.0, x * 1.6 + 4);
+    x *= 0.9 + n * 0.38;
+    z *= 0.86 + n2 * 0.34;
+    y = y * (0.48 + n * 0.28);
+    if (y < -0.06) y = -0.02;
+    else if (y > 0.02 && y < 0.16 && n > 0.66) y = 0.15;
+    pos.setXYZ(i, x, y, z);
+  }
+  geo.computeVertexNormals();
+  return sitGeo(geo);
+}
+
 function instancedRocks(list, tint) {
-  const geo = new THREE.DodecahedronGeometry(0.62, 0);
-  const mesh = new THREE.InstancedMesh(geo, std(0x8a8680, 0.9), list.length);
+  const group = new THREE.Group();
+  const buckets = [[], []];
+  list.forEach((t, i) => buckets[i % 2].push(t));
   const dummy = new THREE.Object3D();
-  list.forEach((t, i) => {
-    dummy.position.set(t.x, t.y, t.z);
-    dummy.rotation.set(t.rot, t.rot * 0.7, t.rot * 0.3);
-    dummy.scale.set(t.sx, t.sy, t.sz);
-    dummy.updateMatrix();
-    mesh.setMatrixAt(i, dummy.matrix);
-    const col = new THREE.Color(0.88 + (i % 4) * 0.05, 0.9, 0.86);
-    if (tint) col.multiply(new THREE.Color(tint[0], tint[1], tint[2]));
-    mesh.setColorAt(i, col);
+  buckets.forEach((bucket, v) => {
+    if (!bucket.length) return;
+    const mesh = new THREE.InstancedMesh(cragGeo(v * 13 + 1.5), std(0x8a8680, 0.92), bucket.length);
+    bucket.forEach((t, i) => {
+      dummy.position.set(t.x, t.y, t.z);
+      dummy.rotation.set(0, t.rot, 0);
+      dummy.scale.set(t.sx, t.sy, t.sz);
+      dummy.updateMatrix();
+      mesh.setMatrixAt(i, dummy.matrix);
+      const col = new THREE.Color(0.84 + (i % 4) * 0.04, 0.86, 0.82);
+      if (tint) col.multiply(new THREE.Color(tint[0], tint[1], tint[2]));
+      mesh.setColorAt(i, col);
+    });
+    if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+    mesh.castShadow = mesh.receiveShadow = true;
+    mesh.userData.groundKind = 'rock';
+    mesh.userData.spots = true;
+    group.add(mesh);
   });
-  if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
-  mesh.castShadow = true;
-  mesh.receiveShadow = true;
-  return mesh;
+  return group;
+}
+
+function tintHex(hex, tint) {
+  const c = new THREE.Color(hex);
+  if (tint) c.multiply(new THREE.Color(tint[0], tint[1], tint[2]));
+  return c.getHex();
+}
+
+function makeSeaStack(spec, tint) {
+  const g = new THREE.Group();
+  const sx = spec.sx || 1;
+  const sz = spec.sz || sx;
+  const sy = spec.sy || 4;
+  const tiers = [
+    { h: sy * 0.4, r: 1, y: 0, hex: 0x7c7872, lean: 0 },
+    { h: sy * 0.32, r: 0.7, y: sy * 0.34, hex: 0x8e8982, lean: 0.14 },
+    { h: sy * 0.22, r: 0.46, y: sy * 0.62, hex: 0x66705a, lean: -0.06 }
+  ];
+  tiers.forEach((t, i) => {
+    const geo = new THREE.CylinderGeometry(t.r * 0.76, t.r, 1, 9, 3);
+    const pos = geo.attributes.position;
+    for (let k = 0; k < pos.count; k++) {
+      const yy = pos.getY(k);
+      const n = noise(pos.getX(k) * 1.8 + i * 5, pos.getZ(k) * 1.8 + yy * 2);
+      pos.setX(k, pos.getX(k) * (1 + (n - 0.5) * 0.28));
+      pos.setZ(k, pos.getZ(k) * (1 + (0.5 - n) * 0.24));
+      if (yy < -0.5) pos.setY(k, -0.5);
+    }
+    geo.computeVertexNormals();
+    const mesh = solid(geo, std(tintHex(t.hex, tint), 0.93));
+    mesh.scale.set(sx, t.h, sz);
+    mesh.position.set(t.lean * sx, t.y + t.h * 0.5, (i - 1) * 0.06 * sz);
+    mesh.rotation.y = i * 0.7;
+    g.add(mesh);
+  });
+  return g;
+}
+
+function makeBuoy(red) {
+  const g = new THREE.Group();
+  const body = solid(new THREE.SphereGeometry(0.4, 12, 9), std(red ? 0xd24b3a : 0x248a4e, 0.4));
+  body.scale.set(1.05, 0.8, 1.05);
+  body.position.y = 0.04;
+  const stripe = solid(new THREE.CylinderGeometry(0.43, 0.43, 0.09, 12), std(0xf6f3ec, 0.38));
+  stripe.position.y = 0.1;
+  const neck = solid(new THREE.CylinderGeometry(0.06, 0.09, 0.32, 7), std(0x2c3338, 0.55));
+  neck.position.y = 0.4;
+  const lamp = solid(new THREE.SphereGeometry(0.09, 8, 6), new THREE.MeshStandardMaterial({
+    color: 0xfff1d2, emissive: 0xffc56a, emissiveIntensity: 0.2, roughness: 0.35
+  }));
+  lamp.position.y = 0.6;
+  g.add(body, stripe, neck, lamp);
+  g.userData.lamp = lamp;
+  return g;
+}
+
+function makePort(radius) {
+  const g = new THREE.Group();
+  const buoys = [];
+  const count = 6;
+  for (let i = 0; i < count; i++) {
+    const a = (i / count) * Math.PI * 2 - Math.PI / 2;
+    const buoy = makeBuoy(i % 2 === 0);
+    buoy.position.set(Math.cos(a) * radius, 0, Math.sin(a) * radius);
+    buoy.userData.phase = i * 1.17;
+    g.add(buoy);
+    buoys.push(buoy);
+  }
+  const rope = new THREE.Mesh(
+    new THREE.TorusGeometry(radius, 0.032, 6, 72),
+    new THREE.MeshStandardMaterial({ color: 0x6a5038, roughness: 0.9, metalness: 0, emissive: 0x000000, emissiveIntensity: 0 })
+  );
+  rope.rotation.x = Math.PI / 2;
+  rope.castShadow = true;
+  g.add(rope);
+  const disc = new THREE.Mesh(
+    new THREE.RingGeometry(Math.max(0.2, radius - 0.2), radius + 0.2, 72),
+    new THREE.MeshBasicMaterial({
+      color: 0xb7e6d4, transparent: true, opacity: 0.18,
+      depthWrite: false, side: THREE.DoubleSide, toneMapped: false
+    })
+  );
+  disc.rotation.x = -Math.PI / 2;
+  disc.renderOrder = 3;
+  g.add(disc);
+  g.userData.port = true;
+  g.userData.radius = radius;
+  g.userData.buoys = buoys;
+  g.userData.rope = rope;
+  g.userData.disc = disc;
+  return g;
 }
 
 function mergeParts(geos) {
@@ -2443,6 +2918,7 @@ function makeCairn(scale) {
     rock.rotation.set(i * 0.4, i * 0.8, 0.2);
     g.add(rock);
   }
+  sitOnGround(g);
   g.scale.setScalar(scale || 1);
   return g;
 }
@@ -2454,21 +2930,24 @@ function makePillar() {
   const cap = solid(new THREE.BoxGeometry(1.55, 0.42, 1.55), std(0x6a645c, 0.94));
   cap.position.y = 3.7;
   g.add(shaft, cap);
-  return g;
+  return sitOnGround(g);
 }
 
-function makeRoad(st, road) {
+function makeRoad(groundY, road) {
   const g = new THREE.Group();
   const mat = std(0x9a9186, 0.94);
   const mat2 = std(0x6e675e, 0.96);
+  const slabGeo = new THREE.BoxGeometry(2.6, 0.18, 2.35);
+  slabGeo.translate(0, 0.09, 0);
   let n = 0;
   for (let x = road.x0; x <= road.x1; x += 3.2) {
     for (let z = road.z0; z <= road.z1; z += 3.1) {
-      const y = heightOf(st, x, z);
-      if (y < 4.4 || y > 8.4) continue;
-      const slab = solid(new THREE.BoxGeometry(2.6, 0.2, 2.35), n % 2 ? mat : mat2);
-      slab.position.set(x, y + 0.06, z);
+      const y = groundY(x, z);
+      if (y < 4.2 || y > 8.6) continue;
+      const slab = solid(slabGeo, n % 2 ? mat : mat2);
+      slab.position.set(x, y, z);
       slab.rotation.y = ((n * 17) % 7) * 0.05;
+      slab.userData.groundKind = 'road';
       g.add(slab);
       n++;
     }
@@ -2478,48 +2957,66 @@ function makeRoad(st, road) {
 
 function makeSweep() {
   const g = new THREE.Group();
-  const len = 42;
-  const geo = new THREE.ConeGeometry(8, len, 18, 1, true);
-  geo.translate(0, -len * 0.5, 0);
-  geo.rotateX(-Math.PI / 2);
-  const cone = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({
-    color: 0xffe3a8,
-    transparent: true,
-    opacity: 0.13,
-    depthWrite: false,
-    side: THREE.DoubleSide,
-    blending: THREE.AdditiveBlending,
-    toneMapped: false
-  }));
-  cone.frustumCulled = false;
-  cone.renderOrder = 4;
-  g.add(cone);
+  function beam(radius, len, opacity) {
+    const geo = new THREE.ConeGeometry(radius, len, 28, 1, true);
+    geo.translate(0, -len * 0.5, 0);
+    geo.rotateX(-Math.PI / 2);
+    const mesh = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({
+      color: 0xfff3d4,
+      transparent: true,
+      opacity: opacity,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+      blending: THREE.NormalBlending,
+      toneMapped: false
+    }));
+    mesh.frustumCulled = false;
+    mesh.renderOrder = 4;
+    return mesh;
+  }
+  g.add(beam(3.1, 30, 0.04), beam(1.15, 34, 0.075));
   return g;
 }
 
 function makeWreck() {
   const g = new THREE.Group();
-  const wood = std(0x6e4a30, 0.86);
-  const dark = std(0x3d2a1c, 0.9);
-  const keel = solid(new THREE.BoxGeometry(3.6, 0.16, 0.28), dark);
-  keel.position.y = 0.12;
+  const wood = std(0x7a5340, 0.84);
+  const dark = std(0x3e2c20, 0.9);
+  const bone = std(0xd5c6b0, 0.78);
+  const keel = solid(new THREE.BoxGeometry(4.6, 0.16, 0.26), dark);
+  keel.position.set(0.1, 0.14, 0);
   g.add(keel);
-  for (let i = 0; i < 7; i++) {
-    const rib = solid(new THREE.BoxGeometry(0.1, 1.55, 0.16), i % 2 ? wood : dark);
-    rib.position.set((i - 3) * 0.48, 0.78, 0);
-    rib.rotation.z = (i - 3) * 0.07;
-    rib.rotation.x = 0.18;
+  for (let i = 0; i < 8; i++) {
+    const t = (i - 3.5) / 3.5;
+    const rib = solid(new THREE.BoxGeometry(0.09, 1.25, 0.11), i % 2 ? wood : dark);
+    rib.position.set(t * 2.05, 0.7, 0);
+    rib.rotation.z = t * 0.22;
     g.add(rib);
+    if (i % 2 === 0) {
+      const plank = solid(new THREE.BoxGeometry(0.62, 0.08, 0.2), wood);
+      plank.position.set(t * 2.0, 0.42, 0.38);
+      plank.rotation.set(0.5, 0.15, t * 0.08);
+      g.add(plank);
+    }
   }
-  const plank = solid(new THREE.BoxGeometry(2.6, 0.1, 0.85), wood);
-  plank.position.set(0.3, 0.42, 0.35);
-  plank.rotation.set(0.15, 0.4, 0.25);
-  g.add(plank);
-  const bow = solid(new THREE.BoxGeometry(0.9, 0.12, 0.45), dark);
-  bow.position.set(1.7, 0.55, 0.1);
-  bow.rotation.z = -0.5;
+  const strake = solid(new THREE.BoxGeometry(3.1, 0.1, 0.62), wood);
+  strake.position.set(-0.15, 0.55, 0.32);
+  strake.rotation.set(0.62, 0.12, 0.05);
+  g.add(strake);
+  const mast = solid(new THREE.CylinderGeometry(0.06, 0.09, 2.15, 7), dark);
+  mast.position.set(-0.4, 1.25, 0.02);
+  mast.rotation.z = 0.62;
+  g.add(mast);
+  const yard = solid(new THREE.CylinderGeometry(0.035, 0.035, 1.15, 6), bone);
+  yard.rotation.z = Math.PI / 2;
+  yard.position.set(0.05, 1.85, 0.08);
+  g.add(yard);
+  const bow = solid(new THREE.BoxGeometry(0.85, 0.12, 0.32), dark);
+  bow.position.set(2.25, 0.48, 0.02);
+  bow.rotation.z = -0.7;
   g.add(bow);
-  g.scale.setScalar(1.35);
+  sitOnGround(g);
+  g.scale.setScalar(1.22);
   return g;
 }
 
@@ -2581,5 +3078,5 @@ function makeChest() {
   g.add(halo);
   g.userData.ring = ring;
   g.userData.halo = halo;
-  return g;
+  return sitOnGround(g);
 }

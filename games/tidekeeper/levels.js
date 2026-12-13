@@ -304,7 +304,9 @@ function atoll(){
       rockAt(8,15,1.7,1.35),
       rockAt(12,15,1.6,1.25),
       rockAt(5,8,1.4,1.1),
-      rockAt(5,12,1.35,1.05)
+      rockAt(5,12,1.35,1.05),
+      rockAt(14,8,1.15,0.9),
+      rockAt(14,12,1.05,0.8)
     ],
     visualRocks:[
       visualAt(5,8,1.15,0.85,1.0),
@@ -396,7 +398,9 @@ function shoals(){
       rockAt(2.5,9.5,2.4,1.95),
       rockAt(16.5,10.5,2.45,2.0),
       rockAt(5.5,13.5,2.35,1.9),
-      rockAt(14.5,14.5,2.3,1.85)
+      rockAt(14.5,14.5,2.3,1.85),
+      rockAt(3,7,0.9,0.6),
+      rockAt(17,6,0.85,0.55)
     ],
     visualRocks:[
       visualAt(2.5,3.5,1.55,5.2,1.35),
