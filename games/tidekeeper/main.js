@@ -419,6 +419,66 @@ function paintHud(dt) {
   }
 }
 
+let chartCanvas = null;
+let chartKey = '';
+function landChart(info) {
+  const lv = level();
+  const key = (lv.name || '') + ':' + (lv.cols || 0) + ':' + (run.bay | 0);
+  if (chartCanvas && chartKey === key) return chartCanvas;
+  const cvs = document.createElement('canvas');
+  const w = 208;
+  const h = 248;
+  cvs.width = w;
+  cvs.height = h;
+  const ctx = cvs.getContext('2d');
+  const pad = 14;
+  const innerW = w - pad * 2;
+  const innerH = h - pad * 2;
+  ctx.fillStyle = 'rgba(14, 42, 58, 0.92)';
+  ctx.fillRect(0, 0, w, h);
+  ctx.fillStyle = '#5aa8c4';
+  ctx.fillRect(pad, pad, innerW, innerH);
+  const C = lv.cols || core.C;
+  const R = lv.rows || core.R;
+  const high = (lv.base || 6) + (lv.Am || 1.2);
+  const low = (lv.base || 6) - (lv.Am || 1.2);
+  for (let r = 0; r < R; r++) {
+    for (let c = 0; c < C; c++) {
+      const bed = lv.bed[r * C + c];
+      let col = null;
+      if (bed > high + 0.35) col = '#d7e3b6';
+      else if (bed > low + 0.2) col = '#e6cb8a';
+      if (!col) continue;
+      const x0 = (c * core.DX - info.x0) / info.w;
+      const z0 = (r * core.DX - info.z0) / info.h;
+      const x1 = ((c + 1) * core.DX - info.x0) / info.w;
+      const z1 = ((r + 1) * core.DX - info.z0) / info.h;
+      ctx.fillStyle = col;
+      ctx.fillRect(
+        pad + x0 * innerW,
+        pad + z0 * innerH,
+        Math.max(1, (x1 - x0) * innerW + 0.6),
+        Math.max(1, (z1 - z0) * innerH + 0.6)
+      );
+    }
+  }
+  if (run.port) {
+    const x0 = run.port.x - 22;
+    const x1 = run.port.x - 15;
+    const z0 = run.port.y + 3.6 - 1.2;
+    const z1 = run.port.y + 3.6 + 1.2;
+    const px = pad + ((x0 - info.x0) / info.w) * innerW;
+    const py = pad + ((z0 - info.z0) / info.h) * innerH;
+    const pw = ((x1 - x0) / info.w) * innerW;
+    const ph = ((z1 - z0) / info.h) * innerH;
+    ctx.fillStyle = '#8d5a34';
+    ctx.fillRect(px, py, Math.max(2, pw), Math.max(2, ph));
+  }
+  chartCanvas = cvs;
+  chartKey = key;
+  return cvs;
+}
+
 function paintMinimap() {
   const cvs = $('minimap');
   if (!cvs || !run || !window.TKMesh) return;
@@ -428,10 +488,7 @@ function paintMinimap() {
   const info = TKMesh.water();
   const pad = 14;
   ctx.clearRect(0, 0, w, h);
-  ctx.fillStyle = 'rgba(14, 42, 58, 0.92)';
-  ctx.fillRect(0, 0, w, h);
-  ctx.fillStyle = 'rgba(86, 168, 188, 0.95)';
-  ctx.fillRect(pad, pad, w - pad * 2, h - pad * 2);
+  ctx.drawImage(landChart(info), 0, 0);
   function pt(x, z) {
     const u = (x - info.x0) / info.w;
     const v = (z - info.z0) / info.h;
@@ -446,30 +503,45 @@ function paintMinimap() {
     ctx.fill();
     marks.push({ id: id, u: p[0] / w, v: p[1] / h });
   }
-  if (run.port) dot('port', run.port.x, run.port.y, '#b8ffd8', 7);
+  function diamond(id, x, z, color, s) {
+    const p = pt(x, z);
+    ctx.beginPath();
+    ctx.moveTo(p[0], p[1] - s);
+    ctx.lineTo(p[0] + s * 0.72, p[1]);
+    ctx.lineTo(p[0], p[1] + s);
+    ctx.lineTo(p[0] - s * 0.72, p[1]);
+    ctx.closePath();
+    ctx.fillStyle = color;
+    ctx.fill();
+    ctx.lineWidth = 1.5;
+    ctx.strokeStyle = '#6a3e08';
+    ctx.stroke();
+    marks.push({ id: id, u: p[0] / w, v: p[1] / h });
+  }
+  if (run.port) dot('port', run.port.x, run.port.y, '#b8ffd8', 6);
   const heist = level().heist;
   if (heist) {
-    dot('crank', heist.crank.x, heist.crank.z, '#8ee7ff', 6);
+    dot('crank', heist.crank.x, heist.crank.z, '#8ee7ff', 5.5);
     const g = heist.gate;
     const a = pt(Math.min(g.x0, g.x1), g.z);
     const b = pt(Math.max(g.x0, g.x1), g.z);
     ctx.strokeStyle = '#ffb15a';
-    ctx.lineWidth = 4;
+    ctx.lineWidth = 3;
     ctx.beginPath();
     ctx.moveTo(a[0], a[1]);
     ctx.lineTo(b[0], b[1]);
     ctx.stroke();
     marks.push({ id: 'gate', u: (a[0] + b[0]) / 2 / w, v: a[1] / h });
-    dot('vault', heist.vault.x, heist.vault.z, '#f0d48a', 7);
+    dot('vault', heist.vault.x, heist.vault.z, '#f0d48a', 6);
   }
   const guns = run.heist && run.heist.guns ? run.heist.guns : [];
   for (let i = 0; i < guns.length; i++) {
-    dot('gun' + i, guns[i].x, guns[i].z, guns[i].alive ? '#ff6d5c' : '#9aa', 5.5);
+    dot('gun' + i, guns[i].x, guns[i].z, guns[i].alive ? '#ff6d5c' : '#9aa', 5);
   }
   const echoes = run.heist && run.heist.live ? run.heist.live : [];
   for (let i = 0; i < echoes.length; i++) {
     if (echoes[i].sunk) continue;
-    dot('echo' + i, echoes[i].x, echoes[i].z, '#f0c14a', 5);
+    diamond('echo' + i, echoes[i].x, echoes[i].z, '#ffd15a', 7);
   }
   const b = run.st.boats[0];
   const p = pt(b.x, b.y);
@@ -478,9 +550,9 @@ function paintMinimap() {
   ctx.rotate(Math.atan2(Math.cos(b.hd || 0), Math.sin(b.hd || 0)));
   ctx.fillStyle = '#ffffff';
   ctx.beginPath();
-  ctx.moveTo(9, 0);
-  ctx.lineTo(-6, 5);
-  ctx.lineTo(-6, -5);
+  ctx.moveTo(8, 0);
+  ctx.lineTo(-5, 4.2);
+  ctx.lineTo(-5, -4.2);
   ctx.closePath();
   ctx.fill();
   ctx.restore();
@@ -1070,6 +1142,12 @@ window.TK = {
     const h = TK.heist();
     return h && h.guns ? h.guns : [];
   },
+  forceGunboatSink: (target) => {
+    if (!window.TKLoop || !run.heist) return { ok: false };
+    const res = TKLoop.forceGunboatSink(run, target);
+    refreshView();
+    return res;
+  },
   placeEcho: (index, x, z, hd) => {
     const res = TKLoop.placeEcho(run, index, x, z, hd);
     refreshView();
@@ -1081,6 +1159,11 @@ window.TK = {
     const n = view.hullClip(which, index);
     TK.hullClip.last = view.hullClip.last;
     return n;
+  },
+  boatSpan: () => {
+    view.update(run.st, level(), time, 0);
+    view.render();
+    return view.boatSpan();
   },
   hull: () => ({
     scale: Sail.BOAT_SCALE,

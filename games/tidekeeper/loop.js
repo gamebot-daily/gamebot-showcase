@@ -551,6 +551,36 @@ function placeGun(run,x,z,hd,index){
   return {x:g.x,z:g.z,hp:g.hp,alive:g.alive,index:gi};
 }
 
+function forceGunboatSink(run,target){
+  var h=run.heist;
+  if(!h||!h.guns)return {ok:false,reason:'off'};
+  var id,tx,tz,hp,echoI=-1;
+  if(target==='player'){
+    var b=run.st.boats[0];
+    id='player';tx=b.x;tz=b.y;hp=h.playerHp;
+  }else{
+    echoI=target|0;
+    var e=h.live[echoI];
+    if(!e||e.sunk)return {ok:false,reason:'echo'};
+    id='echo'+echoI;tx=e.x;tz=e.z;hp=e.hp;
+  }
+  var gun=null,gi=-1,best=1e9;
+  for(var g=0;g<h.guns.length;g++){
+    if(!h.guns[g].alive)continue;
+    var d=hypot(h.guns[g].x-tx,h.guns[g].z-tz);
+    if(d<best){best=d;gun=h.guns[g];gi=g}
+  }
+  if(!gun)return {ok:false,reason:'gun'};
+  var dmg=Math.max(1,hp);
+  fire(run,'gun'+gi,gun.x,gun.z,Math.atan2(tx-gun.x,tz-gun.z),id,tx,tz,dmg);
+  var shot=h.shots[h.shots.length-1];
+  shot.t=shot.dur;shot.done=true;shot.hit=true;
+  hurt(run,id,dmg);
+  writeView(run);
+  var sunk=id==='player'?h.playerHp<=0:!!(h.live[echoI]&&h.live[echoI].sunk);
+  return {ok:true,target:id,gun:gi,sunk:sunk,hp:id==='player'?h.playerHp:h.live[echoI].hp};
+}
+
 function placeEcho(run,index,x,z,hd){
   var h=run.heist;
   if(!h)return null;
@@ -616,7 +646,7 @@ function snapshot(run){
 return {
   attach:attach,pre:pre,post:post,
   nextTide:nextTide,redo:redo,reset:reset,
-  placeGun:placeGun,placeEcho:placeEcho,snapshot:snapshot,
+  placeGun:placeGun,placeEcho:placeEcho,forceGunboatSink:forceGunboatSink,snapshot:snapshot,
   ECHO_HP:ECHO_HP,GUN_HP:GUN_HP
 };
 })();

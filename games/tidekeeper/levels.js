@@ -145,7 +145,7 @@ function lumen(){
       period:55,
       tides:4,
       gate:{x0:40,x1:124,z:46,half:2},
-      crank:{x:94,z:116,r:7.2},
+      crank:{x:78,z:116,r:7.2},
       vault:{x:94,z:30,r:4.5},
       patrol:{x:40,z:100,x2:46,z2:68},
       patrols:[

@@ -36,7 +36,7 @@ const SEAT = 0.03;
 const MOODS = {
   day: {
     id: 'day', sky: '', seabed: 0x1c4c6c, lampFloor: 0, foam: 1,
-    fogNear: 70, fogFar: 460,
+    fogNear: 100, fogFar: 460,
     shallow: [0.28, 0.78, 0.74], deep: [0.05, 0.16, 0.36], deepNight: [0.12, 0.24, 0.42]
   },
   golden: {
@@ -1328,8 +1328,8 @@ export function createView(canvas, core) {
     if (sailMode) {
       camera.fov = portrait ? 44 : 36;
       camera.updateProjectionMatrix();
-      cam.followDist = portrait ? 23 : 27;
-      cam.followPitch = portrait ? 0.5 : 0.43;
+      cam.followDist = portrait ? 34 : 40;
+      cam.followPitch = portrait ? 0.62 : 0.54;
       camera.clearViewOffset();
       return;
     }
@@ -1891,10 +1891,50 @@ export function createView(canvas, core) {
     return list.length ? worst : -1;
   }
 
+  function boatSpan() {
+    if (!boat) return null;
+    boat.updateMatrixWorld(true);
+    const w = renderer.domElement.clientWidth || window.innerWidth;
+    const h = renderer.domElement.clientHeight || window.innerHeight;
+    const v = new THREE.Vector3();
+    let minX = Infinity;
+    let maxX = -Infinity;
+    let minY = Infinity;
+    let maxY = -Infinity;
+    let n = 0;
+    boat.traverse((o) => {
+      if (!o.isMesh || !o.geometry || !o.geometry.attributes || !o.geometry.attributes.position) return;
+      const pos = o.geometry.attributes.position;
+      o.updateWorldMatrix(true, false);
+      for (let i = 0; i < pos.count; i++) {
+        v.fromBufferAttribute(pos, i).applyMatrix4(o.matrixWorld);
+        v.project(camera);
+        if (v.z < -1 || v.z > 1) continue;
+        const sx = (v.x * 0.5 + 0.5) * w;
+        const sy = (-v.y * 0.5 + 0.5) * h;
+        if (sx < minX) minX = sx;
+        if (sx > maxX) maxX = sx;
+        if (sy < minY) minY = sy;
+        if (sy > maxY) maxY = sy;
+        n++;
+      }
+    });
+    if (!n || !isFinite(minX)) return null;
+    return {
+      width: maxX - minX,
+      height: maxY - minY,
+      frac: (maxX - minX) / w,
+      screenW: w,
+      screenH: h,
+      camDist: camera.position.distanceTo(boat.position),
+      fov: camera.fov
+    };
+  }
+
   return {
     build, update, resize, render, resetCamera, orbitDown, orbitMove, orbitUp,
     camera, scene, meshSample, skyBodies, projectPoint, renderer,
-    boatPose, waterAt, inspect, waterline, frameLock, echoFade, occluded, hullClip
+    boatPose, waterAt, inspect, waterline, frameLock, echoFade, occluded, hullClip, boatSpan
   };
 }
 
