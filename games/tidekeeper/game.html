@@ -6,7 +6,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="theme-color" content="#1a3c52">
-<meta name="tk-version" content="tk-sail8">
+<meta name="tk-version" content="tk-loop1">
 <title>Tidekeeper</title>
 <link rel="icon" href="data:,">
 <style>
@@ -208,6 +208,40 @@ canvas#view { position: fixed; inset: 0; width: 100%; height: 100%; display: blo
   width: 100%; height: 48px; margin-top: 4px; border-radius: 12px; background: transparent; color: var(--muted); font-size: 13px;
 }
 #reset[data-confirm="1"] { color: #ffd7b0; border-color: rgba(255, 196, 150, 0.45); }
+#loopBadge { min-width: 0; }
+#loopBadge b { letter-spacing: 0.01em; font-size: 13px; }
+#loopBar {
+  position: fixed; z-index: 6; left: 12px;
+  bottom: max(16px, env(safe-area-inset-bottom));
+  display: flex; gap: 8px; align-items: center; pointer-events: auto;
+}
+#loopBar[hidden] { display: none; }
+#loopBar button {
+  height: 48px; min-width: 48px; min-height: 48px; padding: 0 12px;
+  border-radius: 999px; background: var(--glass); color: var(--ink);
+  white-space: nowrap; font-size: 13px;
+}
+#nextTide { min-width: 104px; background: rgba(232, 255, 244, 0.94); color: #173028; border-color: transparent; }
+#redoTide { min-width: 64px; }
+#resetBay { min-width: 64px; }
+#resetBay[data-confirm="1"] { color: #ffd7b0; border-color: rgba(255, 196, 150, 0.55); }
+#loopBar button:disabled { opacity: 0.45; }
+body.heist #yard { bottom: calc(env(safe-area-inset-bottom) + 76px); }
+#victory {
+  position: fixed; inset: 0; z-index: 9;
+  display: flex; align-items: center; justify-content: center;
+  padding: 18px; background: rgba(6, 12, 18, 0.5);
+}
+#victory[hidden] { display: none; }
+#victory .sheet { width: min(380px, 100%); text-align: center; padding: 22px 18px 16px; }
+#victory .kicker { font-size: 12px; font-weight: 750; letter-spacing: 0.12em; text-transform: uppercase; color: var(--muted); }
+#victory h2 { font-size: 28px; letter-spacing: -0.03em; margin: 6px 0 8px; font-weight: 720; }
+#victoryTides { font-size: 16px; margin-bottom: 4px; }
+#victoryStar { font-size: 18px; font-weight: 750; color: #f0d48a; margin-bottom: 16px; }
+#again {
+  width: 100%; height: 48px; min-height: 48px; border-radius: 999px;
+  background: rgba(232, 255, 244, 0.95); color: #173028; border-color: transparent; font-size: 15px;
+}
 </style>
 </head>
 <body>
@@ -241,6 +275,10 @@ canvas#view { position: fixed; inset: 0; width: 100%; height: 100%; display: blo
       <i class="bar"><i id="tideFill"></i></i>
       <em id="shallow" hidden>Shallow</em>
     </div>
+    <div class="pill" id="loopBadge">
+      <span>Loop</span>
+      <b id="loopRead">TIDE 1/4 · 0 ECHOES</b>
+    </div>
   </div>
   <div class="tools">
     <button class="tool" id="mute" type="button" aria-label="Sound" aria-pressed="false">
@@ -252,6 +290,11 @@ canvas#view { position: fixed; inset: 0; width: 100%; height: 100%; display: blo
 <p id="hint"></p>
 <p id="stuck" hidden>Aground. Tow home, or wait for the water.</p>
 <button id="yard" type="button" hidden>Port yard</button>
+<div id="loopBar">
+  <button id="nextTide" type="button">Next Tide</button>
+  <button id="redoTide" type="button">Redo</button>
+  <button id="resetBay" type="button" data-confirm="0">Reset</button>
+</div>
 <button id="surge" type="button" aria-label="Surge">
   <svg viewBox="0 0 64 64" aria-hidden="true">
     <circle class="surge-track" cx="32" cy="32" r="26"></circle>
@@ -279,6 +322,15 @@ canvas#view { position: fixed; inset: 0; width: 100%; height: 100%; display: blo
     <button id="reset" type="button">Reset voyage</button>
   </div>
 </div>
+<div id="victory" hidden>
+  <div class="sheet" role="dialog" aria-label="Victory">
+    <p class="kicker">Harbor Vault</p>
+    <h2>The chain is yours</h2>
+    <p id="victoryTides">Tides Used: 2</p>
+    <p id="victoryStar">Gold Star</p>
+    <button id="again" type="button">Play Again</button>
+  </div>
+</div>
 <script>
 window.addEventListener('error', function (e) {
   var b = document.getElementById('boot');
@@ -286,12 +338,13 @@ window.addEventListener('error', function (e) {
   b.textContent = 'The bay failed to start. ' + (e.message || '');
 });
 </script>
-<script src="sim.js?v=tk-sail8"></script>
-<script src="levels.js?v=tk-sail8"></script>
-<script src="sail.js?v=tk-sail8"></script>
+<script src="sim.js?v=tk-loop1"></script>
+<script src="levels.js?v=tk-loop1"></script>
+<script src="sail.js?v=tk-loop1"></script>
+<script src="loop.js?v=tk-loop1"></script>
 <script type="importmap">
-{ "imports": { "three": "./vendor/three.module.min.js?v=tk-sail8" } }
+{ "imports": { "three": "./vendor/three.module.min.js?v=tk-loop1" } }
 </script>
-<script type="module" src="main.js?v=tk-sail8"></script>
+<script type="module" src="main.js?v=tk-loop1"></script>
 </body>
 </html>

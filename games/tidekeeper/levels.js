@@ -65,7 +65,8 @@ function finish(def,M){
     beam:!!def.beam,
     rockTint:def.rockTint||null,
     sunLo:def.sunLo,
-    sunHi:def.sunHi
+    sunHi:def.sunHi,
+    heist:def.heist||null
   };
 }
 
@@ -139,7 +140,15 @@ function lumen(){
     unlock:0,
     mood:'day',
     goal:'Sail, salvage, upgrade',
-    hint:'Sail the bay. Low tide bares the wrecks. High tide opens the north reef.',
+    hint:'Hold the crank buoy with one tide. The next tide sails the open chain, takes the vault, and beats the gunboat home.',
+    heist:{
+      period:35,
+      tides:4,
+      gate:{x0:58,x1:76,z:32,half:1.4},
+      crank:{x:46,z:48,r:6.4},
+      vault:{x:40,z:20,r:3.6},
+      patrol:{x:66,z:54,x2:72,z:46}
+    },
     base:5.85,Am:1.35,As:0,moon:0,sun:0.24,par:0,draft:1.08,
     sail:true,tideMid:5.85,tideAmp:1.35,tidePeriod:52,tideLead:2,portRadius:6,
     boats:[{c:10,r:17}],

@@ -301,7 +301,9 @@ var SHORE_ROCKS=[
 
 function obstaclesFor(level,core){
   var h=harborOf(level,core);
-  var z=h.y-0.2;
+  // Keep this footprint identical to makeDock in scene.js. The pier is
+  // pulled onto the west shore, south of the sail-out lane.
+  var z=h.y+3.6;
   var rocks=[];
   var src=(level&&level.rocks&&level.rocks.length)?level.rocks:SHORE_ROCKS;
   for(var i=0;i<src.length;i++){
@@ -310,7 +312,7 @@ function obstaclesFor(level,core){
     rocks.push({x:p[0],z:p[1],r:rad});
   }
   return {
-    dock:{x0:h.x-14,x1:h.x-1.5,z0:z-1.22,z1:z+1.22},
+    dock:{x0:h.x-22,x1:h.x-15,z0:z-1.22,z1:z+1.22},
     rocks:rocks
   };
 }
@@ -399,6 +401,17 @@ function dockHit(x,y,dock){
   return {pen:m+0.04,nx:nx,ny:ny,soft:m+0.04,solid:true};
 }
 
+function gateHit(x,y,gate){
+  if(!gate)return null;
+  var x0=gate.x0,x1=gate.x1,z=gate.z,half=gate.half||1.35;
+  if(x1<x0){var s=x0;x0=x1;x1=s}
+  if(x<x0||x>x1)return null;
+  var dz=y-z;
+  if(Math.abs(dz)>half)return null;
+  var pen=half-Math.abs(dz)+0.05;
+  return {pen:pen,nx:0,ny:dz>=0?1:-1,soft:pen,solid:true};
+}
+
 function rockHit(x,y,rocks){
   var worst=null;
   for(var i=0;i<rocks.length;i++){
@@ -435,11 +448,13 @@ function hullHit(st,core,x,y,hd,draft,obs){
     }
     worst=consider(worst,dockHit(px,py,obs.dock));
     worst=consider(worst,rockHit(px,py,obs.rocks));
+    worst=consider(worst,gateHit(px,py,obs.gate));
   }
   var hull=hullPoints(x,y,hd,HULL_FWD,HULL_AFT,HULL_BEAM);
   for(var j=0;j<hull.length;j++){
     worst=consider(worst,dockHit(hull[j][0],hull[j][1],obs.dock));
     worst=consider(worst,rockHit(hull[j][0],hull[j][1],obs.rocks));
+    worst=consider(worst,gateHit(hull[j][0],hull[j][1],obs.gate));
     worst=consider(worst,boundsHit(hull[j][0],hull[j][1],core));
   }
   return worst;
@@ -530,6 +545,10 @@ function drive(run,input,dt,core){
   }else if(throttle<-0.04){
     target=throttle*reverseCap;
     rate=b.sp>0.12?dragRate(b.sp,6.4,0.22):accel*0.72;
+  }else if(boosting){
+    // Surge is its own thrust, so a tap from a dead stop still runs forward.
+    target=Math.max(3.6,cap*0.7);
+    rate=accel;
   }else{
     target=0;
     rate=dragRate(b.sp,2.8,0.55);
@@ -644,10 +663,14 @@ function touchPort(run){
 
 function boost(run,input,dt){
   var want=!!(input&&input.boost);
-  var throttle=input&&input.throttle||0;
-  if(want&&!run.boostHeld&&run.boostCd<=0&&throttle>0.2){
-    run.boostT=0.7;
+  var b=run.st.boats[0];
+  if(want&&!run.boostHeld&&run.boostCd<=0){
+    run.boostT=0.85;
     run.boostCd=2.6;
+    if(b.sp<3.2)b.sp=3.2;
+    var fx=Math.sin(b.hd),fz=Math.cos(b.hd);
+    b.vx=fx*b.sp;
+    b.vy=fz*b.sp;
     run.events.push({type:'boost'});
   }
   run.boostHeld=want;
@@ -659,6 +682,7 @@ function step(run,input,dt,core,level){
   if(!(dt>0))return [];
   dt=Math.min(0.05,dt);
   input=input||{};
+  if(run.heist&&run.heist.playerDown>0)input={throttle:0,steer:0,boost:false};
   core.step(level,run.st,dt);
   syncCycle(run,level);
   syncPhase(run);
@@ -667,12 +691,14 @@ function step(run,input,dt,core,level){
     run.chainT-=dt;
     if(run.chainT<=0){run.chainT=0;run.chain=1;run.chainStep=0}
   }
+  if(window.TKLoop)TKLoop.pre(run,level);
   boost(run,input,dt);
   var sub=dt*0.5;
   drive(run,input,sub,core);
   drive(run,input,sub,core);
   collect(run);
   touchPort(run);
+  if(window.TKLoop)TKLoop.post(run,dt,level);
   publish(run);
   return drain(run);
 }
