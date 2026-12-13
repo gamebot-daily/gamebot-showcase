@@ -1,6 +1,6 @@
 /* Tidekeeper sailing. sim.js holds the tide plane, scene.js draws the bay,
    sail.js drives the boat, the hold, and the yard. */
-import { createView } from './scene.js?v=tk-sail8';
+import { createView } from './scene.js?v=tk-loop1';
 
 const core = window.TKCore;
 const levels = window.TK_LEVELS;
@@ -28,6 +28,9 @@ let surgeHeld = false;
 let surgePulse = false;
 let resetArm = 0;
 let resetTimer = 0;
+let bayArm = 0;
+let bayTimer = 0;
+let victoryOpen = false;
 
 function level() { return levels[(run && run.bay) | 0] || levels[0]; }
 function bayTitle() { const lv = level(); return lv.title || lv.name; }
@@ -180,6 +183,7 @@ function onChart(index) {
   run = res.run;
   shownGold = run.gold;
   const lv = level();
+  if (window.TKLoop) TKLoop.attach(run, lv);
   view.build(lv, run.st);
   layout();
   view.update(run.st, lv, time, 0.2);
@@ -210,8 +214,10 @@ function disarmReset() {
 function setPlayChrome(on) {
   $('top').hidden = !on;
   $('surge').hidden = !on;
+  const loop = $('loopBar');
+  if (loop) loop.hidden = !on || victoryOpen || !(run && run.heist);
   if (!on) $('hint').hidden = true;
-  else if (hintOn) $('hint').hidden = false;
+  else if (hintOn && !victoryOpen) $('hint').hidden = false;
 }
 function openCard() {
   cardOpen = true;
@@ -291,6 +297,22 @@ function handleEvents(events) {
       audio.chainUp();
     } else if (ev.type === 'near') {
       audio.near();
+    } else if (ev.type === 'cannon') {
+      audio.boom();
+    } else if (ev.type === 'hullHit') {
+      audio.knock();
+    } else if (ev.type === 'sink') {
+      audio.boom();
+      showToast(ev.who === 'gun' ? 'Gunboat sunk' : 'Echo halted', 1.6);
+    } else if (ev.type === 'treasure') {
+      audio.chime();
+      showToast('Vault treasure', 1.6);
+    } else if (ev.type === 'victory') {
+      openVictory(ev);
+    } else if (ev.type === 'tideLock') {
+      audio.tide();
+    } else if (ev.type === 'lastTide') {
+      showToast('Last tide', 1.6);
     }
   }
 }
@@ -308,9 +330,11 @@ function shapeStick(dx, dy) {
   return { x: dx * s, y: -dy * s, visual: visual };
 }
 
+function modalOpen() { return cardOpen || victoryOpen; }
 function readInput() {
   const pulse = surgePulse;
   surgePulse = false;
+  if (modalOpen()) return { throttle: 0, steer: 0, boost: false };
   const boost = !!(keys[' '] || keys['shift'] || surgeHeld || pulse);
   if (stick.on) {
     return { throttle: stick.y, steer: stick.x, boost: boost };
@@ -370,7 +394,7 @@ function paintHud(dt) {
   $('shallow').hidden = !(run.shallow > 0.28 && !stuck);
   $('stuck').hidden = !stuck || cardOpen;
   $('home').textContent = stuck ? 'Tow' : 'Port';
-  $('yard').hidden = cardOpen || !run.inRing;
+  $('yard').hidden = cardOpen || victoryOpen || !run.inRing;
   paintChain();
   paintMark();
   paintSurge();
@@ -383,10 +407,124 @@ function paintHud(dt) {
     paintUps();
     paintCharts();
   }
+  paintLoop();
   if (toastT > 0) {
     toastT -= dt || 0;
     if (toastT <= 0) $('toast').hidden = true;
   }
+}
+
+function starName(star) {
+  if (star === 'gold') return 'Gold Star';
+  if (star === 'silver') return 'Silver Star';
+  return 'Bronze Star';
+}
+function paintLoop() {
+  const bar = $('loopBar');
+  const badge = $('loopBadge');
+  if (!bar || !run) return;
+  const h = run.heist;
+  document.body.classList.toggle('heist', !!h);
+  if (!h) {
+    bar.hidden = true;
+    if (badge) badge.hidden = true;
+    return;
+  }
+  const show = !cardOpen && !victoryOpen;
+  bar.hidden = !show;
+  if (badge) {
+    badge.hidden = !show;
+    const n = h.echoes.length;
+    $('loopRead').textContent = 'TIDE ' + h.tide + '/' + h.max + ' · ' + n + (n === 1 ? ' ECHO' : ' ECHOES');
+  }
+  const next = $('nextTide');
+  const redo = $('redoTide');
+  if (next) next.disabled = !!h.won || h.tide >= h.max;
+  if (redo) redo.disabled = !!h.won;
+}
+function disarmBay() {
+  bayArm = 0;
+  if (bayTimer) { clearTimeout(bayTimer); bayTimer = 0; }
+  const btn = $('resetBay');
+  if (!btn) return;
+  btn.textContent = 'Reset';
+  btn.dataset.confirm = '0';
+}
+function refreshView() {
+  view.update(run.st, level(), time, 0.05);
+  view.render();
+  paintHud(0.016);
+}
+function drainNow() {
+  const ev = run.events.splice(0, run.events.length);
+  handleEvents(ev);
+}
+function onNextTide() {
+  audio.unlock();
+  audio.tap();
+  if (!run || !run.heist || victoryOpen) return;
+  const res = TKLoop.nextTide(run);
+  drainNow();
+  if (!res.ok) { showToast(res.reason === 'last' ? 'Last tide' : 'Tide locked', 1.4); return; }
+  showToast('Tide ' + res.tide + ' · ' + res.echoes + (res.echoes === 1 ? ' Echo' : ' Echoes'), 1.8);
+  refreshView();
+}
+function onRedoTide() {
+  audio.unlock();
+  audio.tap();
+  if (!run || !run.heist || victoryOpen) return;
+  const res = TKLoop.redo(run);
+  drainNow();
+  if (!res.ok) return;
+  showToast('Redo tide ' + res.tide, 1.4);
+  refreshView();
+}
+function onResetBay() {
+  audio.unlock();
+  audio.tap();
+  if (!run || !run.heist) return;
+  const btn = $('resetBay');
+  if (!bayArm) {
+    bayArm = 1;
+    if (btn) {
+      btn.textContent = 'Sure?';
+      btn.dataset.confirm = '1';
+    }
+    bayTimer = window.setTimeout(disarmBay, 2800);
+    return;
+  }
+  disarmBay();
+  closeVictory();
+  TKLoop.reset(run);
+  drainNow();
+  showToast('Bay reset', 1.2);
+  refreshView();
+}
+function openVictory(info) {
+  victoryOpen = true;
+  const card = $('victory');
+  if (card) card.hidden = false;
+  $('victoryTides').textContent = 'Tides Used: ' + info.tides;
+  $('victoryStar').textContent = starName(info.star);
+  $('victoryStar').dataset.star = info.star || '';
+  setPlayChrome(false);
+  const bar = $('loopBar');
+  if (bar) bar.hidden = true;
+  audio.win();
+}
+function closeVictory() {
+  victoryOpen = false;
+  const card = $('victory');
+  if (card) card.hidden = true;
+}
+function onPlayAgain() {
+  audio.unlock();
+  audio.tap();
+  closeVictory();
+  if (run && run.heist) TKLoop.reset(run);
+  disarmBay();
+  setPlayChrome(true);
+  refreshView();
 }
 
 function hideHint() {
@@ -438,6 +576,8 @@ function bootRun(saved) {
   run = Sail.create(lv, core, saved);
   shownGold = run.gold;
   chartSig = '';
+  victoryOpen = false;
+  if (window.TKLoop) TKLoop.attach(run, lv);
   view.build(lv, run.st);
   layout();
   view.update(run.st, level(), 0.2, 0);
@@ -445,9 +585,14 @@ function bootRun(saved) {
   hintOn = !saved || !saved.earned;
   const coarse = window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
   const phone = coarse || window.innerWidth < 900;
-  $('hint').textContent = phone
-    ? 'Drag anywhere to sail. Low tide bares the wrecks. High tide opens the reef.'
-    : 'WASD or arrows to sail. Low tide bares the wrecks. High tide opens the north reef.';
+  const heist = !!(lv && lv.heist);
+  $('hint').textContent = heist
+    ? (phone
+      ? 'Drag to sail. Park on the crank buoy, then Next Tide. Your Echo holds the chain while you take the vault.'
+      : 'WASD to sail. Park on the crank buoy, then Next Tide. Your Echo holds the chain while you take the vault.')
+    : (phone
+      ? 'Drag anywhere to sail. Low tide bares the wrecks. High tide opens the reef.'
+      : 'WASD or arrows to sail. Low tide bares the wrecks. High tide opens the north reef.');
   $('hint').hidden = !hintOn;
   closeCard();
   renderUps();
@@ -456,6 +601,7 @@ function bootRun(saved) {
 
 function frame(now) {
   requestAnimationFrame(frame);
+  if (victoryOpen) { last = now; view.render(); return; }
   if (paused) { last = now; return; }
   const raw = last ? (now - last) / 1000 : 0;
   last = now;
@@ -513,6 +659,10 @@ document.addEventListener('visibilitychange', () => {
 $('yard').addEventListener('click', () => { audio.unlock(); openCard(); });
 $('close').addEventListener('click', () => { audio.tap(); closeCard(); });
 $('reset').addEventListener('click', onReset);
+$('nextTide').addEventListener('click', onNextTide);
+$('redoTide').addEventListener('click', onRedoTide);
+$('resetBay').addEventListener('click', onResetBay);
+$('again').addEventListener('click', onPlayAgain);
 $('card').addEventListener('pointerdown', (e) => { if (e.target.id === 'card') closeCard(); });
 function paintMute() {
   const muted = !!audio.muted;
@@ -543,6 +693,7 @@ function uiTarget(e) {
 window.addEventListener('pointerdown', (e) => {
   audio.unlock();
   if (stick.on) return;
+  if (modalOpen()) return;
   if (uiTarget(e)) return;
   if (e.pointerType === 'mouse') return;
   if (e.button != null && e.button !== 0) return;
@@ -582,8 +733,41 @@ window.addEventListener('resize', layout);
 if (window.visualViewport) window.visualViewport.addEventListener('resize', layout);
 document.addEventListener('contextmenu', (e) => e.preventDefault());
 
+function hudAudit() {
+  const ids = ['bayName', 'goldPill', 'holdPill', 'chainPill', 'markHud', 'tideBadge', 'loopBadge', 'mute', 'home', 'nextTide', 'redoTide', 'resetBay', 'surge', 'yard', 'hint', 'stuck', 'toast', 'again', 'close', 'reset'];
+  const boxes = [];
+  ids.forEach((id) => {
+    const el = document.getElementById(id);
+    if (!el) return;
+    const style = getComputedStyle(el);
+    if (style.display === 'none' || style.visibility === 'hidden') return;
+    const r = el.getBoundingClientRect();
+    if (r.width < 1 || r.height < 1) return;
+    boxes.push({ id: id, x: r.left, y: r.top, w: r.width, h: r.height, r: r.right, b: r.bottom });
+  });
+  const hits = [];
+  for (let i = 0; i < boxes.length; i++) {
+    for (let j = i + 1; j < boxes.length; j++) {
+      const a = boxes[i];
+      const b = boxes[j];
+      const ix = Math.min(a.r, b.r) - Math.max(a.x, b.x);
+      const iy = Math.min(a.b, b.b) - Math.max(a.y, b.y);
+      if (ix > 1 && iy > 1) hits.push([a.id, b.id, Math.round(ix), Math.round(iy)]);
+    }
+  }
+  const buttons = [];
+  document.querySelectorAll('button').forEach((el) => {
+    const style = getComputedStyle(el);
+    if (style.display === 'none' || style.visibility === 'hidden') return;
+    const r = el.getBoundingClientRect();
+    if (r.width < 1 || r.height < 1) return;
+    buttons.push({ id: el.id || el.className, w: Math.round(r.width), h: Math.round(r.height) });
+  });
+  return { hits: hits, buttons: buttons, boxes: boxes.map((b) => ({ id: b.id, x: Math.round(b.x), y: Math.round(b.y), w: Math.round(b.w), h: Math.round(b.h) })) };
+}
+
 window.TK = {
-  version: 'tk-sail8',
+  version: 'tk-loop1',
   inspect: () => view.inspect(run.st),
   run: () => run,
   level: () => level(),
@@ -715,7 +899,112 @@ window.TK = {
   tow: () => { handleEvents(Sail.tow(run)); return { gold: run.gold, cargo: run.hold.length }; },
   closeCard: () => closeCard(),
   water: (x, z) => view.waterAt(x, z),
-  gl: () => view.renderer.getContext().getError()
+  gl: () => view.renderer.getContext().getError(),
+  waterline: () => {
+    view.update(run.st, level(), time, 0.016);
+    return view.waterline(run.st);
+  },
+  heist: () => (window.TKLoop ? TKLoop.snapshot(run) : null),
+  echoes: () => {
+    const h = TK.heist();
+    return h ? h.echoList : [];
+  },
+  nextTide: () => {
+    if (!window.TKLoop || !run.heist) return { ok: false };
+    const res = TKLoop.nextTide(run);
+    drainNow();
+    refreshView();
+    return res;
+  },
+  redoTide: () => {
+    if (!window.TKLoop || !run.heist) return { ok: false };
+    const res = TKLoop.redo(run);
+    drainNow();
+    refreshView();
+    return res;
+  },
+  resetBay: () => { onResetBay(); return TK.heist(); },
+  gate: () => {
+    const h = TK.heist();
+    if (!h) return null;
+    return { open: h.gateOpen, blocking: h.blocking, held: h.held, holders: h.holders };
+  },
+  crank: () => {
+    const lv = level();
+    const h = TK.heist();
+    if (!lv.heist) return null;
+    return { x: lv.heist.crank.x, z: lv.heist.crank.z, r: lv.heist.crank.r, held: !!(h && h.held), holders: h ? h.holders : [] };
+  },
+  gunboat: () => {
+    const h = TK.heist();
+    return h ? h.gun : null;
+  },
+  placeGunboat: (x, z, hd) => {
+    const res = TKLoop.placeGun(run, x, z, hd);
+    refreshView();
+    return res;
+  },
+  vault: () => {
+    const h = TK.heist();
+    const lv = level();
+    if (!h || !lv.heist) return null;
+    return { x: lv.heist.vault.x, z: lv.heist.vault.z, r: lv.heist.vault.r, taken: h.vaultTaken, treasure: h.treasure };
+  },
+  victory: () => ({
+    open: victoryOpen,
+    tides: run.heist ? run.heist.tidesUsed : 0,
+    star: run.heist ? run.heist.star : '',
+    tidesText: $('victoryTides') ? $('victoryTides').textContent : '',
+    starText: $('victoryStar') ? $('victoryStar').textContent : ''
+  }),
+  input: () => readInput(),
+  key: (k, down) => { keys[String(k).toLowerCase()] = !!down; },
+  stick: () => ({ on: stick.on, id: stick.id }),
+  playAgain: () => { onPlayAgain(); return TK.heist(); },
+  frame: (mode) => {
+    if (mode && typeof mode === 'object') {
+      view.frameLock(mode);
+      view.render();
+      return mode;
+    }
+    const b = run.st.boats[0];
+    const pose = view.boatPose();
+    if (!mode || mode === 'release') {
+      view.frameLock(null);
+      view.update(run.st, level(), time, 0.05);
+      view.render();
+      return pose;
+    }
+    const y = pose ? pose.y : run.st.L;
+    let spec = null;
+    if (mode === 'waterline') {
+      const hd = b.hd || 0;
+      const side = hd + Math.PI / 2;
+      const dist = 17;
+      spec = {
+        x: b.x + Math.sin(side) * dist + Math.sin(hd) * 3.5,
+        y: y + 2.6,
+        z: b.y + Math.cos(side) * dist + Math.cos(hd) * 3.5,
+        look: [b.x, y + 0.15, b.y],
+        fov: 30
+      };
+    } else if (mode === 'gate') {
+      const g = level().heist.gate;
+      const mx = (g.x0 + g.x1) / 2;
+      const wy = run.st.L;
+      spec = { x: mx, y: wy + 14, z: g.z + 24, look: [mx, wy + 1.1, g.z], fov: 42 };
+    } else if (mode === 'combat') {
+      const gun = run.heist.gun;
+      const mx = (b.x + gun.x) / 2;
+      const mz = (b.y + gun.z) / 2;
+      const wy = run.st.L;
+      spec = { x: mx, y: wy + 16, z: mz + 18, look: [mx, wy + 1, mz], fov: 40 };
+    }
+    view.frameLock(spec);
+    view.render();
+    return spec;
+  },
+  hudAudit: () => hudAudit()
 };
 
 requestAnimationFrame(frame);
@@ -802,7 +1091,7 @@ function makeAudio() {
       partial(freq * 2.01, when || 0, dur * 0.35, peak * 0.12, 'triangle');
     } catch (e) {}
   }
-  const counts = { tide: 0, wreck: 0, near: 0, chain: 0 };
+  const counts = { tide: 0, wreck: 0, near: 0, chain: 0, cannon: 0, hit: 0 };
   function tone(freq, when, dur, peak, type) {
     unlock();
     if (!ac || muted) return;
@@ -855,6 +1144,40 @@ function makeAudio() {
       tone(988, 0, 0.09, 0.042, 'sine');
       tone(1318, 0.06, 0.16, 0.034, 'triangle');
     },
-    counts() { return { tide: counts.tide, wreck: counts.wreck, near: counts.near, chain: counts.chain }; }
+    boom() {
+      counts.cannon++;
+      unlock();
+      if (!ac || muted) return;
+      try {
+        const t = ac.currentTime;
+        const o = ac.createOscillator();
+        const gn = ac.createGain();
+        o.type = 'sine';
+        o.frequency.setValueAtTime(140, t);
+        o.frequency.exponentialRampToValueAtTime(42, t + 0.28);
+        gn.gain.setValueAtTime(0.0001, t);
+        gn.gain.exponentialRampToValueAtTime(0.16, t + 0.015);
+        gn.gain.exponentialRampToValueAtTime(0.0001, t + 0.32);
+        const n = ac.createBufferSource();
+        const len = (ac.sampleRate * 0.2) | 0;
+        const buf = ac.createBuffer(1, len, ac.sampleRate);
+        const d = buf.getChannelData(0);
+        for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / len);
+        n.buffer = buf;
+        const bp = ac.createBiquadFilter();
+        bp.type = 'lowpass';
+        bp.frequency.value = 420;
+        const ng = ac.createGain();
+        ng.gain.value = 0.22;
+        n.connect(bp); bp.connect(ng); ng.connect(master);
+        o.connect(gn); gn.connect(master);
+        o.start(t); o.stop(t + 0.36); n.start(t);
+      } catch (e) {}
+    },
+    knock() {
+      counts.hit++;
+      tone(110, 0, 0.07, 0.03, 'triangle');
+    },
+    counts() { return { tide: counts.tide, wreck: counts.wreck, near: counts.near, chain: counts.chain, cannon: counts.cannon, hit: counts.hit }; }
   };
 }
