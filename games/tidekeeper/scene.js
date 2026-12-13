@@ -1,4 +1,4 @@
-/* Tidekeeper 3D bay (tk-sail5).
+/* Tidekeeper 3D bay (tk-sail7).
    The sim owns the tide plane. This view samples it into the terrain and the
    water, locks the hull to that surface, and follows the boat you steer.
    Props sit on the drawn terrain triangles, not the analytical height.
@@ -111,6 +111,11 @@ export function createView(canvas, core) {
   scene.add(stars);
   const sunOrb = buildOrb(0xfff4c8, 2.15, glowTexture(255, 214, 140), 4.4);
   const moonOrb = buildOrb(0xfff7e4, 1.7, glowTexture(220, 230, 255), 3.6);
+  // The chase camera looks down at the bay, so the old horizon discs land on
+  // the water ahead of the boat. Keep the groups: placeBody still parks them
+  // for the sky gradient, moon fill, and water shader directions.
+  sunOrb.visible = false;
+  moonOrb.visible = false;
   scene.add(sunOrb, moonOrb);
 
   const scratch = { bed: 0, sand: 0, extra: 0, ground: 0, eta: 0, u: 0, v: 0, visual: 0, surface: 0, depth: 0 };
@@ -217,6 +222,72 @@ export function createView(canvas, core) {
 
   function seatY(st, x, z) {
     return drawnTerrainHeightAt(st, x, z) - SEAT;
+  }
+
+  // Lowest drawn height under a disc, so a flat base meets the downhill lip
+  // instead of hanging over a bank. A steep lip walks uphill a short way
+  // first; sinking the whole prop into a cliff face is the fallback.
+  function seatFoot(st, x, z, radius, maxShift, allow) {
+    radius = Math.max(0.18, radius || 0.4);
+    const cap = maxShift == null ? 1.4 : maxShift;
+    const allowDrop = allow == null ? 0.14 : allow;
+    function disk(px, pz) {
+      let minH = 1e9;
+      let maxH = -1e9;
+      const rings = [0, radius * 0.5, radius];
+      const counts = [1, 8, 24];
+      for (let r = 0; r < rings.length; r++) {
+        const n = counts[r];
+        for (let i = 0; i < n; i++) {
+          const a = n === 1 ? 0 : (i / n) * Math.PI * 2;
+          const h = drawnTerrainHeightAt(st, px + Math.cos(a) * rings[r], pz + Math.sin(a) * rings[r]);
+          if (h < minH) minH = h;
+          if (h > maxH) maxH = h;
+        }
+      }
+      return { minH: minH, maxH: maxH, drop: maxH - minH };
+    }
+    let best = disk(x, z);
+    best.x = x;
+    best.z = z;
+    if (best.drop > allowDrop && cap > 0.05) {
+      const hL = drawnTerrainHeightAt(st, x - 0.5, z);
+      const hR = drawnTerrainHeightAt(st, x + 0.5, z);
+      const hD = drawnTerrainHeightAt(st, x, z - 0.5);
+      const hU = drawnTerrainHeightAt(st, x, z + 0.5);
+      let gx = hR - hL;
+      let gz = hU - hD;
+      const glen = Math.hypot(gx, gz) || 1;
+      gx /= glen;
+      gz /= glen;
+      const sideX = -gz;
+      const sideZ = gx;
+      for (let s = 1; s <= 5; s++) {
+        const dist = cap * (s / 5);
+        const spots = [
+          [x + gx * dist, z + gz * dist],
+          [x + gx * dist + sideX * dist * 0.4, z + gz * dist + sideZ * dist * 0.4],
+          [x + gx * dist - sideX * dist * 0.4, z + gz * dist - sideZ * dist * 0.4]
+        ];
+        for (let k = 0; k < spots.length; k++) {
+          const px = spots[k][0];
+          const pz = spots[k][1];
+          if (Math.hypot(px - x, pz - z) > cap + 0.02) continue;
+          const d = disk(px, pz);
+          const tighter = d.drop < best.drop - 0.02;
+          const higher = Math.abs(d.drop - best.drop) <= 0.02 && d.minH > best.minH + 0.08;
+          if (tighter || higher) {
+            best = d;
+            best.x = px;
+            best.z = pz;
+          }
+        }
+        if (best.drop <= allowDrop) break;
+      }
+    }
+    // A few centimeters of tuck hides the lip. Kept small so a short rock
+    // on a cliff still shows on the downhill face.
+    return { x: best.x, z: best.z, y: best.minH - 0.05 };
   }
 
   // Drawn water at a world XZ: the filtered mesh height plus the same swell
@@ -488,18 +559,20 @@ export function createView(canvas, core) {
 
     (level.cairns || []).forEach((p) => {
       const cairn = makeCairn(p.s || 1);
-      cairn.position.set(p.x, seatY(st, p.x, p.z), p.z);
+      const foot = seatFoot(st, p.x, p.z, 0.55 * (p.s || 1), 1.15, 0.16);
+      cairn.position.set(foot.x, foot.y, foot.z);
       cairn.userData.groundKind = 'cairn';
       cairn.rotation.y = p.rot || 0;
       props.add(cairn);
-      avoid.push({ x: p.x, z: p.z, r: 2.2 });
+      avoid.push({ x: foot.x, z: foot.z, r: 2.2 });
     });
     (level.pillars || []).forEach((p) => {
       const pillar = makePillar();
-      pillar.position.set(p.x, seatY(st, p.x, p.z), p.z);
+      const foot = seatFoot(st, p.x, p.z, 0.9, 1.15, 0.2);
+      pillar.position.set(foot.x, foot.y, foot.z);
       pillar.userData.groundKind = 'pillar';
       props.add(pillar);
-      avoid.push({ x: p.x, z: p.z, r: 2.4 });
+      avoid.push({ x: foot.x, z: foot.z, r: 2.4 });
     });
     if (level.road) props.add(makeRoad((x, z) => seatY(st, x, z), level.road));
 
@@ -531,8 +604,13 @@ export function createView(canvas, core) {
       const land = heightAt(st, x, z);
       if (land < 10.5) return;
       seenTree.add(key);
+      const radius = 0.28 * scale;
+      let foot = seatFoot(st, x, z, radius, 2.2, 0.16);
+      if (heightAt(st, foot.x, foot.z) < 10.2 || !clearOf(foot.x, foot.z, avoid, 2.1)) {
+        foot = seatFoot(st, x, z, radius, 0, 0.16);
+      }
       trees.push({
-        x, y: seatY(st, x, z), z, s: scale,
+        x: foot.x, y: foot.y, z: foot.z, s: scale,
         rot: hash(x * 10 | 0, z * 10 | 0) * Math.PI * 2,
         variant: hash(x * 3 | 0, z * 5 | 0)
       });
@@ -554,17 +632,26 @@ export function createView(canvas, core) {
         const n = hash(c + 1, r + 4);
         if (y > 11.7 && slope < 0.42 && clump > 0.42 && n > 0.38 && trees.length < 24) addTree(x, z, 0.82 + hash(c, r + 8) * 0.5);
         else if (y > 9.4 && y < 13.2 && slope < 0.5 && n > 0.8 && shrubs.length < 28 && clearOf(x, z, avoid, 1.8)) {
-          shrubs.push({ x, y: seatY(st, x, z), z, s: 0.75 + hash(r, c) * 0.7, rot: n * 6.2 });
+          const s = 0.75 + hash(r, c) * 0.7;
+          let foot = seatFoot(st, x, z, 0.62 * s, 1.6, 0.12);
+          if (!clearOf(foot.x, foot.z, avoid, 1.4)) foot = seatFoot(st, x, z, 0.62 * s, 0, 0.12);
+          shrubs.push({ x: foot.x, y: foot.y, z: foot.z, s: s, rot: n * 6.2 });
         }
         // Scatter stays above high water so a boulder the boat can reach is never decoration-only.
         const rockFloor = Math.max(level.sail ? 8.6 : 4.6, tideTop + 0.7);
         const seated = seatY(st, x, z);
         if (y > rockFloor && seated + SEAT > tideTop + 0.55 && y < 10.4 && slope > 0.28 && hash(c + 8, r + 2) > 0.72 && rocks.length < 16 && clearOf(x, z, avoid, 1.6)) {
+          const sx = 0.55 + hash(c, r) * 0.9;
+          const sy = 0.4 + hash(r, c + 3) * 0.55;
+          const sz = 0.5 + hash(c + 2, r + 6) * 0.85;
+          const reach = 0.7 * Math.max(sx, sz);
+          let foot = seatFoot(st, x, z, reach, 2.4, Math.max(0.1, sy * 0.3));
+          if (foot.y < tideTop - 0.2 || !clearOf(foot.x, foot.z, avoid, 1.4)) {
+            foot = seatFoot(st, x, z, reach, 0, Math.max(0.1, sy * 0.3));
+          }
           rocks.push({
-            x, y: seated, z,
-            sx: 0.55 + hash(c, r) * 0.9,
-            sy: 0.4 + hash(r, c + 3) * 0.55,
-            sz: 0.5 + hash(c + 2, r + 6) * 0.85,
+            x: foot.x, y: foot.y, z: foot.z,
+            sx: sx, sy: sy, sz: sz,
             rot: hash(r + 1, c + 1) * 6,
             authored: false
           });
@@ -573,11 +660,15 @@ export function createView(canvas, core) {
     }
     shoreRocks(level).forEach((p, n) => {
       const sy = p[3] || 0.55;
+      const sx = p[2] || 0.85;
+      const sz = p[4] || p[2] || 0.78;
+      const reach = (sy > 2.2 ? 1.15 : 0.7) * Math.max(sx, sz);
+      const foot = seatFoot(st, p[0], p[1], reach, 1.15, sy > 2.2 ? 0.22 : 0.12);
       const spot = {
-        x: p[0], y: seatY(st, p[0], p[1]), z: p[1],
-        sx: p[2] || 0.85,
+        x: foot.x, y: foot.y, z: foot.z,
+        sx: sx,
         sy: sy,
-        sz: p[4] || p[2] || 0.78,
+        sz: sz,
         rot: n * 0.7 + 0.2,
         authored: true
       };
@@ -2753,8 +2844,9 @@ function placeBody(group, s, side, camera, cam, viewW, viewH, terrainMesh) {
   _dir.copy(_eye).sub(camera.position);
   if (_dir.lengthSq() < 1e-8) _dir.set(0, 0.2, -1);
   _dir.normalize();
-  // The far shore is fogged into the sky, so a disc only shows if it sits in
-  // front of that ground. Near the horizon it drops behind the headland.
+  // Distance still follows the old screen arc so sun and moon directions for
+  // the sky and the water shader stay put. That arc now falls on the water
+  // in front of the boat, so the discs stay hidden.
   let hitD = 2000;
   if (terrainMesh) {
     _raycaster.set(camera.position, _dir);
@@ -2762,17 +2854,14 @@ function placeBody(group, s, side, camera, cam, viewW, viewH, terrainMesh) {
     const hits = _raycaster.intersectObject(terrainMesh, false);
     if (hits.length) hitD = hits[0].distance;
   }
-  // Below the horizon the disc sits behind the headland. In the open sky it
-  // stays in front of the fogged shore so the arc stays readable.
   let dist;
   if (arc.buried && hitD < 420) {
     dist = hitD + (arc.lift < 0.05 ? 18 : 3);
-    group.visible = arc.lift > 0.045;
   } else {
     dist = Math.min(128, Math.max(68, hitD * 0.62));
     if (dist > hitD - 12) dist = Math.max(56, hitD - 16);
-    group.visible = true;
   }
+  group.visible = false;
   group.position.copy(camera.position).addScaledVector(_dir, dist);
   const vFov = camera.fov * Math.PI / 180;
   const baseR = side > 0 ? 2.15 : 1.7;

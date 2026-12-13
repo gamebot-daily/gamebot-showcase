@@ -1,6 +1,6 @@
 /* Tidekeeper sailing. sim.js holds the tide plane, scene.js draws the bay,
    sail.js drives the boat, the hold, and the yard. */
-import { createView } from './scene.js?v=tk-sail5';
+import { createView } from './scene.js?v=tk-sail7';
 
 const core = window.TKCore;
 const levels = window.TK_LEVELS;
@@ -434,7 +434,7 @@ if (window.visualViewport) window.visualViewport.addEventListener('resize', layo
 document.addEventListener('contextmenu', (e) => e.preventDefault());
 
 window.TK = {
-  version: 'tk-sail5',
+  version: 'tk-sail7',
   inspect: () => view.inspect(run.st),
   run: () => run,
   level: () => level(),
