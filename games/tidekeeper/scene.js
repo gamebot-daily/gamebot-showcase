@@ -989,7 +989,17 @@ export function createView(canvas, core) {
       // Lock the sheer to the drawn surface. Never lift onto the seabed:
       // a falling tide or a shoal keeps the hull flat on the water plane.
       const y = centerY + HULL_OFFSET;
-      boat.position.set(ud.x, y, ud.z);
+      const sink = (st.heistView && st.heistView.playerSink) || 0;
+      boat.position.set(ud.x, y - sink * 1.55, ud.z);
+      if (sink > 0) boat.rotation.z += sink * 0.5;
+      if (!boat.userData.ranked) {
+        boat.traverse((o) => { if (o.isMesh) o.renderOrder = 1; });
+        boat.userData.ranked = true;
+      }
+      if (boat.userData.hullMat) {
+        boat.userData.hullMat.emissive.setHex(sink > 0.05 ? 0xfff1d2 : 0x000000);
+        boat.userData.hullMat.emissiveIntensity = sink > 0.05 ? 0.9 : 0;
+      }
       const sp = Math.hypot(b.vx, b.vy);
       ud.sp = ud.sp == null ? sp : ud.sp + (sp - ud.sp) * follow;
       if (boat.userData.flag) boat.userData.flag.rotation.y = Math.sin(time * 4.2) * 0.45;
@@ -1088,7 +1098,7 @@ export function createView(canvas, core) {
     });
     if (sailMode) syncLoot(st, time, dt);
     syncFoam(st, time);
-    syncHeist(st, time);
+    syncHeist(st, time, dt);
   }
 
   function poseCraft(group, x, z, hd, st, time, sink) {
@@ -1110,7 +1120,7 @@ export function createView(canvas, core) {
     foam.visible = true;
   }
 
-  function syncHeist(st, time) {
+  function syncHeist(st, time, dt) {
     const view = st.heistView;
     if (!heistKit) return;
     if (!view) { heistKit.group.visible = false; return; }
@@ -1141,25 +1151,56 @@ export function createView(canvas, core) {
       slot.group.visible = !!echo;
       if (!echo) continue;
       poseCraft(slot.boat, echo.x, echo.z, echo.hd, st, time, echo.sunk ? 0.15 : 0);
+      const px = boat ? boat.position.x : echo.x;
+      const pz = boat ? boat.position.z : echo.z;
+      const dist = Math.hypot(echo.x - px, echo.z - pz);
+      const near = dist <= 5.5 ? 1 : dist >= 8.4 ? 0 : (8.4 - dist) / (8.4 - 5.5);
+      const step = 1 - Math.exp(-10 * Math.max(0.016, dt || 0.016));
+      slot.fade = slot.fade == null ? near : slot.fade + (near - slot.fade) * step;
+      const faded = slot.fade > 0.04;
+      const opacity = 1 - slot.fade * 0.75;
       slot.boat.traverse((o) => {
-        if (o.isMesh && o.material && o.material.emissive) {
-          o.material.emissiveIntensity = echo.sunk ? 0.08 : 0.72;
+        if (o.isSprite && o.material) {
+          o.material.opacity = (echo.sunk ? 0.2 : 0.85) * opacity;
+          o.renderOrder = faded ? -1 : 4;
+          return;
         }
+        if (!o.isMesh || !o.material) return;
+        if (o.material.emissive) o.material.emissiveIntensity = (echo.sunk ? 0.08 : 0.72) * (faded ? 0.4 : 1);
+        if (o.material.transparent !== faded) {
+          o.material.transparent = faded;
+          o.material.needsUpdate = true;
+        }
+        o.material.opacity = opacity;
+        o.material.depthWrite = !faded;
+        o.renderOrder = faded ? -1 : 1;
       });
       const samples = echo.samples || [];
       const dots = slot.dots;
-      const attr = dots.geometry.attributes.position;
-      const n = Math.min(samples.length, attr.count);
-      for (let p = 0; p < n; p++) {
+      const discs = dots.userData.discs;
+      let count = 0;
+      let last = null;
+      for (let p = 0; p < samples.length && count < discs.length; p++) {
         const s = samples[p];
-        const py = visualWaterY(s.x, s.z, time, st.L) + 0.45;
-        attr.setXYZ(p, s.x, py, s.z);
+        if (last && Math.hypot(s.x - last.x, s.z - last.z) < 1.85) continue;
+        const py = visualWaterY(s.x, s.z, time, st.L) + 0.85;
+        const disc = discs[count];
+        disc.visible = true;
+        disc.position.set(s.x, py, s.z);
+        last = s;
+        count++;
       }
-      attr.needsUpdate = true;
-      dots.geometry.setDrawRange(0, n);
-      dots.material.opacity = echo.sunk ? 0.28 : 0.82;
-      dots.visible = n > 1;
+      for (let p = count; p < discs.length; p++) discs[p].visible = false;
+      dots.userData.mat.opacity = echo.sunk ? 0.16 : 0.35;
+      dots.visible = count > 1;
       const bar = slot.bar;
+      if (bar.material.transparent !== faded) {
+        bar.material.transparent = faded;
+        bar.material.needsUpdate = true;
+      }
+      bar.material.opacity = faded ? opacity : 1;
+      bar.material.depthWrite = !faded;
+      bar.renderOrder = faded ? -1 : 5;
       bar.position.set(echo.x, slot.boat.position.y + 4.6, echo.z);
       bar.scale.x = Math.max(0.08, (echo.hp / echo.max) * 1.6);
       bar.material.color.setHex(echo.sunk ? 0x8a9098 : echo.hp < echo.max * 0.4 ? 0xe25b4a : 0xf0d48a);
@@ -1628,10 +1669,80 @@ export function createView(canvas, core) {
     return spec;
   }
 
+  function echoFade() {
+    if (!heistKit) return [];
+    return heistKit.echoes.map((slot) => {
+      const mat = slot.boat.userData.hullMat;
+      return {
+        visible: slot.boat.visible,
+        opacity: mat ? mat.opacity : 1,
+        transparent: !!(mat && mat.transparent),
+        depthWrite: mat ? mat.depthWrite !== false : true,
+        fade: slot.fade || 0
+      };
+    });
+  }
+
+  function occluded() {
+    if (!boat || !boat.userData.hull) return { blocked: 0, samples: 0 };
+    boat.updateMatrixWorld(true);
+    const pts = [];
+    const tmp = new THREE.Vector3();
+    function add(mesh, x, y, z) {
+      if (!mesh) return;
+      tmp.set(x, y, z).applyMatrix4(mesh.matrixWorld);
+      pts.push(tmp.clone());
+    }
+    add(boat.userData.hull, 0, 0.35, 0.2);
+    add(boat.userData.hull, 0, 0.4, 1.5);
+    add(boat.userData.hull, 0, 0.25, -1.1);
+    add(boat.userData.sail, 0.7, 1.3, 0);
+    add(boat.userData.sail, 0.3, 2.1, 0);
+    let dock = null;
+    props.traverse((o) => { if (!dock && o.userData && o.userData.dock) dock = o; });
+    if (!dock) return { blocked: 0, samples: pts.length };
+    dock.updateMatrixWorld(true);
+    const box = new THREE.Box3();
+    const part = new THREE.Box3();
+    let any = false;
+    dock.traverse((o) => {
+      if (!o.isMesh || !o.geometry || !o.matrixWorld) return;
+      if (!o.geometry.boundingBox) o.geometry.computeBoundingBox();
+      part.copy(o.geometry.boundingBox).applyMatrix4(o.matrixWorld);
+      if (!any) { box.copy(part); any = true; }
+      else box.union(part);
+    });
+    if (!any) return { blocked: 0, samples: pts.length };
+    const dir = new THREE.Vector3();
+    let blocked = 0;
+    for (let i = 0; i < pts.length; i++) {
+      dir.copy(pts[i]).sub(camera.position);
+      let tmin = 0;
+      let tmax = 1;
+      let miss = false;
+      for (const axis of ['x', 'y', 'z']) {
+        const d = dir[axis];
+        const o = camera.position[axis];
+        if (Math.abs(d) < 1e-8) {
+          if (o < box.min[axis] || o > box.max[axis]) miss = true;
+          continue;
+        }
+        let t1 = (box.min[axis] - o) / d;
+        let t2 = (box.max[axis] - o) / d;
+        if (t1 > t2) { const s = t1; t1 = t2; t2 = s; }
+        tmin = Math.max(tmin, t1);
+        tmax = Math.min(tmax, t2);
+        if (tmax < tmin) miss = true;
+      }
+      if (!miss && tmin < 0.97 && tmax > 0) blocked++;
+    }
+    return { blocked: blocked, samples: pts.length };
+  }
+
   return {
     build, update, resize, render, resetCamera, orbitDown, orbitMove, orbitUp,
     camera, scene, meshSample, skyBodies, projectPoint, renderer,
-    boatPose, waterAt, inspect, waterline, frameLock
+    boatPose, waterAt, inspect, waterline, frameLock, echoFade, occluded
   };
 }
 
@@ -2196,15 +2307,29 @@ function makeVault() {
 }
 
 function makeDots() {
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(360 * 3), 3));
-  geo.setDrawRange(0, 0);
-  const pts = new THREE.Points(geo, new THREE.PointsMaterial({
-    color: 0xffe08a, size: 1.15, transparent: true, opacity: 0.95, depthWrite: false, sizeAttenuation: true
-  }));
-  pts.frustumCulled = false;
-  pts.renderOrder = 4;
-  return pts;
+  const g = new THREE.Group();
+  const geo = new THREE.CircleGeometry(0.48, 18);
+  geo.rotateX(-Math.PI / 2);
+  const mat = new THREE.MeshBasicMaterial({
+    color: 0xffe7a8,
+    transparent: true,
+    opacity: 0.35,
+    depthWrite: false,
+    depthTest: false,
+    toneMapped: false
+  });
+  const discs = [];
+  for (let i = 0; i < 48; i++) {
+    const disc = new THREE.Mesh(geo, mat);
+    disc.visible = false;
+    disc.renderOrder = 4;
+    disc.frustumCulled = false;
+    g.add(disc);
+    discs.push(disc);
+  }
+  g.userData.discs = discs;
+  g.userData.mat = mat;
+  return g;
 }
 
 function makeBar(color) {
@@ -2226,6 +2351,7 @@ function tintEcho(boat) {
     m.emissiveIntensity = 0.72;
     m.roughness = 0.38;
     o.material = m;
+    if (o === boat.userData.hull) boat.userData.hullMat = m;
   });
 }
 
@@ -2544,11 +2670,13 @@ function buildSail() {
 
 function makeDock(st, harbor, groundY) {
   const group = new THREE.Group();
+  group.userData.dock = true;
   const wood = std(0x8d5a34, 0.74);
   const dark = std(0x5e3c24, 0.78);
-  const x0 = harbor.x - 14;
-  const x1 = harbor.x - 1.5;
-  const z = harbor.z - 0.2;
+  // West shore, south of the sail-out. Matches the dock box in sail.js.
+  const x0 = harbor.x - 22;
+  const x1 = harbor.x - 15;
+  const z = harbor.z + 3.6;
   const sample = groundY || ((x, zz) => heightOf(st, x, zz));
   const landH = sample(x0, z);
   const deckY = Math.max(9.55, Math.min(landH + 0.05, 11.1));

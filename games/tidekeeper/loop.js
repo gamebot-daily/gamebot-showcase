@@ -1,7 +1,7 @@
 /* Tide-loop for Harbor Shallows (tk-loop1): record a tide, replay it as a
    golden Echo, hold the sea-chain crank, and sail the next tide through. */
 var TKLoop=(function(){
-var ECHO_HP=78,GUN_HP=72,PLAYER_HP=100;
+var ECHO_HP=78,GUN_HP=72,PLAYER_HP=100,SINK_T=0.72;
 var BROAD_DMG=24,GUN_DMG=16;
 var BROAD_CD=0.82,GUN_CD=1.15,BROAD_DIST=15.5,GUN_DIST=20;
 
@@ -65,6 +65,8 @@ function resetCombat(run){
   };
   h.playerHp=PLAYER_HP;
   h.playerCool=0;
+  h.playerDown=0;
+  h.playerSinking=false;
   h.flash=0;
   h.shots=[];
   h.live=h.echoes.map(function(e){
@@ -134,14 +136,19 @@ function writeView(run){
     }),
     flash:h.flash||0,
     tide:h.tide,
-    treasure:!!h.treasure
+    treasure:!!h.treasure,
+    playerHp:h.playerHp,
+    playerDown:h.playerDown||0,
+    playerSink:h.playerSinking?Math.max(0,Math.min(1,1-(h.playerDown||0)/SINK_T)):0
   };
 }
 
 function returnToPort(run){
   var b=run.st.boats[0];
-  b.x=run.port.x;
-  b.y=run.port.y;
+  // A step north-east of the buoy center, still inside the banking ring,
+  // so the west-shore pier is not on the chase camera's sail-out line.
+  b.x=run.port.x+1.6;
+  b.y=run.port.y-2.4;
   b.vx=0;b.vy=0;b.sp=0;
   b.hd=Math.PI;
   b.grounded=false;
@@ -190,8 +197,15 @@ function hurt(run,target,dmg){
   var h=run.heist;
   h.flash=0.18;
   if(target==='player'){
+    if(h.playerSinking)return;
     h.playerHp=Math.max(0,h.playerHp-dmg);
     run.events.push({type:'hullHit',who:'player',dmg:dmg,hp:h.playerHp});
+    if(h.playerHp<=0){
+      h.playerHp=0;
+      h.playerSinking=true;
+      h.playerDown=SINK_T;
+      run.events.push({type:'playerSunk',tide:h.tide,echoes:h.echoes.length});
+    }
     return;
   }
   if(target==='gun'){
@@ -376,6 +390,13 @@ function post(run,dt){
   moveGun(run,dt);
   broadsides(run,dt);
   stepShots(run,dt);
+  if(h.playerSinking){
+    h.playerDown-=dt;
+    if(h.playerDown<=0){
+      finishSink(run);
+      return;
+    }
+  }
   updateGate(run,dt);
   updateVault(run);
   h.acc+=dt;
@@ -383,6 +404,7 @@ function post(run,dt){
     h.acc=0;
     pushSample(run);
   }
+  if(h.playerSinking){writeView(run);return}
   if(h.time>=h.period){
     if(h.tide<h.max){
       nextTide(run);
@@ -394,6 +416,25 @@ function post(run,dt){
       run.events.push({type:'lastTide',tide:h.tide});
     }
   }
+  writeView(run);
+}
+
+function finishSink(run){
+  var h=run.heist;
+  var kept=h.echoes.length;
+  var tide=h.tide;
+  h.playerDown=0;
+  h.playerSinking=false;
+  h.recording=[];
+  h.recShots=[];
+  h.acc=0;
+  h.time=0;
+  h.lastPing=false;
+  h.treasure=false;
+  h.vaultTaken=false;
+  resetCombat(run);
+  returnToPort(run);
+  run.events.push({type:'sunkRedo',tide:tide,echoes:kept});
   writeView(run);
 }
 
@@ -500,7 +541,9 @@ function snapshot(run){
     won:!!h.won,
     star:h.star,
     tidesUsed:h.tidesUsed,
-    playerHp:h.playerHp
+    playerHp:h.playerHp,
+    playerDown:h.playerDown||0,
+    sinking:!!h.playerSinking
   };
 }
 

@@ -301,7 +301,9 @@ var SHORE_ROCKS=[
 
 function obstaclesFor(level,core){
   var h=harborOf(level,core);
-  var z=h.y-0.2;
+  // Keep this footprint identical to makeDock in scene.js. The pier is
+  // pulled onto the west shore, south of the sail-out lane.
+  var z=h.y+3.6;
   var rocks=[];
   var src=(level&&level.rocks&&level.rocks.length)?level.rocks:SHORE_ROCKS;
   for(var i=0;i<src.length;i++){
@@ -310,7 +312,7 @@ function obstaclesFor(level,core){
     rocks.push({x:p[0],z:p[1],r:rad});
   }
   return {
-    dock:{x0:h.x-14,x1:h.x-1.5,z0:z-1.22,z1:z+1.22},
+    dock:{x0:h.x-22,x1:h.x-15,z0:z-1.22,z1:z+1.22},
     rocks:rocks
   };
 }
@@ -680,6 +682,7 @@ function step(run,input,dt,core,level){
   if(!(dt>0))return [];
   dt=Math.min(0.05,dt);
   input=input||{};
+  if(run.heist&&run.heist.playerDown>0)input={throttle:0,steer:0,boost:false};
   core.step(level,run.st,dt);
   syncCycle(run,level);
   syncPhase(run);

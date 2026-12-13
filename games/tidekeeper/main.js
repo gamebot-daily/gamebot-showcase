@@ -301,6 +301,9 @@ function handleEvents(events) {
       audio.boom();
     } else if (ev.type === 'hullHit') {
       audio.knock();
+    } else if (ev.type === 'playerSunk') {
+      audio.splash();
+      showToast('Sunk! Redoing tide', 2.4);
     } else if (ev.type === 'sink') {
       audio.boom();
       showToast(ev.who === 'gun' ? 'Gunboat sunk' : 'Echo halted', 1.6);
@@ -335,6 +338,7 @@ function readInput() {
   const pulse = surgePulse;
   surgePulse = false;
   if (modalOpen()) return { throttle: 0, steer: 0, boost: false };
+  if (run && run.heist && run.heist.playerDown > 0) return { throttle: 0, steer: 0, boost: false };
   const boost = !!(keys[' '] || keys['shift'] || surgeHeld || pulse);
   if (stick.on) {
     return { throttle: stick.y, steer: stick.x, boost: boost };
@@ -1004,7 +1008,9 @@ window.TK = {
     view.render();
     return spec;
   },
-  hudAudit: () => hudAudit()
+  hudAudit: () => hudAudit(),
+  echoFade: () => view.echoFade(),
+  occluded: () => view.occluded()
 };
 
 requestAnimationFrame(frame);
@@ -1091,7 +1097,7 @@ function makeAudio() {
       partial(freq * 2.01, when || 0, dur * 0.35, peak * 0.12, 'triangle');
     } catch (e) {}
   }
-  const counts = { tide: 0, wreck: 0, near: 0, chain: 0, cannon: 0, hit: 0 };
+  const counts = { tide: 0, wreck: 0, near: 0, chain: 0, cannon: 0, hit: 0, splash: 0 };
   function tone(freq, when, dur, peak, type) {
     unlock();
     if (!ac || muted) return;
@@ -1178,6 +1184,36 @@ function makeAudio() {
       counts.hit++;
       tone(110, 0, 0.07, 0.03, 'triangle');
     },
-    counts() { return { tide: counts.tide, wreck: counts.wreck, near: counts.near, chain: counts.chain, cannon: counts.cannon, hit: counts.hit }; }
+    splash() {
+      counts.splash++;
+      unlock();
+      if (!ac || muted) return;
+      try {
+        const t0 = ac.currentTime;
+        const o = ac.createOscillator();
+        const gn = ac.createGain();
+        o.type = 'sine';
+        o.frequency.setValueAtTime(220, t0);
+        o.frequency.exponentialRampToValueAtTime(48, t0 + 0.42);
+        gn.gain.setValueAtTime(0.0001, t0);
+        gn.gain.exponentialRampToValueAtTime(0.14, t0 + 0.03);
+        gn.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.5);
+        const len = (ac.sampleRate * 0.28) | 0;
+        const buf = ac.createBuffer(1, len, ac.sampleRate);
+        const d = buf.getChannelData(0);
+        for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 0.6);
+        const n = ac.createBufferSource();
+        n.buffer = buf;
+        const bp = ac.createBiquadFilter();
+        bp.type = 'bandpass';
+        bp.frequency.value = 280;
+        const ng = ac.createGain();
+        ng.gain.value = 0.28;
+        n.connect(bp); bp.connect(ng); ng.connect(master);
+        o.connect(gn); gn.connect(master);
+        o.start(t0); o.stop(t0 + 0.55); n.start(t0);
+      } catch (e) {}
+    },
+    counts() { return { tide: counts.tide, wreck: counts.wreck, near: counts.near, chain: counts.chain, cannon: counts.cannon, hit: counts.hit, splash: counts.splash }; }
   };
 }
