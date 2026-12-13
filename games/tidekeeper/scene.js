@@ -1,4 +1,4 @@
-/* Tidekeeper 3D bay (tk-sail5).
+/* Tidekeeper 3D bay (tk-sail6).
    The sim owns the tide plane. This view samples it into the terrain and the
    water, locks the hull to that surface, and follows the boat you steer.
    Props sit on the drawn terrain triangles, not the analytical height.
@@ -111,6 +111,11 @@ export function createView(canvas, core) {
   scene.add(stars);
   const sunOrb = buildOrb(0xfff4c8, 2.15, glowTexture(255, 214, 140), 4.4);
   const moonOrb = buildOrb(0xfff7e4, 1.7, glowTexture(220, 230, 255), 3.6);
+  // The chase camera looks down at the bay, so the old horizon discs land on
+  // the water ahead of the boat. Keep the groups: placeBody still parks them
+  // for the sky gradient, moon fill, and water shader directions.
+  sunOrb.visible = false;
+  moonOrb.visible = false;
   scene.add(sunOrb, moonOrb);
 
   const scratch = { bed: 0, sand: 0, extra: 0, ground: 0, eta: 0, u: 0, v: 0, visual: 0, surface: 0, depth: 0 };
@@ -2753,8 +2758,9 @@ function placeBody(group, s, side, camera, cam, viewW, viewH, terrainMesh) {
   _dir.copy(_eye).sub(camera.position);
   if (_dir.lengthSq() < 1e-8) _dir.set(0, 0.2, -1);
   _dir.normalize();
-  // The far shore is fogged into the sky, so a disc only shows if it sits in
-  // front of that ground. Near the horizon it drops behind the headland.
+  // Distance still follows the old screen arc so sun and moon directions for
+  // the sky and the water shader stay put. That arc now falls on the water
+  // in front of the boat, so the discs stay hidden.
   let hitD = 2000;
   if (terrainMesh) {
     _raycaster.set(camera.position, _dir);
@@ -2762,17 +2768,14 @@ function placeBody(group, s, side, camera, cam, viewW, viewH, terrainMesh) {
     const hits = _raycaster.intersectObject(terrainMesh, false);
     if (hits.length) hitD = hits[0].distance;
   }
-  // Below the horizon the disc sits behind the headland. In the open sky it
-  // stays in front of the fogged shore so the arc stays readable.
   let dist;
   if (arc.buried && hitD < 420) {
     dist = hitD + (arc.lift < 0.05 ? 18 : 3);
-    group.visible = arc.lift > 0.045;
   } else {
     dist = Math.min(128, Math.max(68, hitD * 0.62));
     if (dist > hitD - 12) dist = Math.max(56, hitD - 16);
-    group.visible = true;
   }
+  group.visible = false;
   group.position.copy(camera.position).addScaledVector(_dir, dist);
   const vFov = camera.fov * Math.PI / 180;
   const baseR = side > 0 ? 2.15 : 1.7;
