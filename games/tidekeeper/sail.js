@@ -93,6 +93,39 @@ function tierOf(saved,key){
   return n;
 }
 
+function depletedMap(saved){
+  var src=saved&&saved.depleted;
+  var out={};
+  if(!src)return out;
+  for(var k in src){
+    if(!Object.prototype.hasOwnProperty.call(src,k))continue;
+    var list=src[k];
+    if(!list||!list.length)continue;
+    var bay=[];
+    for(var i=0;i<list.length;i++){
+      var it=list[i];
+      if(!it||it.id==null)continue;
+      bay.push({id:String(it.id),gone:isFinite(it.gone)?it.gone|0:-1});
+    }
+    if(bay.length)out[String(k|0)]=bay;
+  }
+  return out;
+}
+function applyDepleted(run){
+  var list=run.depleted[String(run.bay|0)];
+  if(!list)return;
+  for(var i=0;i<list.length;i++){
+    var rec=list[i];
+    for(var j=0;j<run.loot.length;j++){
+      var it=run.loot[j];
+      if(it.kind!=='crate'||String(it.id)!==rec.id)continue;
+      it.alive=false;
+      it.flying=false;
+      it.flyT=0;
+      it.goneCycle=rec.gone;
+    }
+  }
+}
 function chartsOf(saved){
   var out=[1,0,0,0];
   var src=saved&&saved.charts;
@@ -142,7 +175,8 @@ function create(level,core,saved){
     fullPing:false,
     events:[],
     bay:level.index==null?0:level.index|0,
-    charts:chartsOf(saved)
+    charts:chartsOf(saved),
+    depleted:depletedMap(saved)
   };
   if(!run.charts[run.bay])run.charts[run.bay]=1;
   if(run.milestone)run.earned=Math.max(run.earned,GOAL);
@@ -166,6 +200,7 @@ function create(level,core,saved){
   run.obstacles=obstaclesFor(level,core);
   if(isFinite(saved.tideT))applyClock(run,level,core,saved.tideT);
   else {markWreck(run);syncHot(run,true)}
+  applyDepleted(run);
   refreshDraft(run);
   publish(run);
   return run;
@@ -715,8 +750,26 @@ function snapshot(run){
     bay:run.bay|0,
     charts:(run.charts||[1,0,0,0]).slice(),
     hold:run.hold.map(function(h){return{kind:h.kind,value:h.value|0}}),
-    tideT:run.st.t
+    tideT:run.st.t,
+    depleted:depletedOf(run)
   };
+}
+function depletedOf(run){
+  var map={};
+  var src=run.depleted||{};
+  var bay=String(run.bay|0);
+  for(var k in src){
+    if(!Object.prototype.hasOwnProperty.call(src,k)||String(k)===bay)continue;
+    if(src[k]&&src[k].length)map[String(k)]=src[k];
+  }
+  var mine=[];
+  for(var i=0;i<run.loot.length;i++){
+    var it=run.loot[i];
+    if(it.kind==='crate'&&!it.alive)mine.push({id:it.id,gone:it.goneCycle|0});
+  }
+  if(mine.length)map[bay]=mine;
+  run.depleted=map;
+  return map;
 }
 function recompute(run){
   refreshDraft(run);

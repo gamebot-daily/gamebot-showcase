@@ -488,29 +488,45 @@ bootRun(saved);
 $('boot').hidden = true;
 
 $('home').addEventListener('click', onHome);
+let surgeId = null;
 function armSurge(e) {
-  if (e && e.preventDefault) e.preventDefault();
+  if (e && e.cancelable && e.preventDefault) e.preventDefault();
   surgeHeld = true;
   surgePulse = true;
+  surgeId = e && e.pointerId != null ? e.pointerId : null;
   audio.unlock();
+}
+function endSurge(e) {
+  if (surgeId != null && e && e.pointerId != null && e.pointerId !== surgeId) return;
+  surgeHeld = false;
+  surgeId = null;
 }
 $('surge').addEventListener('pointerdown', armSurge);
 $('surge').addEventListener('click', () => { surgePulse = true; audio.unlock(); });
-function endSurge() { surgeHeld = false; }
 window.addEventListener('pointerup', endSurge);
 window.addEventListener('pointercancel', endSurge);
-window.addEventListener('pagehide', () => { if (run && !window.__tkHoldSave) persist(); });
+function flushSave() { if (run && !window.__tkHoldSave) persist(); }
+window.addEventListener('pagehide', flushSave);
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'hidden') flushSave();
+});
 $('yard').addEventListener('click', () => { audio.unlock(); openCard(); });
 $('close').addEventListener('click', () => { audio.tap(); closeCard(); });
 $('reset').addEventListener('click', onReset);
 $('card').addEventListener('pointerdown', (e) => { if (e.target.id === 'card') closeCard(); });
+function paintMute() {
+  const muted = !!audio.muted;
+  $('mute').classList.toggle('off', muted);
+  $('mute').setAttribute('aria-pressed', muted ? 'true' : 'false');
+  $('mute').setAttribute('aria-label', muted ? 'Sound off' : 'Sound');
+  $('mute').title = muted ? 'Sound off' : 'Sound';
+}
 $('mute').addEventListener('click', () => {
   audio.unlock();
   audio.toggle();
-  $('mute').classList.toggle('off', audio.muted);
-  $('mute').setAttribute('aria-pressed', audio.muted ? 'true' : 'false');
+  paintMute();
 });
-$('mute').classList.toggle('off', audio.muted);
+paintMute();
 
 window.addEventListener('keydown', (e) => {
   const k = e.key.toLowerCase();
@@ -526,6 +542,7 @@ function uiTarget(e) {
 }
 window.addEventListener('pointerdown', (e) => {
   audio.unlock();
+  if (stick.on) return;
   if (uiTarget(e)) return;
   if (e.pointerType === 'mouse') return;
   if (e.button != null && e.button !== 0) return;
