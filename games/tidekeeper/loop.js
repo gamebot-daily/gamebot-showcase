@@ -1,5 +1,6 @@
-/* Tide-loop for Harbor Shallows (tk-loop1): record a tide, replay it as a
-   golden Echo, hold the sea-chain crank, and sail the next tide through. */
+/* Tide-loop for Harbor Shallows (tk-loop2): record a tide, replay it as a
+   golden Echo, hold the sea-chain crank, and sail the next tide through.
+   Two patrol gunboats each chase the nearest living ship. */
 var TKLoop=(function(){
 var ECHO_HP=78,GUN_HP=72,PLAYER_HP=100,SINK_T=0.72;
 var BROAD_DMG=24,GUN_DMG=16;
@@ -57,12 +58,21 @@ function sampleAt(samples,t){
   return last;
 }
 
+function routesOf(layout){
+  if(layout.patrols&&layout.patrols.length)return layout.patrols;
+  return [layout.patrol];
+}
+
 function resetCombat(run){
-  var h=run.heist,p=h.layout.patrol;
-  h.gun={
-    x:p.x,z:p.z,hd:Math.PI,hp:GUN_HP,max:GUN_HP,
-    alive:true,cool:0.35,sink:0,ping:0,target:null
-  };
+  var h=run.heist;
+  var routes=routesOf(h.layout);
+  h.guns=routes.map(function(p,i){
+    return {
+      x:p.x,z:p.z,hd:Math.PI,hp:GUN_HP,max:GUN_HP,
+      alive:true,cool:0.35+i*0.18,sink:0,ping:0,target:null,route:p
+    };
+  });
+  h.gun=h.guns[0];
   h.playerHp=PLAYER_HP;
   h.playerCool=0;
   h.playerDown=0;
@@ -127,10 +137,8 @@ function writeView(run){
         sunk:!!live.sunk,samples:e.samples,shots:e.shots
       };
     }),
-    gun:{
-      x:h.gun.x,z:h.gun.z,hd:h.gun.hd,hp:h.gun.hp,max:h.gun.max,
-      alive:!!h.gun.alive,sink:h.gun.sink||0,target:h.gun.target
-    },
+    guns:h.guns.map(gunView),
+    gun:gunView(h.guns[0]),
     shots:h.shots.map(function(s){
       return {x0:s.x0,z0:s.z0,x1:s.x1,z1:s.z1,t:s.t,dur:s.dur,done:!!s.done,who:s.who,hit:!!s.hit};
     }),
@@ -140,6 +148,13 @@ function writeView(run){
     playerHp:h.playerHp,
     playerDown:h.playerDown||0,
     playerSink:h.playerSinking?Math.max(0,Math.min(1,1-(h.playerDown||0)/SINK_T)):0
+  };
+}
+
+function gunView(g){
+  return {
+    x:g.x,z:g.z,hd:g.hd,hp:g.hp,max:g.max,
+    alive:!!g.alive,sink:g.sink||0,target:g.target
   };
 }
 
@@ -208,14 +223,15 @@ function hurt(run,target,dmg){
     }
     return;
   }
-  if(target==='gun'){
-    var g=h.gun;
-    if(!g.alive)return;
+  if(target&&target.indexOf('gun')===0){
+    var gi=target==='gun'?0:+target.slice(3);
+    var g=h.guns[gi];
+    if(!g||!g.alive)return;
     g.hp-=dmg;
-    run.events.push({type:'hullHit',who:'gun',dmg:dmg,hp:Math.max(0,g.hp)});
+    run.events.push({type:'hullHit',who:'gun'+gi,dmg:dmg,hp:Math.max(0,g.hp)});
     if(g.hp<=0){
       g.hp=0;g.alive=false;g.sink=0;
-      run.events.push({type:'sink',who:'gun'});
+      run.events.push({type:'sink',who:'gun'+gi});
     }
     return;
   }
@@ -243,60 +259,87 @@ function moveEchoes(run){
   }
 }
 
-function moveGun(run,dt){
-  var h=run.heist,g=h.gun;
-  if(!g.alive){g.sink+=dt;return}
+function settleCraft(run,body,dt,scale){
+  if(!window.TKSail||!TKSail.nudge)return;
+  TKSail.nudge(run,body,dt,window.TKCore,scale);
+}
+
+function moveGuns(run,dt){
+  var h=run.heist;
   var list=living(run);
-  var target=null,best=1e9;
-  for(var i=0;i<list.length;i++){
-    var d=hypot(list[i].x-g.x,list[i].z-g.z);
-    if(d<best){best=d;target=list[i]}
-  }
-  if(target&&best<42){
-    g.target=target.id;
-    var want=Math.atan2(target.x-g.x,target.z-g.z);
-    g.hd=steerTo(g.hd,want,dt,1.6);
-    if(best>17.5){
-      g.x+=Math.sin(g.hd)*4.6*dt;
-      g.z+=Math.cos(g.hd)*4.6*dt;
-    }else if(best<6.5){
-      g.x-=Math.sin(g.hd)*3.4*dt;
-      g.z-=Math.cos(g.hd)*3.4*dt;
+  var maxX=(window.TKCore?TKCore.C*TKCore.DX:180)-4;
+  var maxZ=(window.TKCore?TKCore.R*TKCore.DX:220)-4;
+  var gunScale=window.TKSail&&TKSail.GUN_SCALE?TKSail.GUN_SCALE:0.9;
+  for(var gi=0;gi<h.guns.length;gi++){
+    var g=h.guns[gi];
+    if(!g.alive){g.sink+=dt;continue}
+    var target=null,best=1e9;
+    for(var i=0;i<list.length;i++){
+      var d=hypot(list[i].x-g.x,list[i].z-g.z);
+      if(d<best){best=d;target=list[i]}
     }
-    if(g.cool<=0&&best<GUN_DIST&&best>2.5){
-      g.cool=GUN_CD;
-      fire(run,'gun',g.x,g.z,g.hd,target.id,target.x,target.z,GUN_DMG);
+    if(target&&best<42){
+      g.target=target.id;
+      var want=Math.atan2(target.x-g.x,target.z-g.z);
+      g.hd=steerTo(g.hd,want,dt,1.6);
+      if(best>17.5){
+        g.x+=Math.sin(g.hd)*4.6*dt;
+        g.z+=Math.cos(g.hd)*4.6*dt;
+      }else if(best<6.5){
+        g.x-=Math.sin(g.hd)*3.4*dt;
+        g.z-=Math.cos(g.hd)*3.4*dt;
+      }
+      if(g.cool<=0&&best<GUN_DIST&&best>2.5){
+        g.cool=GUN_CD;
+        fire(run,'gun'+gi,g.x,g.z,g.hd,target.id,target.x,target.z,GUN_DMG);
+      }
+    }else{
+      g.target=null;
+      var p=g.route;
+      var goal=g.ping?{x:p.x,z:p.z}:{x:p.x2,z:p.z2};
+      var dx=goal.x-g.x,dz=goal.z-g.z;
+      if(hypot(dx,dz)<1.3)g.ping=g.ping?0:1;
+      g.hd=steerTo(g.hd,Math.atan2(dx,dz),dt,0.9);
+      g.x+=Math.sin(g.hd)*3.5*dt;
+      g.z+=Math.cos(g.hd)*3.5*dt;
     }
-  }else{
-    g.target=null;
-    var p=h.layout.patrol;
-    var goal=g.ping?{x:p.x,z:p.z}:{x:p.x2,z:p.z2};
-    var dx=goal.x-g.x,dz=goal.z-g.z;
-    if(hypot(dx,dz)<1.3)g.ping=g.ping?0:1;
-    g.hd=steerTo(g.hd,Math.atan2(dx,dz),dt,0.9);
-    g.x+=Math.sin(g.hd)*3.5*dt;
-    g.z+=Math.cos(g.hd)*3.5*dt;
+    if(g.cool>0)g.cool-=dt;
+    var body={x:g.x,y:g.z,vx:0,vy:0,hd:g.hd};
+    settleCraft(run,body,dt,gunScale);
+    g.x=clamp(body.x,4,maxX);
+    g.z=clamp(body.y,4,maxZ);
+    g.hd=body.hd;
   }
-  if(g.cool>0)g.cool-=dt;
-  g.x=clamp(g.x,6,74);
-  g.z=clamp(g.z,8,96);
+  h.gun=h.guns[0];
+}
+
+function nearestGun(run,x,z){
+  var guns=run.heist.guns,best=null,bd=1e9,id=null;
+  for(var i=0;i<guns.length;i++){
+    if(!guns[i].alive)continue;
+    var d=hypot(guns[i].x-x,guns[i].z-z);
+    if(d<bd){bd=d;best=guns[i];id='gun'+i}
+  }
+  return best?{gun:best,id:id,dist:bd}:null;
 }
 
 function broadsides(run,dt){
-  var h=run.heist,g=h.gun;
-  if(!g||!g.alive)return;
+  var h=run.heist;
+  if(!h.guns||!h.guns.length)return;
   if(h.playerCool>0)h.playerCool-=dt;
   for(var i=0;i<h.live.length;i++)if(h.live[i].cool>0)h.live[i].cool-=dt;
   var ships=living(run);
   for(var s=0;s<ships.length;s++){
     var ship=ships[s];
+    var near=nearestGun(run,ship.x,ship.z);
+    if(!near)continue;
     var cool=ship.i<0?h.playerCool:h.live[ship.i].cool;
-    var rel=sideOf(ship.x,ship.z,ship.hd,g.x,g.z);
+    var rel=sideOf(ship.x,ship.z,ship.hd,near.gun.x,near.gun.z);
     if(!rel||cool>0)continue;
     if(rel.dist<BROAD_DIST&&rel.dist>2.2&&rel.beam<0.72){
       if(ship.i<0)h.playerCool=BROAD_CD;
       else h.live[ship.i].cool=BROAD_CD;
-      fire(run,ship.id,ship.x,ship.z,ship.hd,'gun',g.x,g.z,BROAD_DMG);
+      fire(run,ship.id,ship.x,ship.z,ship.hd,near.id,near.gun.x,near.gun.z,BROAD_DMG);
     }
   }
 }
@@ -387,7 +430,7 @@ function post(run,dt){
   h.time+=dt;
   if(h.flash>0)h.flash-=dt;
   moveEchoes(run);
-  moveGun(run,dt);
+  moveGuns(run,dt);
   broadsides(run,dt);
   stepShots(run,dt);
   if(h.playerSinking){
@@ -493,16 +536,62 @@ function reset(run){
   return {ok:true,tide:1,echoes:0};
 }
 
-function placeGun(run,x,z,hd){
+function placeGun(run,x,z,hd,index){
   var h=run.heist;
-  if(!h||!h.gun)return null;
-  h.gun.x=x;
-  h.gun.z=z;
-  if(hd!=null)h.gun.hd=hd;
-  h.gun.alive=h.gun.hp>0;
-  h.gun.sink=0;
+  var gi=index|0;
+  if(!h||!h.guns||!h.guns[gi])return null;
+  var g=h.guns[gi];
+  g.x=x;
+  g.z=z;
+  if(hd!=null)g.hd=hd;
+  g.alive=g.hp>0;
+  g.sink=0;
+  h.gun=h.guns[0];
   writeView(run);
-  return {x:h.gun.x,z:h.gun.z,hp:h.gun.hp,alive:h.gun.alive};
+  return {x:g.x,z:g.z,hp:g.hp,alive:g.alive,index:gi};
+}
+
+function forceGunboatSink(run,target){
+  var h=run.heist;
+  if(!h||!h.guns)return {ok:false,reason:'off'};
+  var id,tx,tz,hp,echoI=-1;
+  if(target==='player'){
+    var b=run.st.boats[0];
+    id='player';tx=b.x;tz=b.y;hp=h.playerHp;
+  }else{
+    echoI=target|0;
+    var e=h.live[echoI];
+    if(!e||e.sunk)return {ok:false,reason:'echo'};
+    id='echo'+echoI;tx=e.x;tz=e.z;hp=e.hp;
+  }
+  var gun=null,gi=-1,best=1e9;
+  for(var g=0;g<h.guns.length;g++){
+    if(!h.guns[g].alive)continue;
+    var d=hypot(h.guns[g].x-tx,h.guns[g].z-tz);
+    if(d<best){best=d;gun=h.guns[g];gi=g}
+  }
+  if(!gun)return {ok:false,reason:'gun'};
+  var dmg=Math.max(1,hp);
+  fire(run,'gun'+gi,gun.x,gun.z,Math.atan2(tx-gun.x,tz-gun.z),id,tx,tz,dmg);
+  var shot=h.shots[h.shots.length-1];
+  shot.t=shot.dur;shot.done=true;shot.hit=true;
+  hurt(run,id,dmg);
+  writeView(run);
+  var sunk=id==='player'?h.playerHp<=0:!!(h.live[echoI]&&h.live[echoI].sunk);
+  return {ok:true,target:id,gun:gi,sunk:sunk,hp:id==='player'?h.playerHp:h.live[echoI].hp};
+}
+
+function placeEcho(run,index,x,z,hd){
+  var h=run.heist;
+  if(!h)return null;
+  var i=index|0;
+  if(!h.live[i])return null;
+  h.live[i].x=x;
+  h.live[i].z=z;
+  if(hd!=null)h.live[i].hd=hd;
+  h.live[i].sunk=false;
+  writeView(run);
+  return {x:x,z:z,hd:h.live[i].hd,i:i};
 }
 
 function snapshot(run){
@@ -531,9 +620,16 @@ function snapshot(run){
     blocking:!!h.blocking,
     held:!!h.held,
     holders:h.holders.slice(),
+    guns:h.guns.map(function(g,i){
+      return {
+        i:i,x:g.x,z:g.z,hd:g.hd,
+        hp:g.hp,max:g.max,alive:!!g.alive,target:g.target,
+        route:g.route
+      };
+    }),
     gun:{
-      x:h.gun.x,z:h.gun.z,hd:h.gun.hd,
-      hp:h.gun.hp,max:h.gun.max,alive:!!h.gun.alive,target:h.gun.target
+      x:h.guns[0].x,z:h.guns[0].z,hd:h.guns[0].hd,
+      hp:h.guns[0].hp,max:h.guns[0].max,alive:!!h.guns[0].alive,target:h.guns[0].target
     },
     shots:h.shots.map(function(s){return {who:s.who,t:s.t,done:!!s.done,hit:!!s.hit}}),
     vaultTaken:!!h.vaultTaken,
@@ -550,7 +646,7 @@ function snapshot(run){
 return {
   attach:attach,pre:pre,post:post,
   nextTide:nextTide,redo:redo,reset:reset,
-  placeGun:placeGun,snapshot:snapshot,
+  placeGun:placeGun,placeEcho:placeEcho,forceGunboatSink:forceGunboatSink,snapshot:snapshot,
   ECHO_HP:ECHO_HP,GUN_HP:GUN_HP
 };
 })();

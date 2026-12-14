@@ -1,9 +1,9 @@
-/* Four sailing charts. The grid is 20 by 26 cells, 4 units each.
+/* Four sailing charts. The grid is 45 by 55 cells, 4 units each (180 by 220).
    Low rows are north. Water deeper than the tide reads as sea.
-   Harbor Shallows is the original Lumen Bay map, unchanged.
-   The other three are separate coasts on the same tide plane. */
+   Harbor Shallows fills the grid. The other three keep their original
+   coasts in the northwest corner; the rest of those charts is high ground. */
 var TK_LEVELS=(function(){
-var C=20,R=26,N=C*R;
+var C=45,R=55,N=C*R;
 
 function idx(c,r){return r*C+c}
 
@@ -66,7 +66,10 @@ function finish(def,M){
     rockTint:def.rockTint||null,
     sunLo:def.sunLo,
     sunHi:def.sunHi,
-    heist:def.heist||null
+    heist:def.heist||null,
+    arches:def.arches||null,
+    cols:C,rows:R,
+    islands:def.islands||0
   };
 }
 
@@ -74,6 +77,34 @@ function wx(c){return (c+0.5)*4}
 function wz(r){return (r+0.5)*4}
 function rockAt(c,r,sx,sy){return [wx(c),wz(r),sx,sy]}
 function visualAt(c,r,sx,sy,sz){return [wx(c),wz(r),sx,sy,sz]}
+/* Raise a noisy mound. Distance is warped so the shore wiggles, and the
+   bed steps down through beach, shoal, and shelf instead of a cliff. */
+function rise(M,c,r,bed){
+  if(c<0||r<0||c>=C||r>=R)return;
+  if(M.harbor[idx(c,r)])return;
+  if(c>=22&&c<=24)return;
+  var i=idx(c,r);
+  if(M.bed[i]>=bed)return;
+  setCell(M,c,r,bed,0);
+}
+function blob(M,cx,cz,rx,ry,top,seed){
+  var c0=Math.floor(cx-rx-2.4),c1=Math.ceil(cx+rx+2.4);
+  var r0=Math.floor(cz-ry-2.4),r1=Math.ceil(cz+ry+2.4);
+  for(var r=r0;r<=r1;r++)for(var c=c0;c<=c1;c++){
+    var dx=(c+0.5-cx)/rx,dz=(r+0.5-cz)/ry;
+    var ang=Math.atan2(dz,dx);
+    var wob=0.76+0.16*Math.sin(ang*3+seed)+0.1*Math.sin(ang*7+seed*1.6);
+    var d=Math.sqrt(dx*dx+dz*dz)/wob;
+    var bed=0;
+    if(d<0.38)bed=top;
+    else if(d<0.58)bed=top*0.74+0.35;
+    else if(d<0.78)bed=top*0.5+0.2;
+    else if(d<0.98)bed=Math.max(2.45,top*0.32);
+    else if(d<1.18)bed=2.4;
+    else continue;
+    rise(M,c,r,bed);
+  }
+}
 
 /* Southern cove, dock shore, and ocean mouth. Shared by the later charts
    so every boat still ties up on the same kind of home ring. */
@@ -92,91 +123,123 @@ function paintHome(M){
   paint(M,8,11,24,25,1.12,0,'ocean');
 }
 
-/* North lagoon sits behind a reef. The east gut is the long way in.
-   The straight road north from the cove is open water until that reef.
-   Sandbars on either hand carry the wrecks. */
+/* Big Harbor. Port sits in the south, the crank buoy is mid-bay, and the
+   sea-chain plus vault close the far north. Three islands and a west cove
+   split the water into routes. A straight line near x=94 stays between the
+   two gunboat patrols; the side channels pass closer to them. */
 function lumen(){
   var M=emptyMap();
-  paint(M,0,19,0,0,13.95,0);
-  paint(M,0,19,1,1,11.7,0.04);
-  paint(M,3,16,1,1,11.35,0.05);
+  paint(M,4,41,3,46,1.62,0);
+  paint(M,22,25,8,41,1.48,0);
 
-  paint(M,0,3,1,10,11.45,0.04);
-  paint(M,1,2,3,6,12.6,0);
+  // South shore and the west bank the pier sits on.
+  paint(M,0,19,43,54,11.35,0.05);
+  paint(M,1,5,44,50,12.25,0);
+  paint(M,27,44,47,54,11.4,0.04);
+  paint(M,0,44,0,2,13.6,0);
+  paint(M,0,3,0,54,12.5,0);
+  paint(M,42,44,0,54,12.4,0);
 
-  paint(M,18,19,1,17,11.55,0.04);
-  paint(M,18,19,3,6,12.5,0);
+  // North fort wall. The gap is the only way into the vault basin.
+  paint(M,4,9,10,12,12.15,0);
+  paint(M,31,41,10,12,12.05,0);
+  paint(M,6,36,3,9,1.55,0);
 
-  paint(M,4,14,2,6,1.7,0);
-  paint(M,15,17,2,11,1.66,0);
-  paint(M,3,14,7,8,5.82,0);
+  paint(M,20,26,42,46,1.84,0,'harbor');
+  paint(M,21,25,41,41,1.7,0);
 
-  paint(M,2,17,9,17,1.7,0);
-  paint(M,13,13,11,11,12.3,0);
-  paint(M,6,8,12,14,12.2,0);
-  paint(M,2,4,14,15,4.7,0);
-  paint(M,14,17,15,16,5.05,0);
+  // Three islands and the west spit. Shoulders fall off into the water
+  // so the shore is a beach, and the radius wobbles so it is not a box.
+  blob(M,9.2,33.0,4.4,3.9,11.25,1.1);
+  blob(M,34.2,25.8,4.0,3.5,11.05,2.6);
+  blob(M,29.6,17.0,3.3,2.9,10.95,3.4);
+  blob(M,5.2,25.2,2.6,1.35,10.55,4.7);
+  // Mid-bay shoals off the straight run home: a wreck bar, a cache, a rock arch.
+  blob(M,20.0,25.0,2.3,1.9,5.6,6.2);
+  blob(M,27.0,23.0,2.4,1.9,5.7,7.4);
+  blob(M,18.6,19.5,2.0,1.6,6.7,8.1);
 
-  paint(M,0,1,9,16,8.5,0.16);
-  paint(M,7,12,18,21,1.86,0,'harbor');
-  paint(M,7,13,17,17,1.78,0);
-
-  paint(M,0,6,17,24,11.2,0.05);
-  paint(M,1,4,18,21,12.4,0);
-  paint(M,5,6,19,21,9.55,0.12);
-
-  paint(M,14,19,18,24,11.25,0.05);
-  paint(M,15,18,19,22,12.35,0);
-  paint(M,13,13,18,21,8.65,0.18);
-
-  paint(M,7,13,22,23,8.4,0.22);
-  paint(M,0,19,24,25,13.95,0);
-  paint(M,8,11,24,25,1.12,0,'ocean');
+  paint(M,22,25,53,54,1.15,0,'ocean');
 
   return finish({
     name:'Lumen Bay',
     title:'Harbor Shallows',
-    blurb:'Starter salvage. Low tide bares the wrecks.',
+    blurb:'A wide bay. Two tides is a gold star if the line stays clean.',
     unlock:0,
     mood:'day',
+    islands:3,
     goal:'Sail, salvage, upgrade',
-    hint:'Hold the crank buoy with one tide. The next tide sails the open chain, takes the vault, and beats the gunboat home.',
+    hint:'Hold the crank buoy with one tide. The next tide sails the open chain, takes the vault, and beats the gunboats home.',
     heist:{
-      period:35,
+      period:55,
       tides:4,
-      gate:{x0:58,x1:76,z:32,half:1.4},
-      crank:{x:46,z:48,r:6.4},
-      vault:{x:40,z:20,r:3.6},
-      patrol:{x:66,z:54,x2:72,z:46}
+      gate:{x0:40,x1:124,z:46,half:2},
+      crank:{x:78,z:116,r:7.2},
+      vault:{x:94,z:30,r:4.5},
+      patrol:{x:40,z:100,x2:46,z2:68},
+      patrols:[
+        {x:40,z:100,x2:46,z2:68},
+        {x:150,z:128,x2:162,z2:78}
+      ]
     },
     base:5.85,Am:1.35,As:0,moon:0,sun:0.24,par:0,draft:1.08,
     sail:true,tideMid:5.85,tideAmp:1.35,tidePeriod:52,tideLead:2,portRadius:6,
-    boats:[{c:10,r:17}],
+    boats:[{c:23,r:44}],
     marks:[
-      {kind:'light',c:2,r:20},
-      {kind:'cottage',c:16,r:20},
-      {kind:'cottage',c:2,r:4},
-      {kind:'staff',c:6,r:20},
-      {kind:'tree',c:2,r:5},
-      {kind:'tree',c:7,r:13},
-      {kind:'tree',c:13,r:11},
-      {kind:'tree',c:18,r:4},
-      {kind:'tree',c:3,r:19},
-      {kind:'tree',c:16,r:21}
+      {kind:'light',c:4,r:48},
+      {kind:'cottage',c:16,r:49},
+      {kind:'cottage',c:8,r:46},
+      {kind:'staff',c:18,r:45},
+      {kind:'tree',c:9,r:33},
+      {kind:'tree',c:10,r:34},
+      {kind:'tree',c:34,r:26},
+      {kind:'tree',c:35,r:25},
+      {kind:'tree',c:29,r:17},
+      {kind:'tree',c:30,r:17},
+      {kind:'tree',c:5,r:49},
+      {kind:'tree',c:14,r:50},
+      {kind:'tree',c:6,r:28}
     ],
+    rocks:[
+      rockAt(9,33,1.15,0.75),
+      rockAt(11,33,1.35,2.45),
+      rockAt(34,26,1.2,0.78),
+      rockAt(35.2,24.4,1.0,0.64),
+      rockAt(29,17,1.1,0.7),
+      rockAt(30.4,16.2,0.95,0.6),
+      rockAt(6,48,1.05,0.66),
+      rockAt(18.1,19.6,1.15,0.82),
+      rockAt(19.6,19.5,1.1,0.78)
+    ],
+    visualRocks:[
+      visualAt(9,33,1.15,0.75,1.0),
+      visualAt(11,33,1.35,2.45,1.25),
+      visualAt(34,26,1.2,0.78,1.05),
+      visualAt(35.2,24.4,1.0,0.64,0.88),
+      visualAt(29,17,1.1,0.7,0.96),
+      visualAt(30.4,16.2,0.95,0.6,0.84),
+      visualAt(6,48,1.05,0.66,0.9),
+      visualAt(18.1,19.6,1.15,0.82,1.0),
+      visualAt(19.6,19.5,1.1,0.78,0.95)
+    ],
+    arches:[{x:wx(18.85),z:wz(19.55),yaw:0.35}],
     wrecks:[
-      {c:4,r:14,yaw:0.7,value:100},
-      {c:14,r:15,yaw:-0.45,value:70}
+      {c:17,r:26,yaw:0.6,value:90},
+      {c:16,r:21,yaw:-0.4,value:70},
+      {c:19,r:24,yaw:0.85,value:120}
     ],
     crates:[
-      {c:10,r:15,value:22},
-      {c:10,r:13,value:20},
-      {c:10,r:11,value:18},
-      {c:5,r:12,value:16},
-      {c:15,r:12,value:25},
-      {c:16,r:5,value:28},
-      {c:8,r:4,value:40},
-      {c:12,r:3,value:36}
+      {c:23,r:40,value:18},
+      {c:29,r:36,value:22},
+      {c:5,r:33,value:26},
+      {c:38,r:32,value:30},
+      {c:23,r:28,value:34},
+      {c:27,r:23,value:46},
+      {c:16,r:22,value:40},
+      {c:38,r:20,value:44},
+      {c:12,r:16,value:48},
+      {c:23,r:7,value:55},
+      {c:30,r:5,value:60}
     ]
   },M);
 }

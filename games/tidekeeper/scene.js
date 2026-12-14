@@ -1,4 +1,4 @@
-/* Tidekeeper 3D bay (tk-loop1).
+/* Tidekeeper 3D bay (tk-loop2).
    The sim owns the tide plane. This view samples it into the terrain and the
    water, locks the hull to that surface, and follows the boat you steer.
    Props sit on the drawn terrain triangles, not the analytical height.
@@ -17,17 +17,18 @@ const _raycaster = new THREE.Raycaster();
 
 // Spacing is 2 so a vertex lands on every sim cell center (x,z ≡ 2 mod 4).
 // A coarser grid shaved those centers off and left props floating or buried.
-const TERRAIN = { x0: -140, x1: 220, z0: -210, z1: 168, segX: 180, segZ: 189 };
-// South edge meets the outer sea plane at z = 120. No overlap, no gap.
-const WATER = { x0: -6, x1: 86, z0: 8, z1: 120, segX: 64, segZ: 80 };
-const BOAT_SCALE = 1.22;
+const TERRAIN = { x0: -40, x1: 220, z0: -24, z1: 268, segX: 130, segZ: 146 };
+// South edge meets the outer sea plane at z = 220. No overlap, no gap.
+const WATER = { x0: 0, x1: 180, z0: 0, z1: 220, segX: 72, segZ: 88 };
+const BOAT_SCALE = 0.85;
 // Sheer sits this far above the drawn water at the hull center.
-// The keel bottom is about 0.83 below the origin, so 0.64 leaves the keel
-// wet while the boot stripe, gunwales, and deck stay above wave crests.
+// At BOAT_SCALE 0.85 the keel bottom is about 0.58 below the origin, so
+// 0.42 leaves the keel wet while the boot stripe, gunwales, and deck stay
+// above wave crests.
 // Transparent water is renderOrder 2 and depthWrite false; a negative
 // polygon offset used to pull that sheet over the low topsides. The hull
 // is raised, and the water shader discards fragments inside the hull plan.
-const HULL_OFFSET = 0.64;
+const HULL_OFFSET = 0.42;
 // Trunks and rock bases tuck this far into the drawn triangle so a slope
 // facet cannot leave a lit edge hovering. Kept under the 0.05 seat budget.
 const SEAT = 0.03;
@@ -35,21 +36,22 @@ const SEAT = 0.03;
 const MOODS = {
   day: {
     id: 'day', sky: '', seabed: 0x1c4c6c, lampFloor: 0, foam: 1,
+    fogNear: 100, fogFar: 460,
     shallow: [0.28, 0.78, 0.74], deep: [0.05, 0.16, 0.36], deepNight: [0.12, 0.24, 0.42]
   },
   golden: {
     id: 'golden', sky: 'golden', seabed: 0x1c4034, lampFloor: 0, foam: 1.05,
-    fogNear: 92, fogFar: 270,
+    fogNear: 72, fogFar: 440,
     shallow: [0.46, 0.64, 0.40], deep: [0.12, 0.24, 0.26], deepNight: [0.20, 0.28, 0.24]
   },
   dusk: {
     id: 'dusk', sky: 'dusk', seabed: 0x14243c, lampFloor: 6.2, foam: 0.95,
-    fogNear: 110, fogFar: 320,
+    fogNear: 80, fogFar: 440,
     shallow: [0.36, 0.55, 0.72], deep: [0.10, 0.16, 0.34], deepNight: [0.16, 0.22, 0.42]
   },
   overcast: {
     id: 'overcast', sky: 'overcast', seabed: 0x1a3040, lampFloor: 1.4, foam: 1.7,
-    fogNear: 64, fogFar: 200,
+    fogNear: 64, fogFar: 380,
     shallow: [0.42, 0.58, 0.60], deep: [0.08, 0.15, 0.20], deepNight: [0.12, 0.18, 0.22]
   }
 };
@@ -135,6 +137,7 @@ export function createView(canvas, core) {
   let boat = null;
   let foam = null;
   let heistKit = null;
+  let gateBlocking = false;
   let gulls = [];
   let ring = null;
   let liveLevel = null;
@@ -479,6 +482,7 @@ export function createView(canvas, core) {
     props.add(boat);
     if (boat.userData.lamps) lamps.push.apply(lamps, boat.userData.lamps);
     foam = makeFoam();
+    foam.scale.setScalar(BOAT_SCALE / 1.22);
     props.add(foam);
     heistKit = level.heist ? makeHeistKit(level.heist, st, (x, z) => seatY(st, x, z)) : null;
     if (heistKit) props.add(heistKit.group);
@@ -594,6 +598,14 @@ export function createView(canvas, core) {
       wreck.rotation.y = w.yaw || 0;
       props.add(wreck);
       avoid.push({ x: x, z: z, r: 2.6 });
+    });
+    (level.arches || []).forEach((a) => {
+      const arch = makeArch();
+      arch.position.set(a.x, seatY(st, a.x, a.z), a.z);
+      arch.rotation.y = a.yaw || 0;
+      arch.userData.groundKind = 'arch';
+      props.add(arch);
+      avoid.push({ x: a.x, z: a.z, r: 3.4 });
     });
 
     scatterNature(st, level, avoid, marks);
@@ -848,7 +860,8 @@ export function createView(canvas, core) {
         }
         item.beaconOn = marked && !!(beacon && beacon.visible);
       } else {
-        mesh.position.set(item.x, wy + 0.38 + Math.sin(time * 1.8 + item.x * 0.2) * 0.07, item.z);
+        const bob = Math.sin(time * 1.8 + item.x * 0.2) * 0.04;
+        mesh.position.set(item.x, wy + bob, item.z);
         mesh.rotation.y = time * 0.22 + item.x;
         mesh.rotation.z = Math.sin(time * 1.4 + item.z) * 0.06;
       }
@@ -1125,6 +1138,7 @@ export function createView(canvas, core) {
     if (!heistKit) return;
     if (!view) { heistKit.group.visible = false; return; }
     heistKit.group.visible = true;
+    gateBlocking = !!view.blocking;
     const waterY = st.L;
     const open = view.gateOpen || 0;
     const gate = heistKit.gate;
@@ -1201,22 +1215,26 @@ export function createView(canvas, core) {
       bar.material.opacity = faded ? opacity : 1;
       bar.material.depthWrite = !faded;
       bar.renderOrder = faded ? -1 : 5;
-      bar.position.set(echo.x, slot.boat.position.y + 4.6, echo.z);
+      bar.position.set(echo.x, slot.boat.position.y + 3.5, echo.z);
       bar.scale.x = Math.max(0.08, (echo.hp / echo.max) * 1.6);
       bar.material.color.setHex(echo.sunk ? 0x8a9098 : echo.hp < echo.max * 0.4 ? 0xe25b4a : 0xf0d48a);
       bar.visible = !echo.sunk;
     }
-    const gun = view.gun;
-    if (gun) {
+    const guns = view.guns || (view.gun ? [view.gun] : []);
+    for (let gi = 0; gi < heistKit.guns.length; gi++) {
+      const gun = guns[gi];
+      const mesh = heistKit.guns[gi];
+      const bar = heistKit.gunBars[gi];
+      if (!gun) { mesh.visible = false; bar.visible = false; continue; }
       const sink = gun.alive ? 0 : Math.min(2.4, (gun.sink || 0) * 0.85);
-      poseCraft(heistKit.gun, gun.x, gun.z, gun.hd, st, time, sink);
-      heistKit.gun.visible = sink < 2.2;
-      heistKit.gunBar.position.set(gun.x, heistKit.gun.position.y + 4.8, gun.z);
-      heistKit.gunBar.scale.x = Math.max(0.08, (gun.hp / gun.max) * 1.8);
-      heistKit.gunBar.material.color.setHex(!gun.alive ? 0x666666 : gun.hp < gun.max * 0.45 ? 0xff5a4a : 0xffb4a8);
-      heistKit.gunBar.visible = gun.alive;
-      if (heistKit.gun.userData.hullMat) {
-        heistKit.gun.userData.hullMat.emissiveIntensity = view.flash > 0 ? 0.2 + view.flash * 5 : 0.16;
+      poseCraft(mesh, gun.x, gun.z, gun.hd, st, time, sink);
+      mesh.visible = sink < 2.2;
+      bar.position.set(gun.x, mesh.position.y + 4.2, gun.z);
+      bar.scale.x = Math.max(0.08, (gun.hp / gun.max) * 1.8);
+      bar.material.color.setHex(!gun.alive ? 0x666666 : gun.hp < gun.max * 0.45 ? 0xff5a4a : 0xffb4a8);
+      bar.visible = gun.alive;
+      if (mesh.userData.hullMat) {
+        mesh.userData.hullMat.emissiveIntensity = view.flash > 0 ? 0.2 + view.flash * 5 : 0.16;
       }
     }
     const shots = view.shots || [];
@@ -1631,8 +1649,8 @@ export function createView(canvas, core) {
     const rz = fx;
     for (let i = 0; i < 20; i++) {
       const a = (i / 20) * Math.PI * 2;
-      const ox = Math.cos(a) * 4.8;
-      const oz = Math.sin(a) * 1.8;
+      const ox = Math.cos(a) * 3.35;
+      const oz = Math.sin(a) * 1.25;
       const x = bx + fx * ox + rx * oz;
       const z = bz + fz * ox + rz * oz;
       const s = waterSurfaceAt(x, z, clock);
@@ -1739,10 +1757,244 @@ export function createView(canvas, core) {
     return { blocked: blocked, samples: pts.length };
   }
 
+  window.TKMesh = {
+    terrainY: (x, z) => sampleMeshY(x, z),
+    scale: BOAT_SCALE,
+    water: () => {
+      const w = WATER.x1 - WATER.x0;
+      const h = WATER.z1 - WATER.z0;
+      return { x0: WATER.x0, x1: WATER.x1, z0: WATER.z0, z1: WATER.z1, w, h, area: w * h };
+    }
+  };
+
+  function hullLocals(geo) {
+    const pos = geo.attributes.position;
+    let zmin = Infinity;
+    let zmax = -Infinity;
+    for (let i = 0; i < pos.count; i++) {
+      const z = pos.getZ(i);
+      if (z < zmin) zmin = z;
+      if (z > zmax) zmax = z;
+    }
+    const span = Math.max(0.001, zmax - zmin);
+    const picks = [];
+    const stations = 7;
+    for (let s = 0; s < stations; s++) {
+      const tz = zmin + span * (s / (stations - 1));
+      const band = span / stations;
+      let keel = null;
+      let beamP = null;
+      let beamN = null;
+      let wlP = null;
+      let wlN = null;
+      for (let i = 0; i < pos.count; i++) {
+        const x = pos.getX(i);
+        const y = pos.getY(i);
+        const z = pos.getZ(i);
+        if (Math.abs(z - tz) > band) continue;
+        const p = { x, y, z };
+        if (!keel || y < keel.y) keel = p;
+        if (x >= 0 && (!beamP || x > beamP.x)) beamP = p;
+        if (x <= 0 && (!beamN || x < beamN.x)) beamN = p;
+        if (y > 0.18 && y < 0.55) {
+          if (x >= 0 && (!wlP || x > wlP.x)) wlP = p;
+          if (x < 0 && (!wlN || x < wlN.x)) wlN = p;
+        }
+      }
+      [keel, beamP, beamN, wlP, wlN].forEach((p) => { if (p) picks.push(p); });
+    }
+    let bow = null;
+    let stern = null;
+    for (let i = 0; i < pos.count; i++) {
+      const p = { x: pos.getX(i), y: pos.getY(i), z: pos.getZ(i) };
+      if (!bow || p.z > bow.z) bow = p;
+      if (!stern || p.z < stern.z) stern = p;
+    }
+    picks.push(bow, stern);
+    return picks;
+  }
+
+  function solidPen(x, z) {
+    const level = liveLevel;
+    if (!level) return 0;
+    let pen = 0;
+    const harbor = harborBounds(level);
+    const zc = harbor.z + 3.6;
+    const dock = { x0: harbor.x - 22, x1: harbor.x - 15, z0: zc - 1.22, z1: zc + 1.22 };
+    if (x >= dock.x0 && x <= dock.x1 && z >= dock.z0 && z <= dock.z1) {
+      pen = Math.max(pen, Math.min(x - dock.x0, dock.x1 - x, z - dock.z0, dock.z1 - z));
+    }
+    const rocks = level.rocks || [];
+    for (let i = 0; i < rocks.length; i++) {
+      const p = rocks[i];
+      const rad = 0.62 * Math.max(p[2], p[3]) + 0.18;
+      const dist = Math.hypot(x - p[0], z - p[1]);
+      if (dist < rad) pen = Math.max(pen, rad - dist);
+    }
+    const gate = level.heist && level.heist.gate;
+    if (gate && gateBlocking) {
+      const half = gate.half || 1.35;
+      const x0 = Math.min(gate.x0, gate.x1);
+      const x1 = Math.max(gate.x0, gate.x1);
+      if (x >= x0 && x <= x1 && Math.abs(z - gate.z) <= half) {
+        pen = Math.max(pen, half - Math.abs(z - gate.z));
+      }
+    }
+    return pen;
+  }
+
+  function craftOverlap(group) {
+    if (!group || !group.userData || !group.userData.hull) return { overlap: 0 };
+    group.updateMatrixWorld(true);
+    const hull = group.userData.hull;
+    const geo = hull.geometry;
+    if (!geo.userData.outline) geo.userData.outline = hullLocals(geo);
+    const pts = geo.userData.outline;
+    const e = hull.matrixWorld.elements;
+    let worst = 0;
+    let at = null;
+    for (let i = 0; i < pts.length; i++) {
+      const p = pts[i];
+      const x = e[0] * p.x + e[4] * p.y + e[8] * p.z + e[12];
+      const y = e[1] * p.x + e[5] * p.y + e[9] * p.z + e[13];
+      const z = e[2] * p.x + e[6] * p.y + e[10] * p.z + e[14];
+      const ty = sampleMeshY(x, z);
+      let pen = y < ty ? ty - y : 0;
+      pen = Math.max(pen, solidPen(x, z));
+      if (pen > worst) {
+        worst = pen;
+        at = { x, y, z, terrain: ty };
+      }
+    }
+    return { overlap: worst > 0.012 ? worst : 0, at };
+  }
+
+  function crateSeat(st, time) {
+    const rows = [];
+    lootMeshes.forEach((mesh, id) => {
+      if (!mesh.visible) return;
+      mesh.updateMatrixWorld(true);
+      const v = new THREE.Vector3();
+      let bottom = Infinity;
+      mesh.traverse((o) => {
+        if (!o.isMesh || !o.geometry || !o.geometry.attributes.position) return;
+        const pos = o.geometry.attributes.position;
+        for (let i = 0; i < pos.count; i++) {
+          v.fromBufferAttribute(pos, i).applyMatrix4(o.matrixWorld);
+          if (v.y < bottom) bottom = v.y;
+        }
+      });
+      const item = (st.loot || []).filter((it) => it.id === id)[0];
+      if (!item || item.kind !== 'crate') return;
+      const x = item.x;
+      const z = item ? item.z : mesh.position.z;
+      const w = waterSurfaceAt(x, z, time == null ? clock : time);
+      const water = w ? w.y : (st.L || 0);
+      rows.push({ id, x, z, bottom, water, gap: bottom - water });
+    });
+    let worst = null;
+    for (let i = 0; i < rows.length; i++) {
+      if (!worst || Math.abs(rows[i].gap) > Math.abs(worst.gap)) worst = rows[i];
+    }
+    return { worst, rows };
+  }
+
+  function spanOf(group) {
+    if (!group || !group.userData || !group.userData.hull) return null;
+    const pos = group.userData.hull.geometry.attributes.position;
+    let z0 = Infinity;
+    let z1 = -Infinity;
+    for (let i = 0; i < pos.count; i++) {
+      const z = pos.getZ(i);
+      if (z < z0) z0 = z;
+      if (z > z1) z1 = z;
+    }
+    const scale = Math.abs(group.scale.x) || 1;
+    return { length: (z1 - z0) * scale, scale: scale };
+  }
+
+  function hullLength(kind) {
+    if (!kind || kind === 'player') return spanOf(boat);
+    if (kind === 'echo') return heistKit ? spanOf(heistKit.echoes[0].boat) : null;
+    if (kind === 'gunboat' || kind === 'gun') return heistKit ? spanOf(heistKit.guns[0]) : null;
+    return null;
+  }
+
+  function hullClip(which, index) {
+    const crafts = [];
+    if (boat) crafts.push({ id: 'player', mesh: boat });
+    if (heistKit) {
+      heistKit.echoes.forEach((slot, i) => crafts.push({ id: 'echo' + i, mesh: slot.boat }));
+      heistKit.guns.forEach((g, i) => crafts.push({ id: 'gun' + i, mesh: g }));
+    }
+    let list = crafts;
+    if (which === 'player') list = crafts.filter((c) => c.id === 'player');
+    else if (which === 'echo') list = crafts.filter((c) => c.id === 'echo' + ((index | 0)));
+    else if (which === 'gun') list = crafts.filter((c) => c.id === 'gun' + ((index | 0)));
+    let worst = 0;
+    let who = null;
+    const parts = [];
+    for (let i = 0; i < list.length; i++) {
+      const c = list[i];
+      if (!c.mesh || c.mesh.visible === false) {
+        parts.push({ id: c.id, overlap: 0, hidden: true });
+        continue;
+      }
+      const r = craftOverlap(c.mesh);
+      parts.push({ id: c.id, overlap: r.overlap, at: r.at });
+      if (r.overlap > worst) {
+        worst = r.overlap;
+        who = c.id;
+      }
+    }
+    hullClip.last = { overlap: worst, who, parts };
+    return list.length ? worst : -1;
+  }
+
+  function boatSpan() {
+    if (!boat) return null;
+    boat.updateMatrixWorld(true);
+    const w = renderer.domElement.clientWidth || window.innerWidth;
+    const h = renderer.domElement.clientHeight || window.innerHeight;
+    const v = new THREE.Vector3();
+    let minX = Infinity;
+    let maxX = -Infinity;
+    let minY = Infinity;
+    let maxY = -Infinity;
+    let n = 0;
+    boat.traverse((o) => {
+      if (!o.isMesh || !o.geometry || !o.geometry.attributes || !o.geometry.attributes.position) return;
+      const pos = o.geometry.attributes.position;
+      o.updateWorldMatrix(true, false);
+      for (let i = 0; i < pos.count; i++) {
+        v.fromBufferAttribute(pos, i).applyMatrix4(o.matrixWorld);
+        v.project(camera);
+        if (v.z < -1 || v.z > 1) continue;
+        const sx = (v.x * 0.5 + 0.5) * w;
+        const sy = (-v.y * 0.5 + 0.5) * h;
+        if (sx < minX) minX = sx;
+        if (sx > maxX) maxX = sx;
+        if (sy < minY) minY = sy;
+        if (sy > maxY) maxY = sy;
+        n++;
+      }
+    });
+    if (!n || !isFinite(minX)) return null;
+    return {
+      width: maxX - minX,
+      height: maxY - minY,
+      frac: (maxX - minX) / w,
+      screenW: w,
+      screenH: h,
+      camDist: camera.position.distanceTo(boat.position),
+      fov: camera.fov
+    };
+  }
+
   return {
     build, update, resize, render, resetCamera, orbitDown, orbitMove, orbitUp,
     camera, scene, meshSample, skyBodies, projectPoint, renderer,
-    boatPose, waterAt, inspect, waterline, frameLock, echoFade, occluded
+    boatPose, waterAt, inspect, waterline, frameLock, echoFade, occluded, hullClip, boatSpan, crateSeat, hullLength
   };
 }
 
@@ -1840,7 +2092,7 @@ function buildCoast(waterMat) {
     new THREE.MeshStandardMaterial({ color: 0x1c4c6c, roughness: 1, metalness: 0 })
   );
   seabed.rotation.x = -Math.PI / 2;
-  seabed.position.set(40, -1.4, 60);
+  seabed.position.set(90, -1.4, 110);
   seabed.receiveShadow = true;
   const seaGeo = new THREE.PlaneGeometry(640, 260, 24, 12);
   seaGeo.rotateX(-Math.PI / 2);
@@ -1848,7 +2100,7 @@ function buildCoast(waterMat) {
   seaGeo.setAttribute('aDepth', new THREE.BufferAttribute(new Float32Array(count).fill(7), 1));
   seaGeo.setAttribute('aVel', new THREE.BufferAttribute(new Float32Array(count * 2), 2));
   const sea = new THREE.Mesh(seaGeo, waterMat);
-  sea.position.set(40, 4, 250);
+  sea.position.set(90, 4, 350);
   sea.receiveShadow = true;
   sea.renderOrder = 1;
   sea.frustumCulled = false;
@@ -1872,7 +2124,7 @@ function buildWater() {
   mat.polygonOffset = true;
   mat.polygonOffsetFactor = -1;
   mat.polygonOffsetUnits = -2;
-  mat.customProgramCacheKey = function () { return 'tk-water-loop1'; };
+  mat.customProgramCacheKey = function () { return 'tk-water-loop2'; };
   mat.onBeforeCompile = function (shader) {
     shader.uniforms.uTime = { value: 0 };
     shader.uniforms.uSunDir = { value: new THREE.Vector3(0.2, 0.8, 0.3) };
@@ -1974,7 +2226,7 @@ function buildWater() {
         'vec2 tkB = vWPos.xz - uBoat;',
         'float tkAlong = dot(tkB, uBoatDir);',
         'float tkAcross = abs(tkB.x * uBoatDir.y - tkB.y * uBoatDir.x);',
-        'if (tkAlong > -2.5 && tkAlong < 3.7 && tkAcross < 0.82) discard;',
+        'if (tkAlong > -1.85 && tkAlong < 2.85 && tkAcross < 0.62) discard;',
         'if (vDepth < 0.03) discard;',
         'vec3 shallow = tkLin(uShallow);',
         'vec3 deepCol = tkLin(mix(uDeep, uDeepNight, uStarAmt));',
@@ -2388,13 +2640,6 @@ function makeHeistKit(def, st, seat) {
     post.userData.groundKind = 'fort';
     return post;
   });
-  const forts = [[24, 31], [34, 31], [44, 31], [54, 31]].map((p) => {
-    const base = seat(p[0], p[1]);
-    const post = makePost(Math.max(2.6, st.L + 1.5 - base));
-    post.position.set(p[0], base, p[1]);
-    post.userData.groundKind = 'fort';
-    return post;
-  });
   const glow = new THREE.Mesh(
     new THREE.BoxGeometry(len, 0.08, 0.55),
     new THREE.MeshBasicMaterial({ color: 0xffe08a, transparent: true, opacity: 0.3, depthWrite: false, toneMapped: false })
@@ -2404,7 +2649,6 @@ function makeHeistKit(def, st, seat) {
   const gate = new THREE.Group();
   gate.add(boom, glow);
   towers.forEach((p) => gate.add(p));
-  forts.forEach((p) => gate.add(p));
   group.add(gate);
   const crank = makeCrank(def.crank.r);
   const vault = makeVault();
@@ -2431,11 +2675,18 @@ function makeHeistKit(def, st, seat) {
     group.add(boat, dots, bar);
     echoes.push({ group: boat, boat: boat, dots: dots, bar: bar });
   }
-  const gun = makeBoat();
-  tintGun(gun);
-  gun.scale.multiplyScalar(1.06);
-  const gunBar = makeBar(0xff8d7a);
-  group.add(gun, gunBar);
+  const guns = [];
+  const gunBars = [];
+  const patrols = (def.patrols && def.patrols.length) ? def.patrols : [def.patrol];
+  patrols.forEach(() => {
+    const gun = makeBoat();
+    tintGun(gun);
+    gun.scale.multiplyScalar(1.06);
+    const gunBar = makeBar(0xff8d7a);
+    group.add(gun, gunBar);
+    guns.push(gun);
+    gunBars.push(gunBar);
+  });
   const balls = [];
   const splashes = [];
   const flashes = [];
@@ -2465,7 +2716,7 @@ function makeHeistKit(def, st, seat) {
     splashes.push(splash);
     flashes.push(flash);
   }
-  return { group, gate: { boom, glow }, crank, vault, echoes, gun, gunBar, balls, splashes, flashes };
+  return { group, gate: { boom, glow }, crank, vault, echoes, guns, gunBars, gun: guns[0], gunBar: gunBars[0], balls, splashes, flashes };
 }
 
 function makeBoat() {
@@ -3256,7 +3507,7 @@ function harborBounds(level) {
   let minC = 99, maxC = -1, minR = 99, maxR = -1, n = 0;
   const C = level.bed.length ? Math.round(Math.sqrt(level.bed.length)) : 20;
   // Harbor lives on the level grids, which match TKCore's C.
-  const cols = 20;
+  const cols = (level && level.cols) || 20;
   for (let i = 0; i < level.harbor.length; i++) {
     if (!level.harbor[i]) continue;
     const c = i % cols;
@@ -3729,6 +3980,39 @@ function makeSweep() {
     return mesh;
   }
   g.add(beam(3.1, 30, 0.04), beam(1.15, 34, 0.075));
+  return g;
+}
+
+function makeArch() {
+  const g = new THREE.Group();
+  const stone = std(0x8d8880, 0.9);
+  function crag(seed, sx, sy, sz) {
+    const geo = new THREE.IcosahedronGeometry(0.72, 1);
+    const pos = geo.attributes.position;
+    for (let i = 0; i < pos.count; i++) {
+      let x = pos.getX(i);
+      let y = pos.getY(i);
+      let z = pos.getZ(i);
+      const n = noise(x * 2.4 + seed, z * 2.2 + seed * 1.4);
+      x *= 0.86 + n * 0.36;
+      z *= 0.84 + (1 - n) * 0.32;
+      y *= 0.55 + n * 0.35;
+      pos.setXYZ(i, x, y, z);
+    }
+    geo.computeVertexNormals();
+    const mesh = solid(geo, stone);
+    mesh.scale.set(sx, sy, sz);
+    return mesh;
+  }
+  const left = crag(2.2, 1.35, 2.5, 1.2);
+  left.position.set(-1.55, 1.15, 0);
+  const right = crag(5.1, 1.25, 2.7, 1.15);
+  right.position.set(1.6, 1.2, 0.08);
+  const lintel = crag(8.4, 2.55, 0.72, 1.15);
+  lintel.position.set(0.05, 2.45, 0.02);
+  lintel.rotation.z = 0.08;
+  g.add(left, right, lintel);
+  sitOnGround(g);
   return g;
 }
 

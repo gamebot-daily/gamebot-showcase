@@ -6,7 +6,7 @@
    st.pieces is reserved for Step 3 (sandbag, sluice, seawall, tidal mill).
    An empty list leaves the bay unchanged. */
 var TKCore=(function(){
-var C=20,R=26,DX=4,N=C*R,DT=1/30,SUB=2;
+var C=45,R=55,DX=4,N=C*R,DT=1/30,SUB=2;
 var G=80,FR=0.55,CF=0.28,UMAX=9,HMIN=0.08;
 var UE=2.05,CAPK=0.055,RX=1.35,SHALLOW=0.22;
 var MAXD=2.4,SLUMPS=2;

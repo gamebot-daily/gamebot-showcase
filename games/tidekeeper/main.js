@@ -1,6 +1,6 @@
 /* Tidekeeper sailing. sim.js holds the tide plane, scene.js draws the bay,
    sail.js drives the boat, the hold, and the yard. */
-import { createView } from './scene.js?v=tk-loop1';
+import { createView } from './scene.js?v=tk-loop2';
 
 const core = window.TKCore;
 const levels = window.TK_LEVELS;
@@ -402,7 +402,6 @@ function paintHud(dt) {
   paintChain();
   paintMark();
   paintSurge();
-  if (run.inRing && hintOn) hideHint();
   const title = bayTitle();
   if ($('bayName').textContent !== title) $('bayName').textContent = title;
   if ($('bayTitle') && $('bayTitle').textContent !== title) $('bayTitle').textContent = title;
@@ -412,10 +411,207 @@ function paintHud(dt) {
     paintCharts();
   }
   paintLoop();
+  paintMinimap();
   if (toastT > 0) {
     toastT -= dt || 0;
     if (toastT <= 0) $('toast').hidden = true;
   }
+}
+
+let chartCanvas = null;
+let chartKey = '';
+function landChart(info) {
+  const lv = level();
+  const key = (lv.name || '') + ':' + (lv.cols || 0) + ':' + (run.bay | 0);
+  if (chartCanvas && chartKey === key) return chartCanvas;
+  const cvs = document.createElement('canvas');
+  const w = 208;
+  const h = 248;
+  cvs.width = w;
+  cvs.height = h;
+  const ctx = cvs.getContext('2d');
+  const pad = 14;
+  const innerW = w - pad * 2;
+  const innerH = h - pad * 2;
+  ctx.fillStyle = 'rgba(14, 42, 58, 0.92)';
+  ctx.fillRect(0, 0, w, h);
+  ctx.fillStyle = '#5aa8c4';
+  ctx.fillRect(pad, pad, innerW, innerH);
+  const C = lv.cols || core.C;
+  const R = lv.rows || core.R;
+  const high = (lv.base || 6) + (lv.Am || 1.2);
+  const low = (lv.base || 6) - (lv.Am || 1.2);
+  for (let r = 0; r < R; r++) {
+    for (let c = 0; c < C; c++) {
+      const bed = lv.bed[r * C + c];
+      let col = null;
+      if (bed > high + 0.35) col = '#d7e3b6';
+      else if (bed > low + 0.2) col = '#e6cb8a';
+      if (!col) continue;
+      const x0 = (c * core.DX - info.x0) / info.w;
+      const z0 = (r * core.DX - info.z0) / info.h;
+      const x1 = ((c + 1) * core.DX - info.x0) / info.w;
+      const z1 = ((r + 1) * core.DX - info.z0) / info.h;
+      ctx.fillStyle = col;
+      ctx.fillRect(
+        pad + x0 * innerW,
+        pad + z0 * innerH,
+        Math.max(1, (x1 - x0) * innerW + 0.6),
+        Math.max(1, (z1 - z0) * innerH + 0.6)
+      );
+    }
+  }
+  if (run.port) {
+    const x0 = run.port.x - 22;
+    const x1 = run.port.x - 15;
+    const z0 = run.port.y + 3.6 - 1.2;
+    const z1 = run.port.y + 3.6 + 1.2;
+    const px = pad + ((x0 - info.x0) / info.w) * innerW;
+    const py = pad + ((z0 - info.z0) / info.h) * innerH;
+    const pw = ((x1 - x0) / info.w) * innerW;
+    const ph = ((z1 - z0) / info.h) * innerH;
+    ctx.fillStyle = '#8d5a34';
+    ctx.fillRect(px, py, Math.max(2, pw), Math.max(2, ph));
+  }
+  chartCanvas = cvs;
+  chartKey = key;
+  return cvs;
+}
+
+function paintMinimap() {
+  const cvs = $('minimap');
+  if (!cvs || !run || !window.TKMesh) return;
+  const ctx = cvs.getContext('2d');
+  const w = cvs.width;
+  const h = cvs.height;
+  const info = TKMesh.water();
+  const pad = 14;
+  ctx.clearRect(0, 0, w, h);
+  ctx.drawImage(landChart(info), 0, 0);
+  function pt(x, z) {
+    const u = (x - info.x0) / info.w;
+    const v = (z - info.z0) / info.h;
+    return [pad + u * (w - pad * 2), pad + v * (h - pad * 2)];
+  }
+  const marks = [];
+  function dot(id, x, z, color, r) {
+    const p = pt(x, z);
+    ctx.beginPath();
+    ctx.fillStyle = color;
+    ctx.arc(p[0], p[1], r, 0, Math.PI * 2);
+    ctx.fill();
+    marks.push({ id: id, u: p[0] / w, v: p[1] / h });
+  }
+  function diamond(id, x, z, color, s) {
+    const p = pt(x, z);
+    ctx.beginPath();
+    ctx.moveTo(p[0], p[1] - s);
+    ctx.lineTo(p[0] + s * 0.72, p[1]);
+    ctx.lineTo(p[0], p[1] + s);
+    ctx.lineTo(p[0] - s * 0.72, p[1]);
+    ctx.closePath();
+    ctx.fillStyle = color;
+    ctx.fill();
+    ctx.lineWidth = 1.5;
+    ctx.strokeStyle = '#6a3e08';
+    ctx.stroke();
+    marks.push({ id: id, u: p[0] / w, v: p[1] / h });
+  }
+  if (run.port) dot('port', run.port.x, run.port.y, '#b8ffd8', 6);
+  const heist = level().heist;
+  if (heist) {
+    dot('crank', heist.crank.x, heist.crank.z, '#8ee7ff', 5.5);
+    const g = heist.gate;
+    const a = pt(Math.min(g.x0, g.x1), g.z);
+    const b = pt(Math.max(g.x0, g.x1), g.z);
+    ctx.strokeStyle = '#ffb15a';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(a[0], a[1]);
+    ctx.lineTo(b[0], b[1]);
+    ctx.stroke();
+    marks.push({ id: 'gate', u: (a[0] + b[0]) / 2 / w, v: a[1] / h });
+    dot('vault', heist.vault.x, heist.vault.z, '#f0d48a', 6);
+  }
+  const guns = run.heist && run.heist.guns ? run.heist.guns : [];
+  for (let i = 0; i < guns.length; i++) {
+    dot('gun' + i, guns[i].x, guns[i].z, guns[i].alive ? '#ff6d5c' : '#9aa', 5);
+  }
+  const lv = level();
+  (lv.wrecks || []).forEach((w, i) => {
+    dot('wreck' + i, (w.c + 0.5) * core.DX, (w.r + 0.5) * core.DX, '#e7d7b0', 3.4);
+  });
+  (lv.arches || []).forEach((a, i) => {
+    dot('arch' + i, a.x, a.z, '#5c5954', 4.2);
+  });
+  const echoes = run.heist && run.heist.live ? run.heist.live : [];
+  for (let i = 0; i < echoes.length; i++) {
+    if (echoes[i].sunk) continue;
+    diamond('echo' + i, echoes[i].x, echoes[i].z, '#ffd15a', 7);
+  }
+  const b = run.st.boats[0];
+  const p = pt(b.x, b.y);
+  ctx.save();
+  ctx.translate(p[0], p[1]);
+  ctx.rotate(Math.atan2(Math.cos(b.hd || 0), Math.sin(b.hd || 0)));
+  ctx.fillStyle = '#ffffff';
+  ctx.beginPath();
+  ctx.moveTo(8, 0);
+  ctx.lineTo(-5, 4.2);
+  ctx.lineTo(-5, -4.2);
+  ctx.closePath();
+  ctx.fill();
+  ctx.restore();
+  marks.push({ id: 'boat', u: p[0] / w, v: p[1] / h });
+  cvs._marks = marks;
+}
+
+function countIslands(lv) {
+  const C = lv.cols || core.C;
+  const R = lv.rows || core.R;
+  const tide = (lv.base || 0) + (lv.Am || 0) + 0.25;
+  const n = C * R;
+  const land = new Uint8Array(n);
+  const seen = new Uint8Array(n);
+  for (let i = 0; i < n; i++) land[i] = lv.bed[i] > tide ? 1 : 0;
+  const q = [];
+  function touch(i) {
+    if (i < 0 || i >= n || seen[i] || !land[i]) return;
+    seen[i] = 1;
+    q.push(i);
+  }
+  for (let c = 0; c < C; c++) { touch(c); touch((R - 1) * C + c); }
+  for (let r = 0; r < R; r++) { touch(r * C); touch(r * C + C - 1); }
+  while (q.length) {
+    const i = q.pop();
+    const c = i % C;
+    const r = (i / C) | 0;
+    if (c > 0) touch(i - 1);
+    if (c + 1 < C) touch(i + 1);
+    if (r > 0) touch(i - C);
+    if (r + 1 < R) touch(i + C);
+  }
+  let islands = 0;
+  for (let i = 0; i < n; i++) {
+    if (!land[i] || seen[i]) continue;
+    islands++;
+    const qq = [i];
+    seen[i] = 1;
+    while (qq.length) {
+      const j = qq.pop();
+      const c = j % C;
+      const r = (j / C) | 0;
+      const nb = [];
+      if (c > 0) nb.push(j - 1);
+      if (c + 1 < C) nb.push(j + 1);
+      if (r > 0) nb.push(j - C);
+      if (r + 1 < R) nb.push(j + C);
+      for (let k = 0; k < nb.length; k++) {
+        if (land[nb[k]] && !seen[nb[k]]) { seen[nb[k]] = 1; qq.push(nb[k]); }
+      }
+    }
+  }
+  return islands;
 }
 
 function starName(star) {
@@ -738,7 +934,7 @@ if (window.visualViewport) window.visualViewport.addEventListener('resize', layo
 document.addEventListener('contextmenu', (e) => e.preventDefault());
 
 function hudAudit() {
-  const ids = ['bayName', 'goldPill', 'holdPill', 'chainPill', 'markHud', 'tideBadge', 'loopBadge', 'mute', 'home', 'nextTide', 'redoTide', 'resetBay', 'surge', 'yard', 'hint', 'stuck', 'toast', 'again', 'close', 'reset'];
+  const ids = ['bayName', 'goldPill', 'holdPill', 'chainPill', 'markHud', 'tideBadge', 'loopBadge', 'mute', 'home', 'nextTide', 'redoTide', 'resetBay', 'surge', 'yard', 'hint', 'stuck', 'toast', 'again', 'close', 'reset', 'minimap'];
   const boxes = [];
   ids.forEach((id) => {
     const el = document.getElementById(id);
@@ -771,7 +967,7 @@ function hudAudit() {
 }
 
 window.TK = {
-  version: 'tk-loop1',
+  version: 'tk-loop2',
   inspect: () => view.inspect(run.st),
   run: () => run,
   level: () => level(),
@@ -943,10 +1139,162 @@ window.TK = {
     const h = TK.heist();
     return h ? h.gun : null;
   },
-  placeGunboat: (x, z, hd) => {
-    const res = TKLoop.placeGun(run, x, z, hd);
+  placeGunboat: (x, z, hd, index) => {
+    const res = TKLoop.placeGun(run, x, z, hd, index);
     refreshView();
     return res;
+  },
+  gunboats: () => {
+    const h = TK.heist();
+    return h && h.guns ? h.guns : [];
+  },
+  forceGunboatSink: (target) => {
+    if (!window.TKLoop || !run.heist) return { ok: false };
+    const res = TKLoop.forceGunboatSink(run, target);
+    handleEvents(run.events.splice(0, run.events.length));
+    refreshView();
+    return res;
+  },
+  hullLength: (kind) => view.hullLength(kind),
+  proofCam: (name) => {
+    const lock = (spec) => {
+      view.update(run.st, level(), time, 0);
+      view.frameLock(spec);
+      view.render();
+    };
+    const press = (x, z, hd) => {
+      TK.place(x, z, hd, 0);
+      let prev = null;
+      let last = null;
+      for (let i = 0; i < 22; i++) {
+        last = TK.ram('player', 0, 0.22);
+        if (prev && Math.hypot(last.x - prev.x, last.z - prev.z) < 0.03) break;
+        prev = { x: last.x, z: last.z };
+      }
+      view.update(run.st, level(), time, 0);
+      return TK.boat();
+    };
+    const close = (b) => {
+      const hd = b.hd || 0;
+      const fx = Math.sin(hd);
+      const fz = Math.cos(hd);
+      const rx = -fz;
+      const rz = fx;
+      lock({
+        x: b.x - fx * 1.2 + rx * 11,
+        y: b.y + 3.8,
+        z: b.z - fz * 1.2 + rz * 11,
+        look: [b.x + fx * 4.2, b.y + 0.35, b.z + fz * 1.5],
+        fov: 42
+      });
+    };
+    const hintEl = $('hint');
+    if (hintEl) hintEl.hidden = true;
+    if (name === 'size') {
+      TK.place(40, 60, Math.PI, 0);
+      lock({ x: 54, y: 9.2, z: 76, look: [40, 2.4, 60], fov: 34 });
+    } else if (name === 'bank') {
+      close(press(72, 133, -Math.PI / 2));
+    } else if (name === 'rock') {
+      TK.place(52.8, 134, -Math.PI / 2, 0);
+      view.update(run.st, level(), time, 0);
+      close(TK.boat());
+    } else if (name === 'pier') {
+      const b = press(96, 181.6, -Math.PI / 2);
+      const hd = b.hd || 0;
+      const fx = Math.sin(hd);
+      const fz = Math.cos(hd);
+      lock({
+        x: b.x + 3,
+        y: b.y + 3.2,
+        z: b.z - 8,
+        look: [b.x - 5, b.y + 0.35, b.z],
+        fov: 46
+      });
+    } else if (name === 'crate') {
+      const item = (run.loot || []).filter((it) => it.id === 'c3')[0];
+      const x = item ? item.x : 154;
+      const z = item ? item.z : 130;
+      const y = run.st.L;
+      lock({ x: x + 3.6, y: y + 1.55, z: z + 4.4, look: [x, y + 0.25, z], fov: 26 });
+    } else return null;
+    return { name: name, boat: TK.boat(), clip: TK.hullClip('player'), tide: TK.tide() };
+  },
+  placeEcho: (index, x, z, hd) => {
+    const res = TKLoop.placeEcho(run, index, x, z, hd);
+    refreshView();
+    return res;
+  },
+  hullClip: (which, index) => {
+    view.update(run.st, level(), time, 0);
+    view.render();
+    const n = view.hullClip(which, index);
+    TK.hullClip.last = view.hullClip.last;
+    return n;
+  },
+  crateSeat: () => {
+    view.update(run.st, level(), time, 0);
+    view.render();
+    return view.crateSeat(run.st, time);
+  },
+  boatSpan: () => {
+    view.update(run.st, level(), time, 0);
+    view.render();
+    return view.boatSpan();
+  },
+  hull: () => ({
+    scale: Sail.BOAT_SCALE,
+    length: (4.02 + 2.68) * Sail.BOAT_SCALE,
+    beam: 1.18 * 2 * Sail.BOAT_SCALE
+  }),
+  map: () => {
+    const water = window.TKMesh ? TKMesh.water() : null;
+    const lv = level();
+    return {
+      water: water,
+      islands: countIslands(lv),
+      cols: lv.cols,
+      rows: lv.rows,
+      period: lv.heist ? lv.heist.period : null
+    };
+  },
+  minimap: () => {
+    const el = $('minimap');
+    if (!el) return null;
+    const r = el.getBoundingClientRect();
+    return {
+      x: r.left, y: r.top, w: r.width, h: r.height,
+      marks: el._marks || []
+    };
+  },
+  ram: (which, index, seconds) => {
+    const sec = Math.max(0, +seconds || 0.5);
+    if (!which || which === 'player') return TK.drive(sec, { throttle: 1, steer: 0 });
+    const scale = which === 'gun' ? Sail.GUN_SCALE : Sail.BOAT_SCALE;
+    const body = { x: 0, y: 0, vx: 0, vy: 0, hd: 0 };
+    if (which === 'echo') {
+      const e = run.heist && run.heist.live[index | 0];
+      if (!e) return null;
+      body.x = e.x; body.y = e.z; body.hd = e.hd || 0;
+    } else {
+      const g = run.heist && run.heist.guns[index | 0];
+      if (!g) return null;
+      body.x = g.x; body.y = g.z; body.hd = g.hd || 0;
+    }
+    const sp = 5.4;
+    body.vx = Math.sin(body.hd) * sp;
+    body.vy = Math.cos(body.hd) * sp;
+    let left = sec;
+    while (left > 1e-4) {
+      const dt = Math.min(0.05, left);
+      Sail.nudge(run, body, dt, core, scale);
+      left -= dt;
+      time += dt;
+    }
+    if (which === 'echo') TKLoop.placeEcho(run, index | 0, body.x, body.y, body.hd);
+    else TKLoop.placeGun(run, body.x, body.y, body.hd, index | 0);
+    refreshView();
+    return { x: body.x, z: body.y, hd: body.hd };
   },
   vault: () => {
     const h = TK.heist();
