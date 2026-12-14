@@ -779,7 +779,7 @@ export function createView(canvas, core) {
     }
     camera.position.set(cam.fx, cam.fy, cam.fz);
     applyShake();
-    const look = 22;
+    const look = 4;
     const hx = Math.sin(cam.camHd || 0);
     const hz = Math.cos(cam.camHd || 0);
     camera.lookAt(cam.target.x + hx * look, 2.6, cam.target.z + hz * look);
