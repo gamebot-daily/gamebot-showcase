@@ -1,4 +1,4 @@
-/* Tidekeeper 3D bay (tk-loop2).
+/* Tidekeeper 3D bay (tk-loop3).
    The sim owns the tide plane. This view samples it into the terrain and the
    water, locks the hull to that surface, and follows the boat you steer.
    Props sit on the drawn terrain triangles, not the analytical height.
@@ -478,7 +478,7 @@ export function createView(canvas, core) {
       cam.camHd = null;
     }
     dress(level, st);
-    boat = makeBoat();
+    boat = makeBoat('player');
     props.add(boat);
     if (boat.userData.lamps) lamps.push.apply(lamps, boat.userData.lamps);
     foam = makeFoam();
@@ -736,7 +736,7 @@ export function createView(canvas, core) {
     if (!b) { placeCamera(0); return; }
     const sp = Math.hypot(b.vx || 0, b.vy || 0);
     const moveHd = sp > 0.7 ? Math.atan2(b.vx, b.vy) : (b.hd || 0);
-    const ahead = 4.8 + Math.min(5.5, sp * 0.2);
+    const ahead = 3.2 + Math.min(3.5, sp * 0.14);
     const tx = b.x + Math.sin(moveHd) * ahead;
     const tz = b.y + Math.cos(moveHd) * ahead;
     const snap = cam.lookX == null;
@@ -778,8 +778,19 @@ export function createView(canvas, core) {
       }
     }
     camera.position.set(cam.fx, cam.fy, cam.fz);
-    camera.lookAt(cam.target);
+    applyShake();
+    const look = 4;
+    const hx = Math.sin(cam.camHd || 0);
+    const hz = Math.cos(cam.camHd || 0);
+    camera.lookAt(cam.target.x + hx * look, 2.6, cam.target.z + hz * look);
     camera.updateMatrixWorld(true);
+  }
+  function applyShake() {
+    if (!(cam.shake > 0) || cam.reduce || cam.lock) return;
+    const a = cam.shake * 1.35;
+    camera.position.x += Math.sin(clock * 64) * a;
+    camera.position.y += Math.cos(clock * 71) * a * 0.5;
+    camera.position.z += Math.sin(clock * 58 + 0.7) * a * 0.4;
   }
 
   function syncLoot(st, time, dt) {
@@ -872,6 +883,7 @@ export function createView(canvas, core) {
     if (!built) return;
     syncPieces(st);
     clock = time;
+    cam.shake = (st.heistView && st.heistView.shake) || 0;
     if (sailMode) followBoat(st, dt);
     else placeCamera(time);
     const sunC = celestial(st.ss);
@@ -928,8 +940,9 @@ export function createView(canvas, core) {
     scene.fog.near = dist * 0.78;
     scene.fog.far = dist * 1.62;
     if (sailMode) {
-      scene.fog.near = mood.fogNear || 100;
-      scene.fog.far = mood.fogFar || 290;
+      const reach = cam.followDist || 48;
+      scene.fog.near = Math.max(mood.fogNear || 100, reach * 2.15);
+      scene.fog.far = Math.max((mood.fogFar || 460) + 80, reach * 11);
     }
     const seaY = st.L;
     const seaK = dt > 0 ? 1 - Math.exp(-14 * Math.min(0.05, dt)) : 1;
@@ -1009,10 +1022,22 @@ export function createView(canvas, core) {
         boat.traverse((o) => { if (o.isMesh) o.renderOrder = 1; });
         boat.userData.ranked = true;
       }
+      const hv = st.heistView;
       if (boat.userData.hullMat) {
-        boat.userData.hullMat.emissive.setHex(sink > 0.05 ? 0xfff1d2 : 0x000000);
-        boat.userData.hullMat.emissiveIntensity = sink > 0.05 ? 0.9 : 0;
+        const pf = (hv && hv.playerFlash) || 0;
+        if (sink > 0.05) {
+          boat.userData.hullMat.emissive.setHex(0xfff1d2);
+          boat.userData.hullMat.emissiveIntensity = 0.9;
+        } else if (pf > 0.01) {
+          boat.userData.hullMat.emissive.setHex(0xd42020);
+          boat.userData.hullMat.emissiveIntensity = 0.45 + pf * 2.4;
+        } else {
+          boat.userData.hullMat.emissive.setHex(0x000000);
+          boat.userData.hullMat.emissiveIntensity = 0;
+        }
       }
+      kickCannons(boat, hv && hv.shots, 'player');
+      puffSmoke(boat, hv, time);
       const sp = Math.hypot(b.vx, b.vy);
       ud.sp = ud.sp == null ? sp : ud.sp + (sp - ud.sp) * follow;
       if (boat.userData.flag) boat.userData.flag.rotation.y = Math.sin(time * 4.2) * 0.45;
@@ -1165,6 +1190,7 @@ export function createView(canvas, core) {
       slot.group.visible = !!echo;
       if (!echo) continue;
       poseCraft(slot.boat, echo.x, echo.z, echo.hd, st, time, echo.sunk ? 0.15 : 0);
+      kickCannons(slot.boat, view.shots, 'echo' + i);
       const px = boat ? boat.position.x : echo.x;
       const pz = boat ? boat.position.z : echo.z;
       const dist = Math.hypot(echo.x - px, echo.z - pz);
@@ -1254,10 +1280,12 @@ export function createView(canvas, core) {
       const wy = visualWaterY(x, z, time, st.L);
       ball.position.set(x, wy + 0.45 + arc, z);
       ball.visible = !shot.done;
-      flash.visible = u < 0.16 && !shot.done;
+      const broad = shot.who === 'player' || (shot.who && String(shot.who).indexOf('echo') === 0);
+      flash.visible = u < 0.18 && !shot.done;
+      if (flash.material) flash.material.depthTest = !broad;
       if (flash.visible) {
-        flash.position.set(shot.x0, visualWaterY(shot.x0, shot.z0, time, st.L) + 0.7, shot.z0);
-        flash.scale.setScalar(1.4 + u * 6);
+        flash.position.set(shot.x0, visualWaterY(shot.x0, shot.z0, time, st.L) + 0.85, shot.z0);
+        flash.scale.setScalar(broad ? (4.2 + u * 6) : (1.4 + u * 6));
       }
       splash.visible = !!shot.done;
       if (shot.done) {
@@ -1337,8 +1365,11 @@ export function createView(canvas, core) {
     if (sailMode) {
       camera.fov = portrait ? 44 : 36;
       camera.updateProjectionMatrix();
-      cam.followDist = portrait ? 34 : 40;
-      cam.followPitch = portrait ? 0.62 : 0.54;
+      // tk-loop2 was 34 / 0.62 portrait and 40 / 0.54 landscape.
+      // About 37% further back, with a slightly lower pitch so the extra
+      // distance shows bay instead of sky.
+      cam.followDist = portrait ? 46.8 : 55;
+      cam.followPitch = portrait ? 0.7 : 0.62;
       camera.clearViewOffset();
       return;
     }
@@ -1479,7 +1510,16 @@ export function createView(canvas, core) {
       pitch: boat.rotation.x,
       roll: boat.rotation.z,
       cam: camera.position.distanceTo(boat.position),
-      camY: camera.position.y
+      camX: camera.position.x,
+      camY: camera.position.y,
+      camZ: camera.position.z,
+      meshX: boat.position.x,
+      meshZ: boat.position.z,
+      followDist: cam.followDist,
+      followPitch: cam.followPitch,
+      fov: camera.fov,
+      fogNear: scene.fog.near,
+      fogFar: scene.fog.far
     };
   }
 
@@ -1994,7 +2034,8 @@ export function createView(canvas, core) {
   return {
     build, update, resize, render, resetCamera, orbitDown, orbitMove, orbitUp,
     camera, scene, meshSample, skyBodies, projectPoint, renderer,
-    boatPose, waterAt, inspect, waterline, frameLock, echoFade, occluded, hullClip, boatSpan, crateSeat, hullLength
+    boatPose, waterAt, inspect, waterline, frameLock, echoFade, occluded, hullClip, boatSpan, crateSeat, hullLength,
+    smoking: () => !!(boat && boat.userData.smoke && boat.userData.smoke.visible)
   };
 }
 
@@ -2655,7 +2696,7 @@ function makeHeistKit(def, st, seat) {
   group.add(crank, vault);
   const echoes = [];
   for (let i = 0; i < 3; i++) {
-    const boat = makeBoat();
+    const boat = makeBoat('echo');
     tintEcho(boat);
     const halo = new THREE.Sprite(new THREE.SpriteMaterial({
       map: glowTexture(255, 196, 80),
@@ -2679,7 +2720,7 @@ function makeHeistKit(def, st, seat) {
   const gunBars = [];
   const patrols = (def.patrols && def.patrols.length) ? def.patrols : [def.patrol];
   patrols.forEach(() => {
-    const gun = makeBoat();
+    const gun = makeBoat('gun');
     tintGun(gun);
     gun.scale.multiplyScalar(1.06);
     const gunBar = makeBar(0xff8d7a);
@@ -2719,7 +2760,68 @@ function makeHeistKit(def, st, seat) {
   return { group, gate: { boom, glow }, crank, vault, echoes, guns, gunBars, gun: guns[0], gunBar: gunBars[0], balls, splashes, flashes };
 }
 
-function makeBoat() {
+function kickCannons(group, shots, who) {
+  const cannons = group && group.userData && group.userData.cannons;
+  if (!cannons || !cannons.length) return;
+  let kickPort = 0;
+  let kickStar = 0;
+  const list = shots || [];
+  for (let i = 0; i < list.length; i++) {
+    const s = list[i];
+    if (!s || s.who !== who || s.done || s.t > 0.2) continue;
+    const k = 1 - s.t / 0.2;
+    if (s.side < 0) kickPort = Math.max(kickPort, k);
+    else if (s.side > 0) kickStar = Math.max(kickStar, k);
+  }
+  for (let i = 0; i < cannons.length; i++) {
+    const c = cannons[i];
+    const k = c.side < 0 ? kickPort : kickStar;
+    c.mesh.position.x = c.baseX - c.side * k * 0.18;
+    if (c.mesh.material && c.mesh.material.emissive) {
+      c.mesh.material.emissive.setHex(k > 0.04 ? 0xffc56a : 0x000000);
+      c.mesh.material.emissiveIntensity = k > 0.04 ? 2.2 * k : 0;
+    }
+    if (c.puff) {
+      c.puff.visible = k > 0.04;
+      if (c.puff.material) c.puff.material.opacity = Math.min(1, k * 1.15);
+      c.puff.scale.setScalar(3.4 + (1 - k) * 2.4);
+    }
+  }
+}
+
+function puffSmoke(group, view, time) {
+  let smoke = group.userData.smoke;
+  if (!smoke) {
+    smoke = new THREE.Group();
+    for (let i = 0; i < 4; i++) {
+      const s = new THREE.Sprite(new THREE.SpriteMaterial({
+        map: glowTexture(72, 70, 66),
+        transparent: true,
+        depthWrite: false,
+        opacity: 0
+      }));
+      s.userData.phase = i * 0.27;
+      smoke.add(s);
+    }
+    group.add(smoke);
+    group.userData.smoke = smoke;
+  }
+  const hp = view ? view.playerHp : 100;
+  const max = view ? (view.playerMax || 100) : 100;
+  const low = max > 0 && hp / max < 0.35 && !(view && view.playerSink > 0.2);
+  smoke.visible = !!low;
+  if (!low) return;
+  const kids = smoke.children;
+  for (let i = 0; i < kids.length; i++) {
+    const s = kids[i];
+    const p = (time * 0.55 + s.userData.phase) % 1;
+    s.position.set((i - 1.5) * 0.22, 0.7 + p * 1.7, -0.15);
+    s.material.opacity = (1 - p) * 0.72;
+    s.scale.setScalar(0.9 + p * 1.8);
+  }
+}
+
+function makeBoat(kind) {
   const g = new THREE.Group();
   const hullGeo = buildHull();
   const hullMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.58, metalness: 0, vertexColors: true });
@@ -2756,13 +2858,43 @@ function makeBoat() {
     bench.position.set(0, 0.64, z);
     g.add(bench);
   });
-  const barrelGeo = new THREE.CylinderGeometry(0.055, 0.07, 0.52, 6);
-  barrelGeo.rotateZ(Math.PI / 2);
-  [[1, 0.15], [-1, 0.15], [1, -0.55], [-1, -0.55]].forEach((spot) => {
-    const barrel = solid(barrelGeo, std(0x2c2824, 0.4));
-    barrel.position.set(spot[0] * 1.02, 0.7, spot[1]);
-    g.add(barrel);
-  });
+  const cannons = [];
+  if (kind === 'gun') {
+    const barrelGeo = new THREE.CylinderGeometry(0.055, 0.07, 0.52, 6);
+    barrelGeo.rotateZ(Math.PI / 2);
+    [[1, 0.15], [-1, 0.15], [1, -0.55], [-1, -0.55]].forEach((spot) => {
+      const barrel = solid(barrelGeo, std(0x2c2824, 0.4));
+      barrel.position.set(spot[0] * 1.02, 0.7, spot[1]);
+      g.add(barrel);
+    });
+  } else {
+    // Fat end outward on both sides, matching the starboard barrels that
+    // already read as cannons. Port used to show only the thin muzzle.
+    const mat = std(0x2c2824, 0.4);
+    [[1, 0.15], [1, -0.55], [-1, 0.15], [-1, -0.55]].forEach((spot) => {
+      const sign = spot[0];
+      const geo = new THREE.CylinderGeometry(0.055, 0.078, 0.62, 7);
+      geo.rotateZ(sign > 0 ? Math.PI / 2 : -Math.PI / 2);
+      const barrel = solid(geo, mat.clone());
+      const baseX = sign * 1.08;
+      barrel.position.set(baseX, 0.7, spot[1]);
+      const puff = new THREE.Sprite(new THREE.SpriteMaterial({
+        map: glowTexture(255, 214, 150),
+        transparent: true,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        depthTest: false,
+        opacity: 0
+      }));
+      puff.position.set(sign * 0.36, 0, 0);
+      puff.scale.set(2.6, 2.6, 2.6);
+      puff.visible = false;
+      barrel.add(puff);
+      g.add(barrel);
+      cannons.push({ mesh: barrel, side: sign, baseX: baseX, puff: puff });
+    });
+  }
+  g.userData.cannons = cannons;
   const mast = solid(new THREE.CylinderGeometry(0.055, 0.075, 4.5, 6), std(0x6b4428, 0.7));
   mast.position.set(0, 2.78, -0.15);
   g.add(mast);

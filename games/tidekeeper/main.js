@@ -1,6 +1,6 @@
 /* Tidekeeper sailing. sim.js holds the tide plane, scene.js draws the bay,
    sail.js drives the boat, the hold, and the yard. */
-import { createView } from './scene.js?v=tk-loop2';
+import { createView } from './scene.js?v=tk-loop3';
 
 const core = window.TKCore;
 const levels = window.TK_LEVELS;
@@ -46,6 +46,22 @@ function persist() {
 
 function layout() {
   view.resize(window.innerWidth, window.innerHeight, { top: 0, bottom: 0 });
+  placeChart();
+}
+function placeChart() {
+  const top = $('top');
+  const mini = $('minimap');
+  if (!top || !mini) return;
+  if (top.hidden) return;
+  const b = top.getBoundingClientRect();
+  mini.style.top = Math.round(b.bottom + 8) + 'px';
+}
+function flashHurt() {
+  const el = $('hurt');
+  if (!el) return;
+  el.classList.add('on');
+  if (flashHurt.timer) clearTimeout(flashHurt.timer);
+  flashHurt.timer = setTimeout(() => el.classList.remove('on'), 160);
 }
 
 function num(v) {
@@ -301,6 +317,7 @@ function handleEvents(events) {
       audio.boom();
     } else if (ev.type === 'hullHit') {
       audio.knock();
+      if (ev.who === 'player') flashHurt();
     } else if (ev.type === 'playerSunk') {
       audio.splash();
       showToast('Sunk! Redoing tide', 2.4);
@@ -348,14 +365,34 @@ function readInput() {
   return { throttle: throttle, steer: steer, boost: boost };
 }
 function paintChain() {
+  const el = $('chainPill');
   const mult = run.chain || 1;
+  const live = run.chainT > 0 && mult > 1.001;
+  if (el) el.hidden = !live;
+  if (!live) return;
   $('chainMult').textContent = fmtMult(mult);
   const pips = $('chainPips').children;
   const step = run.chainStep || 0;
-  const live = run.chainT > 0;
   for (let i = 0; i < pips.length; i++) {
-    pips[i].classList.toggle('on', i === 0 ? true : (live && i <= step));
+    pips[i].classList.toggle('on', live && i <= step);
   }
+}
+function paintHull() {
+  const el = $('hullHud');
+  if (!el) return;
+  const h = run.heist;
+  if (!h) { el.hidden = true; return; }
+  el.hidden = false;
+  const max = h.playerMax || 100;
+  const hp = Math.max(0, h.playerHp == null ? max : h.playerHp);
+  const k = max > 0 ? hp / max : 1;
+  const fill = $('hullFill');
+  if (fill) fill.style.width = Math.round(k * 100) + '%';
+  const read = $('hullRead');
+  if (read) read.textContent = Math.round(hp) + '';
+  el.classList.toggle('low', k < 0.35);
+  el.classList.toggle('mid', k >= 0.35 && k < 0.6);
+  el.title = 'Hull ' + Math.round(hp) + ' / ' + max;
 }
 function paintMark() {
   const el = $('markHud');
@@ -401,6 +438,7 @@ function paintHud(dt) {
   $('yard').hidden = cardOpen || victoryOpen || !run.inRing;
   paintChain();
   paintMark();
+  paintHull();
   paintSurge();
   const title = bayTitle();
   if ($('bayName').textContent !== title) $('bayName').textContent = title;
@@ -412,6 +450,7 @@ function paintHud(dt) {
   }
   paintLoop();
   paintMinimap();
+  placeChart();
   if (toastT > 0) {
     toastT -= dt || 0;
     if (toastT <= 0) $('toast').hidden = true;
@@ -635,7 +674,8 @@ function paintLoop() {
   if (badge) {
     badge.hidden = !show;
     const n = h.echoes.length;
-    $('loopRead').textContent = 'TIDE ' + h.tide + '/' + h.max + ' · ' + n + (n === 1 ? ' ECHO' : ' ECHOES');
+    $('loopRead').textContent = h.tide + '/' + h.max + '·' + n;
+    $('loopRead').title = n + (n === 1 ? ' echo' : ' echoes');
   }
   const next = $('nextTide');
   const redo = $('redoTide');
@@ -934,7 +974,7 @@ if (window.visualViewport) window.visualViewport.addEventListener('resize', layo
 document.addEventListener('contextmenu', (e) => e.preventDefault());
 
 function hudAudit() {
-  const ids = ['bayName', 'goldPill', 'holdPill', 'chainPill', 'markHud', 'tideBadge', 'loopBadge', 'mute', 'home', 'nextTide', 'redoTide', 'resetBay', 'surge', 'yard', 'hint', 'stuck', 'toast', 'again', 'close', 'reset', 'minimap'];
+  const ids = ['bayName', 'goldPill', 'holdPill', 'chainPill', 'markHud', 'tideBadge', 'loopBadge', 'hullHud', 'mute', 'home', 'nextTide', 'redoTide', 'resetBay', 'surge', 'yard', 'hint', 'stuck', 'toast', 'again', 'close', 'reset', 'minimap'];
   const boxes = [];
   ids.forEach((id) => {
     const el = document.getElementById(id);
@@ -967,7 +1007,7 @@ function hudAudit() {
 }
 
 window.TK = {
-  version: 'tk-loop2',
+  version: 'tk-loop3',
   inspect: () => view.inspect(run.st),
   run: () => run,
   level: () => level(),
@@ -982,6 +1022,7 @@ window.TK = {
   },
   sailTo: (i) => onChart(i),
   depth: (x, z) => core.depthAt(run.st, x == null ? run.st.boats[0].x : x, z == null ? run.st.boats[0].y : z),
+  project: (x, y, z) => view.projectPoint(x, y == null ? (run.st.L + 1.2) : y, z),
   boat: () => {
     const b = run.st.boats[0];
     const pose = view.boatPose();
@@ -990,7 +1031,10 @@ window.TK = {
       grounded: !!b.grounded, shallow: run.shallow,
       y: pose && pose.y, water: pose && pose.water,
       pitch: pose && pose.pitch, roll: pose && pose.roll,
-      cam: pose && pose.cam, camY: pose && pose.camY
+      cam: pose && pose.cam, camX: pose && pose.camX, camY: pose && pose.camY, camZ: pose && pose.camZ,
+      meshX: pose && pose.meshX, meshZ: pose && pose.meshZ,
+      followDist: pose && pose.followDist, followPitch: pose && pose.followPitch,
+      fov: pose && pose.fov, fogNear: pose && pose.fogNear, fogFar: pose && pose.fogFar
     };
   },
   tide: () => ({ L: run.st.L, phase: run.st.phase, t: run.st.t, tide01: run.st.tide01 }),
@@ -1156,6 +1200,7 @@ window.TK = {
     return res;
   },
   hullLength: (kind) => view.hullLength(kind),
+  smoking: () => view.smoking(),
   proofCam: (name) => {
     const lock = (spec) => {
       view.update(run.st, level(), time, 0);

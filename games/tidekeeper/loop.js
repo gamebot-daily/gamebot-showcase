@@ -1,10 +1,11 @@
-/* Tide-loop for Harbor Shallows (tk-loop2): record a tide, replay it as a
+/* Tide-loop for Harbor Shallows (tk-loop3): record a tide, replay it as a
    golden Echo, hold the sea-chain crank, and sail the next tide through.
    Two patrol gunboats each chase the nearest living ship. */
 var TKLoop=(function(){
 var ECHO_HP=78,GUN_HP=72,PLAYER_HP=100,SINK_T=0.72;
 var BROAD_DMG=24,GUN_DMG=16;
 var BROAD_CD=0.82,GUN_CD=1.15,BROAD_DIST=15.5,GUN_DIST=20;
+var BROAD_REACH=1.32,GUN_REACH=1.15;
 
 function hypot(x,y){return Math.sqrt(x*x+y*y)}
 function clamp(v,a,b){return v<a?a:v>b?b:v}
@@ -74,7 +75,10 @@ function resetCombat(run){
   });
   h.gun=h.guns[0];
   h.playerHp=PLAYER_HP;
+  h.playerMax=PLAYER_HP;
   h.playerCool=0;
+  h.playerFlash=0;
+  h.shake=0;
   h.playerDown=0;
   h.playerSinking=false;
   h.flash=0;
@@ -112,7 +116,10 @@ function makeState(layout){
     star:'',
     tidesUsed:0,
     playerHp:PLAYER_HP,
+    playerMax:PLAYER_HP,
     playerCool:0,
+    playerFlash:0,
+    shake:0,
     flash:0,
     lastPing:false,
     gun:null
@@ -140,12 +147,15 @@ function writeView(run){
     guns:h.guns.map(gunView),
     gun:gunView(h.guns[0]),
     shots:h.shots.map(function(s){
-      return {x0:s.x0,z0:s.z0,x1:s.x1,z1:s.z1,t:s.t,dur:s.dur,done:!!s.done,who:s.who,hit:!!s.hit};
+      return {x0:s.x0,z0:s.z0,x1:s.x1,z1:s.z1,t:s.t,dur:s.dur,done:!!s.done,who:s.who,hit:!!s.hit,side:s.side||0};
     }),
     flash:h.flash||0,
     tide:h.tide,
     treasure:!!h.treasure,
     playerHp:h.playerHp,
+    playerMax:h.playerMax||PLAYER_HP,
+    playerFlash:h.playerFlash||0,
+    shake:h.shake||0,
     playerDown:h.playerDown||0,
     playerSink:h.playerSinking?Math.max(0,Math.min(1,1-(h.playerDown||0)/SINK_T)):0
   };
@@ -189,18 +199,20 @@ function living(run){
   return list;
 }
 
-function muzzle(x,z,hd,tx,tz){
+function muzzle(x,z,hd,tx,tz,reach){
   var fx=Math.sin(hd),fz=Math.cos(hd);
   var rx=-fz,rz=fx;
-  var side=((tx-x)*rx+(tz-z)*rz)>=0?1:-1;
-  return {x:x+rx*side*1.15,z:z+rz*side*1.15};
+  var along=((tx-x)*rx+(tz-z)*rz);
+  var s=along>=0?1:-1;
+  var dist=reach==null?GUN_REACH:reach;
+  return {x:x+rx*s*dist,z:z+rz*s*dist,side:s>0?-1:1};
 }
 
-function fire(run,who,x,z,hd,targetId,tx,tz,dmg){
-  var m=muzzle(x,z,hd,tx,tz);
+function fire(run,who,x,z,hd,targetId,tx,tz,dmg,reach){
+  var m=muzzle(x,z,hd,tx,tz,reach);
   run.heist.shots.push({
     x0:m.x,z0:m.z,x1:tx,z1:tz,t:0,dur:0.52,
-    dmg:dmg,who:who,target:targetId,done:false,hit:false
+    dmg:dmg,who:who,target:targetId,done:false,hit:false,side:m.side
   });
   run.events.push({type:'cannon',who:who,x:m.x,z:m.z,tx:tx,tz:tz});
   if(who==='player'){
@@ -212,6 +224,8 @@ function hurt(run,target,dmg){
   var h=run.heist;
   h.flash=0.18;
   if(target==='player'){
+    h.playerFlash=0.2;
+    h.shake=0.22;
     if(h.playerSinking)return;
     h.playerHp=Math.max(0,h.playerHp-dmg);
     run.events.push({type:'hullHit',who:'player',dmg:dmg,hp:h.playerHp});
@@ -339,7 +353,7 @@ function broadsides(run,dt){
     if(rel.dist<BROAD_DIST&&rel.dist>2.2&&rel.beam<0.72){
       if(ship.i<0)h.playerCool=BROAD_CD;
       else h.live[ship.i].cool=BROAD_CD;
-      fire(run,ship.id,ship.x,ship.z,ship.hd,near.id,near.gun.x,near.gun.z,BROAD_DMG);
+      fire(run,ship.id,ship.x,ship.z,ship.hd,near.id,near.gun.x,near.gun.z,BROAD_DMG,BROAD_REACH);
     }
   }
 }
@@ -429,6 +443,8 @@ function post(run,dt){
   if(h.won){writeView(run);return}
   h.time+=dt;
   if(h.flash>0)h.flash-=dt;
+  if(h.playerFlash>0)h.playerFlash-=dt;
+  if(h.shake>0)h.shake-=dt;
   moveEchoes(run);
   moveGuns(run,dt);
   broadsides(run,dt);
