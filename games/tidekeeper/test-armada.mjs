@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Headless check for Echo Armada (tk-armada1).
+ * Headless check for Echo Armada (tk-armada2).
  * Run from repo root: node games/tidekeeper/test-armada.mjs
  */
 import { createServer } from 'node:http';
@@ -225,7 +225,7 @@ async function main() {
 
     for (const vp of VIEWPORTS) {
       await page.setViewportSize({ width: vp.w, height: vp.h });
-      await page.goto(`http://127.0.0.1:${PORT}/games/tidekeeper/game.html?v=tk-armada1`, {
+      await page.goto(`http://127.0.0.1:${PORT}/games/tidekeeper/game.html?v=tk-armada2`, {
         waitUntil: 'domcontentloaded',
         timeout: 60000
       });
@@ -247,7 +247,7 @@ async function main() {
     }
 
     await page.setViewportSize({ width: 390, height: 844 });
-    await page.goto(`http://127.0.0.1:${PORT}/games/tidekeeper/game.html?v=tk-armada1`, {
+    await page.goto(`http://127.0.0.1:${PORT}/games/tidekeeper/game.html?v=tk-armada2`, {
       waitUntil: 'domcontentloaded',
       timeout: 60000
     });

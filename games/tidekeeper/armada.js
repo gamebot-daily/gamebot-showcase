@@ -1,4 +1,4 @@
-/* Echo Armada (tk-armada1): 20s loops, each finished run becomes a golden Echo.
+/* Echo Armada (tk-armada2): 20s loops, each finished run becomes a golden Echo.
    Up to 8 Echoes replay together and fire port/starboard broadsides. Gunboats
    that sink stay sunk across loops. */
 var TKArmada = (function () {

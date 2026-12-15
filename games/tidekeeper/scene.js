@@ -1,4 +1,4 @@
-/* Tidekeeper 3D bay (tk-armada1).
+/* Tidekeeper 3D bay (tk-armada2).
    The sim owns the tide plane. This view samples it into the terrain and the
    water, locks the hull to that surface, and follows the boat you steer.
    Props sit on the drawn terrain triangles, not the analytical height.

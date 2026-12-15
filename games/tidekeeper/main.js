@@ -1,6 +1,6 @@
 /* Tidekeeper sailing. sim.js holds the tide plane, scene.js draws the bay,
    sail.js drives the boat, the hold, and the yard. */
-import { createView } from './scene.js?v=tk-armada1';
+import { createView } from './scene.js?v=tk-armada2';
 
 const core = window.TKCore;
 const levels = window.TK_LEVELS;
@@ -1223,7 +1223,7 @@ function hudAudit() {
 }
 
 window.TK = {
-  version: 'tk-armada1',
+  version: 'tk-armada2',
   gameMode: () => gameMode,
   startHeist: () => { startHeistMode(); return TK.heist(); },
   startArmada: () => { startArmadaMode(); return TK.armada(); },
