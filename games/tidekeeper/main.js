@@ -388,22 +388,64 @@ function paintChain() {
     pips[i].classList.toggle('on', live && i <= step);
   }
 }
+function hullNums(h) {
+  let max = Number(h && h.playerMax);
+  let hp = Number(h && h.playerHp);
+  if (!Number.isFinite(max) || max < 1) max = 100;
+  if (!Number.isFinite(hp)) hp = max;
+  hp = Math.max(0, Math.min(max, Math.round(hp)));
+  const k = Math.min(1, hp / max);
+  return { hp: hp, max: max, k: k };
+}
+function paintHullBar(el, fillId, readId, h) {
+  const nums = hullNums(h);
+  const fill = $(fillId);
+  if (fill) fill.style.width = Math.round(nums.k * 100) + '%';
+  const read = $(readId);
+  if (read) read.textContent = String(nums.hp);
+  if (el) {
+    el.classList.toggle('low', nums.k < 0.35);
+    el.classList.toggle('mid', nums.k >= 0.35 && nums.k < 0.6);
+    el.title = 'Hull ' + nums.hp + ' / ' + nums.max;
+  }
+  return nums;
+}
 function paintHull() {
   const el = $('hullHud');
   if (!el) return;
-  const h = run.heist || run.armada;
+  const h = run.heist;
   if (!h) { el.hidden = true; return; }
   el.hidden = false;
-  const max = h.playerMax || 100;
-  const hp = Math.max(0, h.playerHp == null ? max : h.playerHp);
-  const k = max > 0 ? hp / max : 1;
-  const fill = $('hullFill');
-  if (fill) fill.style.width = Math.round(k * 100) + '%';
-  const read = $('hullRead');
-  if (read) read.textContent = Math.round(hp) + '';
-  el.classList.toggle('low', k < 0.35);
-  el.classList.toggle('mid', k >= 0.35 && k < 0.6);
-  el.title = 'Hull ' + Math.round(hp) + ' / ' + max;
+  paintHullBar(el, 'hullFill', 'hullRead', h);
+}
+function setCombatHudMode() {
+  const arm = !!(run && run.armada);
+  const aHud = $('armadaHud');
+  const main = $('hudMain');
+  const sub = $('hudSub');
+  if (aHud) aHud.hidden = !arm || cardOpen || victoryOpen;
+  if (main) main.hidden = arm;
+  if (sub) sub.hidden = arm;
+}
+function paintArmadaHud() {
+  const a = run.armada;
+  if (!a) return;
+  setCombatHudMode();
+  const left = Math.max(0, a.period - a.time);
+  const countEl = $('armadaCount');
+  if (countEl) countEl.textContent = Math.ceil(left) + 's';
+  const loopEl = $('armadaLoop');
+  const n = a.echoes.length;
+  if (loopEl) {
+    loopEl.textContent = 'Loop ' + a.loop + ' · ' + n + (n === 1 ? ' Echo' : ' Echoes');
+    loopEl.title = loopEl.textContent;
+  }
+  paintHullBar($('armadaHullHud'), 'armadaHullFill', 'armadaHullRead', a);
+  const guns = a.guns || [];
+  let alive = 0;
+  for (let i = 0; i < guns.length; i++) if (guns[i].alive) alive++;
+  const gunsEl = $('armadaGuns');
+  if (gunsEl) gunsEl.textContent = 'Gunboats ' + alive + '/' + guns.length;
 }
 function paintMark() {
   const el = $('markHud');
@@ -445,11 +487,19 @@ function paintHud(dt) {
   const stuck = run.groundedT > 0.75 && !run.inRing;
   $('shallow').hidden = !(run.shallow > 0.28 && !stuck);
   $('stuck').hidden = !stuck || cardOpen;
-  $('home').textContent = stuck ? 'Tow' : 'Port';
+  const homeLabel = stuck ? 'Tow' : 'Port';
+  $('home').textContent = homeLabel;
+  const homeA = $('homeArmada');
+  if (homeA) homeA.textContent = homeLabel;
   $('yard').hidden = cardOpen || victoryOpen || !run.inRing;
-  paintChain();
-  paintMark();
-  paintHull();
+  setCombatHudMode();
+  if (run.armada) {
+    paintArmadaHud();
+  } else {
+    paintChain();
+    paintMark();
+    paintHull();
+  }
   paintSurge();
   const title = bayTitle();
   if ($('bayName').textContent !== title) $('bayName').textContent = title;
@@ -690,14 +740,8 @@ function paintLoop() {
   if (countEl) countEl.hidden = !show;
   if (a) {
     bar.hidden = true;
-    if (badge && show) {
-      $('loopRead').textContent = 'Loop ' + a.loop + ' · ' + a.echoes.length + (a.echoes.length === 1 ? ' Echo' : ' Echoes');
-      $('loopRead').title = Math.ceil(Math.max(0, a.period - a.time)) + 's left in loop';
-    }
-    if (countEl && show) {
-      const left = Math.max(0, a.period - a.time);
-      countEl.textContent = Math.ceil(left) + 's';
-    }
+    if (badge) badge.hidden = true;
+    if (countEl) countEl.hidden = true;
     return;
   }
   bar.hidden = !show;
@@ -1000,16 +1044,25 @@ if (armadaModeBtn) armadaModeBtn.addEventListener('click', () => { audio.unlock(
 $('card').addEventListener('pointerdown', (e) => { if (e.target.id === 'card') closeCard(); });
 function paintMute() {
   const muted = !!audio.muted;
-  $('mute').classList.toggle('off', muted);
-  $('mute').setAttribute('aria-pressed', muted ? 'true' : 'false');
-  $('mute').setAttribute('aria-label', muted ? 'Sound off' : 'Sound');
-  $('mute').title = muted ? 'Sound off' : 'Sound';
+  ['mute', 'muteArmada'].forEach((id) => {
+    const el = $(id);
+    if (!el) return;
+    el.classList.toggle('off', muted);
+    el.setAttribute('aria-pressed', muted ? 'true' : 'false');
+    el.setAttribute('aria-label', muted ? 'Sound off' : 'Sound');
+    el.title = muted ? 'Sound off' : 'Sound';
+  });
 }
-$('mute').addEventListener('click', () => {
+function onMuteClick() {
   audio.unlock();
   audio.toggle();
   paintMute();
-});
+}
+$('mute').addEventListener('click', onMuteClick);
+const muteArmada = $('muteArmada');
+if (muteArmada) muteArmada.addEventListener('click', onMuteClick);
+const homeArmada = $('homeArmada');
+if (homeArmada) homeArmada.addEventListener('click', onHome);
 paintMute();
 
 window.addEventListener('keydown', (e) => {
@@ -1067,8 +1120,77 @@ window.addEventListener('resize', layout);
 if (window.visualViewport) window.visualViewport.addEventListener('resize', layout);
 document.addEventListener('contextmenu', (e) => e.preventDefault());
 
+function hudBoxVisible(el) {
+  if (!el || el.hidden) return false;
+  const style = getComputedStyle(el);
+  if (style.display === 'none' || style.visibility === 'hidden') return false;
+  const r = el.getBoundingClientRect();
+  return r.width >= 1 && r.height >= 1;
+}
+function hudLayoutCheck() {
+  const top = $('top');
+  if (!top) return { ok: false, reason: 'no-top' };
+  const tray = top.getBoundingClientRect();
+  const arm = !!(run && run.armada);
+  const issues = [];
+  const heistIds = ['goldPill', 'holdPill', 'tideBadge', 'markHud', 'chainPill'];
+  const armTrayIds = ['armadaCount', 'armadaLoop', 'armadaHullHud', 'armadaGuns', 'muteArmada', 'homeArmada'];
+  if (arm) {
+    heistIds.forEach((id) => {
+      const el = $(id);
+      if (hudBoxVisible(el)) issues.push('heist-visible:' + id);
+    });
+    const hullRead = $('armadaHullRead');
+    if (hullRead) {
+      const t = (hullRead.textContent || '').trim();
+      if (!/^\d{1,3}$/.test(t)) issues.push('hull-text:' + t);
+    }
+    const loopEl = $('armadaLoop');
+    if (loopEl && hudBoxVisible(loopEl)) {
+      const lh = parseFloat(getComputedStyle(loopEl).lineHeight) || loopEl.getBoundingClientRect().height;
+      const h = loopEl.getBoundingClientRect().height;
+      if (h > lh + 1.5) issues.push('loop-wrap:' + h + '>' + lh);
+    }
+  } else if (run && run.heist) {
+    heistIds.slice(0, 3).forEach((id) => {
+      const el = $(id);
+      if (!hudBoxVisible(el)) issues.push('heist-missing:' + id);
+    });
+    const aHud = $('armadaHud');
+    if (hudBoxVisible(aHud)) issues.push('armada-visible');
+  }
+  const trayIds = arm ? armTrayIds : heistIds.concat(['hullHud', 'mute', 'home', 'loopBadge']);
+  const overlapIds = trayIds.concat(['hint']);
+  const trayBoxes = [];
+  const overlapBoxes = [];
+  function pushBox(list, id) {
+    const el = $(id);
+    if (!hudBoxVisible(el)) return;
+    const r = el.getBoundingClientRect();
+    list.push({ id: id, x: r.left, y: r.top, w: r.width, h: r.height, r: r.right, b: r.bottom });
+  }
+  trayIds.forEach((id) => pushBox(trayBoxes, id));
+  overlapIds.forEach((id) => pushBox(overlapBoxes, id));
+  const pad = 1;
+  for (let i = 0; i < trayBoxes.length; i++) {
+    const b = trayBoxes[i];
+    if (b.x < tray.left - pad || b.y < tray.top - pad || b.r > tray.right + pad || b.b > tray.bottom + pad) {
+      issues.push('overflow:' + b.id);
+    }
+  }
+  for (let i = 0; i < overlapBoxes.length; i++) {
+    for (let j = i + 1; j < overlapBoxes.length; j++) {
+      const a = overlapBoxes[i];
+      const b = overlapBoxes[j];
+      const ix = Math.min(a.r, b.r) - Math.max(a.x, b.x);
+      const iy = Math.min(a.b, b.b) - Math.max(a.y, b.y);
+      if (ix > 1 && iy > 1) issues.push('overlap:' + a.id + ':' + b.id);
+    }
+  }
+  return { ok: !issues.length, issues: issues, mode: arm ? 'armada' : (run && run.heist ? 'heist' : 'other') };
+}
 function hudAudit() {
-  const ids = ['bayName', 'goldPill', 'holdPill', 'chainPill', 'markHud', 'tideBadge', 'loopBadge', 'hullHud', 'mute', 'home', 'nextTide', 'redoTide', 'resetBay', 'surge', 'yard', 'hint', 'stuck', 'toast', 'again', 'close', 'reset', 'minimap'];
+  const ids = ['bayName', 'goldPill', 'holdPill', 'chainPill', 'markHud', 'tideBadge', 'loopBadge', 'hullHud', 'armadaHud', 'armadaLoop', 'mute', 'muteArmada', 'home', 'homeArmada', 'nextTide', 'redoTide', 'resetBay', 'surge', 'yard', 'hint', 'stuck', 'toast', 'again', 'close', 'reset', 'minimap'];
   const boxes = [];
   ids.forEach((id) => {
     const el = document.getElementById(id);
@@ -1521,6 +1643,19 @@ window.TK = {
     return spec;
   },
   hudAudit: () => hudAudit(),
+  hudLayoutCheck: () => hudLayoutCheck(),
+  /** QA: reproduce hull "100000" — bar % used display text when max is invalidly tiny. */
+  reproHullOverflow: () => {
+    const corrupt = { playerHp: 100, playerMax: 0.1 };
+    const k = corrupt.playerHp / corrupt.playerMax;
+    const mistakenPercentLabel = Math.round(k * 100);
+    const fixed = hullNums(corrupt);
+    return {
+      mistakenPercentLabel: mistakenPercentLabel,
+      fixedHp: fixed.hp,
+      fixedBarPercent: Math.round(fixed.k * 100)
+    };
+  },
   echoFade: () => view.echoFade(),
   occluded: () => view.occluded()
 };

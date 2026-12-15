@@ -106,6 +106,15 @@ var TKArmada = (function () {
     };
   }
 
+  function normPlayerHp(a) {
+    var max = Number(a.playerMax);
+    var hp = Number(a.playerHp);
+    if (!isFinite(max) || max < 1) max = PLAYER_HP;
+    if (!isFinite(hp)) hp = max;
+    a.playerMax = max;
+    a.playerHp = Math.max(0, Math.min(max, hp));
+  }
+
   function resetLoopCombat(run) {
     var a = run.armada;
     a.playerHp = PLAYER_HP;
@@ -116,6 +125,7 @@ var TKArmada = (function () {
     a.shake = 0;
     a.playerDown = 0;
     a.playerSinking = false;
+    normPlayerHp(a);
     a.shots = [];
     a.live = a.echoes.map(function (e) {
       var s = e.samples[0] || { x: run.port.x, z: run.port.y, hd: Math.PI };
@@ -248,6 +258,7 @@ var TKArmada = (function () {
       a.playerFlash = 0.2;
       a.shake = 0.22;
       if (a.playerSinking) return;
+      normPlayerHp(a);
       a.playerHp = Math.max(0, a.playerHp - dmg);
       run.events.push({ type: 'hullHit', who: 'player', dmg: dmg, hp: a.playerHp });
       if (a.playerHp <= 0) {
