@@ -168,24 +168,30 @@ async function assertLoop1UnderFireSurvival(page) {
 
 /** AC1/AC3: every gunboat spawns on navigable water (player hull test) outside safe zone + margin. */
 async function assertGunSpawnOnWater(page) {
-  const audit = await page.evaluate(() => TK.armadaGunSpawnAudit());
-  const bad = audit.filter((g) => !g.onWater || !g.outsideRing);
+  const first = await page.evaluate(() => ({
+    audit: TK.armadaGunSpawnAudit(),
+    reach: TK.armadaReachMeta()
+  }));
+  const audit = first.audit;
+  const bad = audit.filter((g) => !g.onWater || !g.outsideRing || !g.reachable);
   if (bad.length) {
-    throw new Error(`gun spawn on water: ${JSON.stringify(bad)} full=${JSON.stringify(audit)}`);
+    throw new Error(
+      `gun spawn water/reachable: ${JSON.stringify(bad)} reach=${JSON.stringify(first.reach)}`
+    );
   }
   for (let l = 0; l < 2; l++) {
     await page.evaluate(() => {
       for (let i = 0; i < 80; i++) TK.drive(0.05, { throttle: 0.4, steer: 0.1 });
     });
     const mid = await page.evaluate(() => TK.armadaGunSpawnAudit());
-    const badMid = mid.filter((g) => !g.onWater);
+    const badMid = mid.filter((g) => !g.onWater || !g.reachable);
     if (badMid.length) {
-      throw new Error(`gun on land during patrol loop ${l}: ${JSON.stringify(badMid)}`);
+      throw new Error(`gun off water or unreachable patrol loop ${l}: ${JSON.stringify(badMid)}`);
     }
     if ((await page.evaluate(() => TK.armada().loop)) > l + 1) break;
   }
   const afterLoops = await page.evaluate(() => TK.armadaGunSpawnAudit());
-  return { spawn: audit, afterLoops };
+  return { spawn: audit, afterLoops, reach: first.reach };
 }
 
 async function assertSafeZoneAndHooks(page) {

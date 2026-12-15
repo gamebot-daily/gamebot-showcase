@@ -1264,6 +1264,7 @@ window.TK = {
     return res;
   },
   armadaGunSpawnAudit: () => (window.TKArmada ? TKArmada.gunSpawnAudit(run) : null),
+  armadaReachMeta: () => (window.TKArmada ? TKArmada.playerReachMeta(run) : null),
   armadaGunOnWater: (x, z, hd) => (window.TKArmada ? TKArmada.gunOnWater(run, x, z, hd) : false),
   inspect: () => view.inspect(run.st),
   run: () => run,
