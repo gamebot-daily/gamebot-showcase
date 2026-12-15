@@ -1,4 +1,4 @@
-/* Echo Armada (tk-armada2): 20s loops, each finished run becomes a golden Echo.
+/* Echo Armada (tk-armada3): 20s loops, each finished run becomes a golden Echo.
    Up to 8 Echoes replay together and fire port/starboard broadsides. Gunboats
    that sink stay sunk across loops. */
 var TKArmada = (function () {
@@ -398,9 +398,10 @@ var TKArmada = (function () {
     return set;
   }
 
-  function gunMayFire(run, a, target) {
+  function gunMayFire(run, a, target, g) {
     if (a.time < LOOP_GRACE) return false;
     if (!target || inSafeZone(run, target.x, target.z)) return false;
+    if (g && run.armadaInView && !run.armadaInView(g.x, g.z)) return false;
     return true;
   }
 
@@ -469,14 +470,14 @@ var TKArmada = (function () {
           g.x -= Math.sin(g.hd) * 3.4 * dt;
           g.z -= Math.cos(g.hd) * 3.4 * dt;
         }
-        if (g.cool <= 0 && best < GUN_DIST && best > 2.5 && gunMayFire(run, a, target)) {
+        if (g.cool <= 0 && best < GUN_DIST && best > 2.5 && gunMayFire(run, a, target, g)) {
           g.cool = gunCdForLoop(a.loop);
           fireGun(run, gi, g, target);
         }
       } else {
         g.target = null;
         patrolGun(run, g, dt, hunting && !target ? 3.5 : 3.5, 0.9);
-        if (!hunting && g.cool <= 0 && target && best < GUN_DIST && best > 2.5 && gunMayFire(run, a, target)) {
+        if (!hunting && g.cool <= 0 && target && best < GUN_DIST && best > 2.5 && gunMayFire(run, a, target, g)) {
           g.cool = gunCdForLoop(a.loop);
           fireGun(run, gi, g, target);
         }
@@ -695,6 +696,7 @@ var TKArmada = (function () {
   function snapshot(run) {
     var a = run.armada;
     if (!a) return null;
+    var mesh = run.gunMeshAudit ? run.gunMeshAudit() : null;
     return {
       loop: a.loop,
       time: a.time,
@@ -702,6 +704,8 @@ var TKArmada = (function () {
       echoes: a.echoes.length,
       echoCount: a.echoes.length,
       gunsAlive: gunsAlive(a),
+      gunMeshesVisible: mesh ? mesh.gunMeshesVisible : null,
+      gunMeshes: mesh ? mesh.guns : null,
       hunters: a._hunters != null ? a._hunters : Math.min(gunsAlive(a), a.loop + 1),
       graceRemaining: Math.max(0, LOOP_GRACE - a.time),
       safeZoneRadius: SAFE_ZONE_R,
