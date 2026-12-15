@@ -563,6 +563,17 @@ function nudge(run,body,dt,core,scale){
   return {x:body.x,z:body.y,hd:body.hd};
 }
 
+function floatable(run,core,x,y,hd,scale){
+  var prev=activeHull;
+  activeHull=metricsFor(scale||BOAT_SCALE);
+  var st=run.st;
+  var obs=run.obstacles;
+  if(!obs)obs=obstaclesFor({harbor:st.harbor},core);
+  var ok=!hullHit(st,core,x,y,hd==null?Math.PI:hd,run.draft,obs);
+  activeHull=prev;
+  return ok;
+}
+
 function drive(run,input,dt,core){
   var b=run.st.boats[0];
   var throttle=clamp(input.throttle||-0,-1,1);
@@ -896,7 +907,7 @@ return {
   ENGINE:ENGINE,HOLDS:HOLDS,DRAFTS:DRAFTS,CARGO_DRAFT:CARGO_DRAFT,TURN_MUL:TURN_MUL,CHAIN:CHAIN,COSTS:COSTS,GOAL:GOAL,
   BOAT_SCALE:BOAT_SCALE,GUN_SCALE:GUN_SCALE,metricsFor:metricsFor,
   create:create,step:step,seek:seek,buy:buy,tow:tow,snapshot:snapshot,recompute:recompute,clock:applyClock,
-  unlockChart:unlockChart,depart:depart,bayIndex:bayIndex,chartsOf:chartsOf,nudge:nudge
+  unlockChart:unlockChart,depart:depart,bayIndex:bayIndex,chartsOf:chartsOf,nudge:nudge,floatable:floatable
 };
 })();
 if(typeof module!=='undefined'&&module.exports)module.exports=TKSail;

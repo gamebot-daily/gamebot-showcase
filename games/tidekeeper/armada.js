@@ -1,4 +1,4 @@
-/* Echo Armada (tk-armada3): 20s loops, each finished run becomes a golden Echo.
+/* Echo Armada (tk-armada4): 20s loops, each finished run becomes a golden Echo.
    Up to 8 Echoes replay together and fire port/starboard broadsides. Gunboats
    that sink stay sunk across loops. */
 var TKArmada = (function () {
@@ -19,6 +19,7 @@ var TKArmada = (function () {
   var SAFE_ZONE_R = 20;
   var LOOP_GRACE = 5;
   var HULL_LEN_DEFAULT = 5.695;
+  var REACH_GRID = 2;
 
   function hypot(x, y) { return Math.sqrt(x * x + y * y); }
   function clamp(v, a, b) { return v < a ? a : v > b ? b : v; }
@@ -108,6 +109,197 @@ var TKArmada = (function () {
     return 2 * hullLenPlayer();
   }
 
+  function gunScale() {
+    return window.TKSail && TKSail.GUN_SCALE ? TKSail.GUN_SCALE : 0.9;
+  }
+
+  function gunOnWater(run, x, z, hd) {
+    if (!window.TKCore || !TKCore.depthAt) return true;
+    var d = TKCore.depthAt(run.st, x, z);
+    if (d < run.draft * 0.42) return false;
+    if (d >= run.draft * 1.12) return true;
+    if (!window.TKSail || !TKSail.floatable) return d >= run.draft;
+    return TKSail.floatable(run, TKCore, x, z, hd == null ? Math.PI : hd, gunScale());
+  }
+
+  function playerFloatable(run, x, z, hd) {
+    if (!window.TKCore || !TKCore.depthAt) return true;
+    var d = TKCore.depthAt(run.st, x, z);
+    if (d < run.draft * 0.42) return false;
+    if (d >= run.draft * 1.12) return true;
+    if (!window.TKSail || !TKSail.floatable) return d >= run.draft;
+    var boatScale = TKSail.BOAT_SCALE || 0.85;
+    return TKSail.floatable(run, TKCore, x, z, hd == null ? Math.PI : hd, boatScale);
+  }
+
+  function reachCellKey(ix, iz) {
+    return ix + ',' + iz;
+  }
+
+  function reachCacheKey(run) {
+    var st = run.st;
+    var L = st && st.L != null ? st.L : 0;
+    return L.toFixed(3) + '@' + run.port.x + ',' + run.port.y;
+  }
+
+  function buildPlayerReachable(run) {
+    var core = window.TKCore;
+    var step = REACH_GRID;
+    var hd = Math.PI;
+    var minX = 4;
+    var maxX = (core ? core.C * core.DX : 180) - 4;
+    var minZ = 4;
+    var maxZ = (core ? core.R * core.DX : 220) - 4;
+    var cells = {};
+    if (!core) {
+      return { step: step, cells: cells, count: 0, maxZ: 0, seedX: run.port.x, seedZ: run.port.y };
+    }
+    var sx = run.port.x + 1.6;
+    var sz = run.port.y - 2.4;
+    if (!playerFloatable(run, sx, sz, hd) && run.st.boats[0]) {
+      sx = run.st.boats[0].x;
+      sz = run.st.boats[0].y;
+    }
+    var queue = [];
+    var zMax = sz;
+    function tryAdd(x, z) {
+      var ix = Math.round(x / step);
+      var iz = Math.round(z / step);
+      var k = reachCellKey(ix, iz);
+      if (cells[k]) return;
+      var cx = ix * step;
+      var cz = iz * step;
+      if (cx < minX || cx > maxX || cz < minZ || cz > maxZ) return;
+      if (!playerFloatable(run, cx, cz, hd)) return;
+      cells[k] = { x: cx, z: cz };
+      queue.push(cells[k]);
+      if (cz > zMax) zMax = cz;
+    }
+    tryAdd(sx, sz);
+    for (var qi = 0; qi < queue.length; qi++) {
+      var p = queue[qi];
+      tryAdd(p.x + step, p.z);
+      tryAdd(p.x - step, p.z);
+      tryAdd(p.x, p.z + step);
+      tryAdd(p.x, p.z - step);
+    }
+    return { step: step, cells: cells, count: queue.length, maxZ: zMax, seedX: sx, seedZ: sz };
+  }
+
+  function getReachable(run) {
+    var key = reachCacheKey(run);
+    if (run._armadaReach && run._armadaReach.key === key) return run._armadaReach.set;
+    var set = buildPlayerReachable(run);
+    run._armadaReach = { key: key, set: set };
+    return set;
+  }
+
+  function isPlayerReachable(run, x, z) {
+    var R = getReachable(run);
+    if (!R || !R.cells) return true;
+    if (!playerFloatable(run, x, z, Math.PI)) return false;
+    var step = R.step;
+    var ix = Math.round(x / step);
+    var iz = Math.round(z / step);
+    if (R.cells[reachCellKey(ix, iz)]) return true;
+    for (var dix = -1; dix <= 1; dix++) {
+      for (var diz = -1; diz <= 1; diz++) {
+        if (R.cells[reachCellKey(ix + dix, iz + diz)]) return true;
+      }
+    }
+    return false;
+  }
+
+  function playerReachMeta(run) {
+    var R = getReachable(run);
+    if (!R) return null;
+    return { step: R.step, count: R.count, maxZ: R.maxZ, seedX: R.seedX, seedZ: R.seedZ };
+  }
+
+  function ringDist(run, x, z) {
+    return distPort(run, x, z);
+  }
+
+  function snapGunToWater(run, x, z, minRing, preferAng) {
+    var cx = run.port.x;
+    var cz = run.port.y;
+    var hd = Math.PI;
+    if (gunOnWater(run, x, z, hd) && isPlayerReachable(run, x, z) && ringDist(run, x, z) >= minRing - 0.15) {
+      return { x: x, z: z };
+    }
+    var best = null;
+    var bestCost = 1e9;
+    var ang0 = preferAng != null ? preferAng : Math.atan2(x - cx, z - cz);
+    var daMax = Math.PI;
+    var core = window.TKCore;
+    var draft = run.draft;
+    for (var da = 0; da <= daMax; da += 0.11) {
+      for (var side = 0; side < 2; side++) {
+        var a = da === 0 ? ang0 : ang0 + (side ? 1 : -1) * da;
+        for (var dr = 0; dr <= 28; dr += 1.0) {
+          var r = minRing + dr;
+          var tx = cx + Math.sin(a) * r;
+          var tz = cz + Math.cos(a) * r;
+          if (ringDist(run, tx, tz) < minRing - 0.15) continue;
+          if (!gunOnWater(run, tx, tz, hd)) continue;
+          if (!isPlayerReachable(run, tx, tz)) continue;
+          var dep = core ? core.depthAt(run.st, tx, tz) : draft;
+          var shallow = dep < draft ? 4 : dep < draft * 1.05 ? 0.6 : 0;
+          var cost = hypot(tx - x, tz - z) + dr * 0.08 + da * 0.35 + shallow;
+          if (cost < bestCost - 1e-6 || (Math.abs(cost - bestCost) < 1e-6 && best && (tx < best.x - 1e-6 || (Math.abs(tx - best.x) < 1e-6 && tz < best.z)))) {
+            bestCost = cost;
+            best = { x: tx, z: tz };
+          }
+        }
+      }
+    }
+    if (best) return best;
+    var out = pushOutsideSafe(run, x, z, 0);
+    return { x: out.x, z: out.z };
+  }
+
+  function ensureGunOnWater(run, g) {
+    if (gunOnWater(run, g.x, g.z, g.hd) && isPlayerReachable(run, g.x, g.z)) return;
+    var core = window.TKCore;
+    if (!core || !core.depthAt) return;
+    var minRing = g.minRing != null ? g.minRing : SAFE_ZONE_R + spawnMargin();
+    var pad = minRing - SAFE_ZONE_R;
+    var px = g.x;
+    var pz = g.z;
+    for (var step = 0; step < 18; step++) {
+      if (gunOnWater(run, g.x, g.z, g.hd) && isPlayerReachable(run, g.x, g.z) && ringDist(run, g.x, g.z) >= minRing - 0.15) return;
+      var h = 0.85;
+      var gx = core.depthAt(run.st, g.x + h, g.z) - core.depthAt(run.st, g.x - h, g.z);
+      var gz = core.depthAt(run.st, g.x, g.z + h) - core.depthAt(run.st, g.x, g.z - h);
+      var len = hypot(gx, gz);
+      if (len < 1e-4) {
+        var ang = Math.atan2(g.x - run.port.x, g.z - run.port.y) + 0.35;
+        g.x = run.port.x + Math.sin(ang) * minRing;
+        g.z = run.port.y + Math.cos(ang) * minRing;
+      } else {
+        g.x += (gx / len) * 1.15;
+        g.z += (gz / len) * 1.15;
+      }
+      var out = pushOutsideSafe(run, g.x, g.z, pad);
+      g.x = out.x;
+      g.z = out.z;
+      clampGunRing(run, g, false);
+      if (!isPlayerReachable(run, g.x, g.z)) {
+        g.x = px;
+        g.z = pz;
+        break;
+      }
+      px = g.x;
+      pz = g.z;
+    }
+    if (!gunOnWater(run, g.x, g.z, g.hd) || !isPlayerReachable(run, g.x, g.z)) {
+      var ang0 = Math.atan2(g.x - run.port.x, g.z - run.port.y);
+      var snap = snapGunToWater(run, g.x, g.z, minRing, ang0);
+      g.x = snap.x;
+      g.z = snap.z;
+    }
+  }
+
   function gunSpawnAngle(i, n) {
     var exit = Math.PI;
     var wedge = 0.58;
@@ -127,6 +319,7 @@ var TKArmada = (function () {
       var x = cx + Math.sin(ang) * ring;
       var z = cz + Math.cos(ang) * ring;
       var pos = pushOutsideSafe(run, x, z, 0);
+      pos = snapGunToWater(run, pos.x, pos.z, ring, ang);
       return {
         x: pos.x, z: pos.z, spawnX: pos.x, spawnZ: pos.z, minRing: ring,
         hd: Math.PI, hp: GUN_HP, max: GUN_HP,
@@ -447,7 +640,7 @@ var TKArmada = (function () {
     a._hunters = Object.keys(hunters).length;
     var maxX = (window.TKCore ? TKCore.C * TKCore.DX : 180) - 4;
     var maxZ = (window.TKCore ? TKCore.R * TKCore.DX : 220) - 4;
-    var gunScale = window.TKSail && TKSail.GUN_SCALE ? TKSail.GUN_SCALE : 0.9;
+    var gScale = gunScale();
     for (var gi = 0; gi < a.guns.length; gi++) {
       var g = a.guns[gi];
       if (!g.alive) { g.sink += dt; continue; }
@@ -486,10 +679,11 @@ var TKArmada = (function () {
       var chasing = hunting && target && best < 42;
       clampGunRing(run, g, chasing);
       var body = { x: g.x, y: g.z, vx: 0, vy: 0, hd: g.hd };
-      settleCraft(run, body, dt, gunScale);
+      settleCraft(run, body, dt, gScale);
       g.x = clamp(body.x, 4, maxX);
       g.z = clamp(body.y, 4, maxZ);
       g.hd = body.hd;
+      ensureGunOnWater(run, g);
       if (inSafeZone(run, g.x, g.z)) {
         var out = pushOutsideSafe(run, g.x, g.z, 0.4);
         g.x = out.x;
@@ -693,6 +887,26 @@ var TKArmada = (function () {
     return { ok: true, index: gi, alive: !!g.alive };
   }
 
+  function gunSpawnAudit(run) {
+    var a = run.armada;
+    if (!a || !a.guns) return null;
+    var ring = SAFE_ZONE_R + spawnMargin();
+    return a.guns.map(function (g, i) {
+      return {
+        i: i,
+        x: g.x,
+        z: g.z,
+        spawnX: g.spawnX,
+        spawnZ: g.spawnZ,
+        distPort: ringDist(run, g.x, g.z),
+        minRing: ring,
+        onWater: gunOnWater(run, g.x, g.z, g.hd),
+        outsideRing: ringDist(run, g.x, g.z) >= ring - 0.15,
+        reachable: isPlayerReachable(run, g.x, g.z)
+      };
+    });
+  }
+
   function snapshot(run) {
     var a = run.armada;
     if (!a) return null;
@@ -727,6 +941,10 @@ var TKArmada = (function () {
     reset: reset,
     sinkGun: sinkGun,
     snapshot: snapshot,
+    gunOnWater: gunOnWater,
+    gunSpawnAudit: gunSpawnAudit,
+    playerReachMeta: playerReachMeta,
+    isPlayerReachable: isPlayerReachable,
     MAX_ECHOES: MAX_ECHOES,
     ECHO_HP: ECHO_HP,
     GUN_HP: GUN_HP,
