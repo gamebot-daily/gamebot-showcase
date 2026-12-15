@@ -1,4 +1,4 @@
-/* Tidekeeper 3D bay (tk-loop3).
+/* Tidekeeper 3D bay (tk-armada1).
    The sim owns the tide plane. This view samples it into the terrain and the
    water, locks the hull to that surface, and follows the boat you steer.
    Props sit on the drawn terrain triangles, not the analytical height.
@@ -484,7 +484,8 @@ export function createView(canvas, core) {
     foam = makeFoam();
     foam.scale.setScalar(BOAT_SCALE / 1.22);
     props.add(foam);
-    heistKit = level.heist ? makeHeistKit(level.heist, st, (x, z) => seatY(st, x, z)) : null;
+    var combatDef = level.heist || level.armada;
+    heistKit = combatDef ? makeHeistKit(combatDef, st, (x, z) => seatY(st, x, z)) : null;
     if (heistKit) props.add(heistKit.group);
     coast.sea.position.y = st.L;
     gulls = [makeGull(), makeGull()];
@@ -1164,8 +1165,12 @@ export function createView(canvas, core) {
     if (!view) { heistKit.group.visible = false; return; }
     heistKit.group.visible = true;
     gateBlocking = !!view.blocking;
+    const hideDecor = !!view.hideDecor;
+    heistKit.gate.visible = !hideDecor;
+    heistKit.crank.visible = !hideDecor;
+    heistKit.vault.visible = !hideDecor;
     const waterY = st.L;
-    const open = view.gateOpen || 0;
+    const open = hideDecor ? 1 : (view.gateOpen || 0);
     const gate = heistKit.gate;
     const boomY = waterY + 1.25 + (waterY - 1.55 - (waterY + 1.25)) * open;
     gate.boom.position.y = boomY;
@@ -1180,7 +1185,7 @@ export function createView(canvas, core) {
     buoy.position.y = 0.35 + Math.sin(time * 1.8) * 0.08;
     const vault = view.vault;
     const vy = visualWaterY(vault.x, vault.z, time, st.L);
-    heistKit.vault.visible = !vault.taken;
+    heistKit.vault.visible = hideDecor ? false : !vault.taken;
     heistKit.vault.position.set(vault.x, vy + 0.35 + Math.sin(time * 2.2) * 0.12, vault.z);
     heistKit.vault.rotation.y = time * 0.6;
     const echoes = view.echoes || [];
@@ -1199,9 +1204,12 @@ export function createView(canvas, core) {
       slot.fade = slot.fade == null ? near : slot.fade + (near - slot.fade) * step;
       const faded = slot.fade > 0.04;
       const opacity = 1 - slot.fade * 0.75;
+      const pulse = view.echoPulse > 0 && i === view.newestEcho;
+      const pulseK = pulse ? 0.55 + 0.45 * (view.echoPulse / 0.42) : 0;
       slot.boat.traverse((o) => {
         if (o.isSprite && o.material) {
-          o.material.opacity = (echo.sunk ? 0.2 : 0.85) * opacity;
+          const halo = (echo.sunk ? 0.2 : 0.85) * opacity;
+          o.material.opacity = pulse ? Math.min(1, halo + pulseK * 0.35) : halo;
           o.renderOrder = faded ? -1 : 4;
           return;
         }
@@ -2694,8 +2702,9 @@ function makeHeistKit(def, st, seat) {
   const crank = makeCrank(def.crank.r);
   const vault = makeVault();
   group.add(crank, vault);
+  const echoSlots = def.maxEchoes || 3;
   const echoes = [];
-  for (let i = 0; i < 3; i++) {
+  for (let i = 0; i < echoSlots; i++) {
     const boat = makeBoat('echo');
     tintEcho(boat);
     const halo = new THREE.Sprite(new THREE.SpriteMaterial({

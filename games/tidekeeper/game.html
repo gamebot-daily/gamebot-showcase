@@ -6,7 +6,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="theme-color" content="#1a3c52">
-<meta name="tk-version" content="tk-loop3">
+<meta name="tk-version" content="tk-armada1">
 <title>Tidekeeper</title>
 <link rel="icon" href="data:,">
 <style>
@@ -292,6 +292,80 @@ body.heist #yard { bottom: calc(env(safe-area-inset-bottom) + 76px); }
   display: flex; align-items: center; justify-content: center;
   padding: 18px; background: rgba(6, 12, 18, 0.5);
 }
+#modeMenu {
+  position: fixed; inset: 0; z-index: 10;
+  display: flex; align-items: center; justify-content: center;
+  padding: 18px; background: rgba(6, 12, 18, 0.55);
+}
+#modeMenu[hidden] { display: none; }
+#modeMenu .sheet { width: min(380px, 100%); text-align: center; padding: 22px 18px 16px; }
+#modeMenu h2 { font-size: 24px; letter-spacing: -0.03em; margin: 4px 0 8px; font-weight: 720; }
+#modeMenu p { font-size: 14px; color: var(--muted); margin-bottom: 14px; line-height: 1.4; }
+.modeBtns { display: flex; flex-direction: column; gap: 10px; }
+.modeBtn {
+  width: 100%; min-height: 48px; border-radius: 999px; font-size: 15px; font-weight: 720;
+  border: 1px solid var(--line); cursor: pointer; color: var(--ink); background: rgba(255,255,255,0.08);
+}
+#heistMode { background: rgba(232, 255, 244, 0.94); color: #173028; border-color: transparent; }
+#armadaMode { background: rgba(255, 232, 170, 0.92); color: #3a2808; border-color: transparent; }
+#loopCount {
+  flex: 0 0 auto; min-width: 44px; height: 28px; display: flex; align-items: center; justify-content: center;
+  font-size: 13px; font-weight: 720; font-variant-numeric: tabular-nums; padding: 0 8px;
+  border-radius: 8px; background: rgba(255, 232, 170, 0.16);
+}
+#loopCount[hidden] { display: none; }
+body.armada #hudMain, body.armada #hudSub { display: none !important; }
+#armadaHud {
+  display: none; flex-wrap: nowrap; align-items: center; gap: 3px;
+  min-height: 44px; min-width: 0; width: 100%;
+}
+#armadaHud:not([hidden]) { display: flex; }
+#armadaCount {
+  flex: 0 0 auto; min-width: 34px; padding: 0 6px; height: 28px;
+  display: flex; align-items: center; justify-content: center;
+  font-size: 13px; font-weight: 720; font-variant-numeric: tabular-nums;
+  border-radius: 8px; background: rgba(255, 232, 170, 0.18);
+}
+#armadaLoop {
+  flex: 1 1 0; min-width: 0; height: 28px; line-height: 28px;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  font-size: clamp(9px, 2.65vw, 12px); font-weight: 700;
+  font-variant-numeric: tabular-nums; letter-spacing: -0.02em;
+}
+#armadaHullHud {
+  flex: 0 1 76px; min-width: 58px; max-width: 88px; height: 28px;
+  display: flex; align-items: center; gap: 4px; padding: 0 2px;
+}
+#armadaHullBar {
+  flex: 1 1 0; min-width: 28px; height: 8px; border-radius: 99px;
+  background: rgba(255,255,255,0.22); overflow: hidden;
+}
+#armadaHullFill { display: block; height: 100%; width: 100%; background: #8ef0c8; }
+#armadaHullHud.mid #armadaHullFill { background: #f0d48a; }
+#armadaHullHud.low #armadaHullFill { background: #ff6a5a; }
+#armadaHullRead {
+  flex: 0 0 auto; font-size: 11px; font-weight: 700; font-variant-numeric: tabular-nums;
+  min-width: 22px; text-align: right;
+}
+#armadaGuns {
+  flex: 0 0 auto; white-space: nowrap; height: 28px; line-height: 28px;
+  font-size: clamp(8px, 2.35vw, 11px); font-weight: 700;
+  font-variant-numeric: tabular-nums; letter-spacing: -0.02em;
+}
+#armadaHud .armada-tools { flex: 0 0 auto; margin-left: auto; gap: 4px; }
+@media (min-aspect-ratio: 23/25) {
+  body.armada #hint {
+    top: auto;
+    bottom: calc(env(safe-area-inset-bottom) + 96px);
+    left: 16px;
+    right: auto;
+    transform: none;
+    width: min(280px, calc(100% - 108px));
+    font-size: 12px;
+    line-height: 1.3;
+    padding: 6px 11px;
+  }
+}
 #victory[hidden] { display: none; }
 #victory .sheet { width: min(380px, 100%); text-align: center; padding: 22px 18px 16px; }
 #victory .kicker { font-size: 12px; font-weight: 750; letter-spacing: 0.12em; text-transform: uppercase; color: var(--muted); }
@@ -307,6 +381,17 @@ body.heist #yard { bottom: calc(env(safe-area-inset-bottom) + 76px); }
 <body>
 <canvas id="view"></canvas>
 <p id="boot">Raising sail…</p>
+<div id="modeMenu" role="dialog" aria-label="Choose mode">
+  <div class="sheet">
+    <p class="kicker">Harbor Shallows</p>
+    <h2>Tidekeeper</h2>
+    <p>Sea-Chain Heist or Echo Armada — same bay, different fight.</p>
+    <div class="modeBtns">
+      <button id="heistMode" class="modeBtn" type="button">Heist</button>
+      <button id="armadaMode" class="modeBtn" type="button">Armada</button>
+    </div>
+  </div>
+</div>
 <header id="top">
   <div id="status">
     <div class="hud-row" id="hudMain">
@@ -328,6 +413,7 @@ body.heist #yard { bottom: calc(env(safe-area-inset-bottom) + 76px); }
       <div class="pill" id="loopBadge">
         <span>Loop</span>
         <b id="loopRead">1/4·0</b>
+        <b id="loopCount" hidden>20s</b>
       </div>
     </div>
     <div class="hud-row" id="hudSub">
@@ -352,6 +438,21 @@ body.heist #yard { bottom: calc(env(safe-area-inset-bottom) + 76px); }
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 10h3.2L12 6.2v11.6L7.2 14H4v-4z"/><path d="M15.5 9.2a3.6 3.6 0 0 1 0 5.6M17.8 7a6.2 6.2 0 0 1 0 10"/></svg>
         </button>
         <button id="home" type="button">Port</button>
+      </div>
+    </div>
+    <div class="hud-row" id="armadaHud" hidden>
+      <b id="armadaCount">20s</b>
+      <b id="armadaLoop">Loop 1 · 0 Echoes</b>
+      <div id="armadaHullHud">
+        <i id="armadaHullBar"><i id="armadaHullFill"></i></i>
+        <b id="armadaHullRead">100</b>
+      </div>
+      <b id="armadaGuns">Gunboats 5/5</b>
+      <div class="tools armada-tools">
+        <button class="tool" id="muteArmada" type="button" aria-label="Sound" aria-pressed="false">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 10h3.2L12 6.2v11.6L7.2 14H4v-4z"/><path d="M15.5 9.2a3.6 3.6 0 0 1 0 5.6M17.8 7a6.2 6.2 0 0 1 0 10"/></svg>
+        </button>
+        <button id="homeArmada" type="button">Port</button>
       </div>
     </div>
   </div>
@@ -395,8 +496,8 @@ body.heist #yard { bottom: calc(env(safe-area-inset-bottom) + 76px); }
 </div>
 <div id="victory" hidden>
   <div class="sheet" role="dialog" aria-label="Victory">
-    <p class="kicker">Harbor Vault</p>
-    <h2>The chain is yours</h2>
+    <p class="kicker" id="victoryKicker">Harbor Vault</p>
+    <h2 id="victoryHead">The chain is yours</h2>
     <p id="victoryTides">Tides Used: 2</p>
     <p id="victoryStar">Gold Star</p>
     <button id="again" type="button">Play Again</button>
@@ -409,13 +510,14 @@ window.addEventListener('error', function (e) {
   b.textContent = 'The bay failed to start. ' + (e.message || '');
 });
 </script>
-<script src="sim.js?v=tk-loop3"></script>
-<script src="levels.js?v=tk-loop3"></script>
-<script src="sail.js?v=tk-loop3"></script>
-<script src="loop.js?v=tk-loop3"></script>
+<script src="sim.js?v=tk-armada1"></script>
+<script src="levels.js?v=tk-armada1"></script>
+<script src="sail.js?v=tk-armada1"></script>
+<script src="loop.js?v=tk-armada1"></script>
+<script src="armada.js?v=tk-armada1"></script>
 <script type="importmap">
-{ "imports": { "three": "./vendor/three.module.min.js?v=tk-loop3" } }
+{ "imports": { "three": "./vendor/three.module.min.js?v=tk-armada1" } }
 </script>
-<script type="module" src="main.js?v=tk-loop3"></script>
+<script type="module" src="main.js?v=tk-armada1"></script>
 </body>
 </html>

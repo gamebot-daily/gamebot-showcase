@@ -737,6 +737,7 @@ function step(run,input,dt,core,level){
   dt=Math.min(0.05,dt);
   input=input||{};
   if(run.heist&&run.heist.playerDown>0)input={throttle:0,steer:0,boost:false};
+  if(run.armada&&run.armada.playerDown>0)input={throttle:0,steer:0,boost:false};
   core.step(level,run.st,dt);
   syncCycle(run,level);
   syncPhase(run);
@@ -746,6 +747,7 @@ function step(run,input,dt,core,level){
     if(run.chainT<=0){run.chainT=0;run.chain=1;run.chainStep=0}
   }
   if(window.TKLoop)TKLoop.pre(run,level);
+  if(window.TKArmada)TKArmada.pre(run,level);
   boost(run,input,dt);
   var sub=dt*0.5;
   drive(run,input,sub,core);
@@ -753,6 +755,7 @@ function step(run,input,dt,core,level){
   collect(run);
   touchPort(run);
   if(window.TKLoop)TKLoop.post(run,dt,level);
+  if(window.TKArmada)TKArmada.post(run,dt,level);
   publish(run);
   return drain(run);
 }

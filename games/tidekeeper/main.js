@@ -1,6 +1,6 @@
 /* Tidekeeper sailing. sim.js holds the tide plane, scene.js draws the bay,
    sail.js drives the boat, the hold, and the yard. */
-import { createView } from './scene.js?v=tk-loop3';
+import { createView } from './scene.js?v=tk-armada1';
 
 const core = window.TKCore;
 const levels = window.TK_LEVELS;
@@ -31,6 +31,8 @@ let resetTimer = 0;
 let bayArm = 0;
 let bayTimer = 0;
 let victoryOpen = false;
+let gameMode = '';
+let armadaVictory = false;
 
 function level() { return levels[(run && run.bay) | 0] || levels[0]; }
 function bayTitle() { const lv = level(); return lv.title || lv.name; }
@@ -199,7 +201,10 @@ function onChart(index) {
   run = res.run;
   shownGold = run.gold;
   const lv = level();
-  if (window.TKLoop) TKLoop.attach(run, lv);
+  run.heist = null;
+  run.armada = null;
+  if (gameMode === 'armada' && window.TKArmada && lv.armada) TKArmada.attach(run, lv);
+  else if (window.TKLoop) TKLoop.attach(run, lv);
   view.build(lv, run.st);
   layout();
   view.update(run.st, lv, time, 0.2);
@@ -231,7 +236,7 @@ function setPlayChrome(on) {
   $('top').hidden = !on;
   $('surge').hidden = !on;
   const loop = $('loopBar');
-  if (loop) loop.hidden = !on || victoryOpen || !(run && run.heist);
+  if (loop) loop.hidden = !on || victoryOpen || !(run && (run.heist || run.armada));
   if (!on) $('hint').hidden = true;
   else if (hintOn && !victoryOpen) $('hint').hidden = false;
 }
@@ -329,6 +334,11 @@ function handleEvents(events) {
       showToast('Vault treasure', 1.6);
     } else if (ev.type === 'victory') {
       openVictory(ev);
+    } else if (ev.type === 'armadaVictory') {
+      openArmadaVictory(ev);
+    } else if (ev.type === 'echoSpawn') {
+      audio.echoSpawn();
+      showToast('Echo ' + ev.echoes, 1.2);
     } else if (ev.type === 'tideLock') {
       audio.tide();
     } else if (ev.type === 'lastTide') {
@@ -356,6 +366,7 @@ function readInput() {
   surgePulse = false;
   if (modalOpen()) return { throttle: 0, steer: 0, boost: false };
   if (run && run.heist && run.heist.playerDown > 0) return { throttle: 0, steer: 0, boost: false };
+  if (run && run.armada && run.armada.playerDown > 0) return { throttle: 0, steer: 0, boost: false };
   const boost = !!(keys[' '] || keys['shift'] || surgeHeld || pulse);
   if (stick.on) {
     return { throttle: stick.y, steer: stick.x, boost: boost };
@@ -377,22 +388,64 @@ function paintChain() {
     pips[i].classList.toggle('on', live && i <= step);
   }
 }
+function hullNums(h) {
+  let max = Number(h && h.playerMax);
+  let hp = Number(h && h.playerHp);
+  if (!Number.isFinite(max) || max < 1) max = 100;
+  if (!Number.isFinite(hp)) hp = max;
+  hp = Math.max(0, Math.min(max, Math.round(hp)));
+  const k = Math.min(1, hp / max);
+  return { hp: hp, max: max, k: k };
+}
+function paintHullBar(el, fillId, readId, h) {
+  const nums = hullNums(h);
+  const fill = $(fillId);
+  if (fill) fill.style.width = Math.round(nums.k * 100) + '%';
+  const read = $(readId);
+  if (read) read.textContent = String(nums.hp);
+  if (el) {
+    el.classList.toggle('low', nums.k < 0.35);
+    el.classList.toggle('mid', nums.k >= 0.35 && nums.k < 0.6);
+    el.title = 'Hull ' + nums.hp + ' / ' + nums.max;
+  }
+  return nums;
+}
 function paintHull() {
   const el = $('hullHud');
   if (!el) return;
   const h = run.heist;
   if (!h) { el.hidden = true; return; }
   el.hidden = false;
-  const max = h.playerMax || 100;
-  const hp = Math.max(0, h.playerHp == null ? max : h.playerHp);
-  const k = max > 0 ? hp / max : 1;
-  const fill = $('hullFill');
-  if (fill) fill.style.width = Math.round(k * 100) + '%';
-  const read = $('hullRead');
-  if (read) read.textContent = Math.round(hp) + '';
-  el.classList.toggle('low', k < 0.35);
-  el.classList.toggle('mid', k >= 0.35 && k < 0.6);
-  el.title = 'Hull ' + Math.round(hp) + ' / ' + max;
+  paintHullBar(el, 'hullFill', 'hullRead', h);
+}
+function setCombatHudMode() {
+  const arm = !!(run && run.armada);
+  const aHud = $('armadaHud');
+  const main = $('hudMain');
+  const sub = $('hudSub');
+  if (aHud) aHud.hidden = !arm || cardOpen || victoryOpen;
+  if (main) main.hidden = arm;
+  if (sub) sub.hidden = arm;
+}
+function paintArmadaHud() {
+  const a = run.armada;
+  if (!a) return;
+  setCombatHudMode();
+  const left = Math.max(0, a.period - a.time);
+  const countEl = $('armadaCount');
+  if (countEl) countEl.textContent = Math.ceil(left) + 's';
+  const loopEl = $('armadaLoop');
+  const n = a.echoes.length;
+  if (loopEl) {
+    loopEl.textContent = 'Loop ' + a.loop + ' · ' + n + (n === 1 ? ' Echo' : ' Echoes');
+    loopEl.title = loopEl.textContent;
+  }
+  paintHullBar($('armadaHullHud'), 'armadaHullFill', 'armadaHullRead', a);
+  const guns = a.guns || [];
+  let alive = 0;
+  for (let i = 0; i < guns.length; i++) if (guns[i].alive) alive++;
+  const gunsEl = $('armadaGuns');
+  if (gunsEl) gunsEl.textContent = 'Gunboats ' + alive + '/' + guns.length;
 }
 function paintMark() {
   const el = $('markHud');
@@ -434,11 +487,19 @@ function paintHud(dt) {
   const stuck = run.groundedT > 0.75 && !run.inRing;
   $('shallow').hidden = !(run.shallow > 0.28 && !stuck);
   $('stuck').hidden = !stuck || cardOpen;
-  $('home').textContent = stuck ? 'Tow' : 'Port';
+  const homeLabel = stuck ? 'Tow' : 'Port';
+  $('home').textContent = homeLabel;
+  const homeA = $('homeArmada');
+  if (homeA) homeA.textContent = homeLabel;
   $('yard').hidden = cardOpen || victoryOpen || !run.inRing;
-  paintChain();
-  paintMark();
-  paintHull();
+  setCombatHudMode();
+  if (run.armada) {
+    paintArmadaHud();
+  } else {
+    paintChain();
+    paintMark();
+    paintHull();
+  }
   paintSurge();
   const title = bayTitle();
   if ($('bayName').textContent !== title) $('bayName').textContent = title;
@@ -572,7 +633,8 @@ function paintMinimap() {
     marks.push({ id: 'gate', u: (a[0] + b[0]) / 2 / w, v: a[1] / h });
     dot('vault', heist.vault.x, heist.vault.z, '#f0d48a', 6);
   }
-  const guns = run.heist && run.heist.guns ? run.heist.guns : [];
+  const combat = run.heist || run.armada;
+  const guns = combat && combat.guns ? combat.guns : [];
   for (let i = 0; i < guns.length; i++) {
     dot('gun' + i, guns[i].x, guns[i].z, guns[i].alive ? '#ff6d5c' : '#9aa', 5);
   }
@@ -583,7 +645,7 @@ function paintMinimap() {
   (lv.arches || []).forEach((a, i) => {
     dot('arch' + i, a.x, a.z, '#5c5954', 4.2);
   });
-  const echoes = run.heist && run.heist.live ? run.heist.live : [];
+  const echoes = combat && combat.live ? combat.live : [];
   for (let i = 0; i < echoes.length; i++) {
     if (echoes[i].sunk) continue;
     diamond('echo' + i, echoes[i].x, echoes[i].z, '#ffd15a', 7);
@@ -661,22 +723,34 @@ function starName(star) {
 function paintLoop() {
   const bar = $('loopBar');
   const badge = $('loopBadge');
+  const countEl = $('loopCount');
   if (!bar || !run) return;
   const h = run.heist;
-  document.body.classList.toggle('heist', !!h);
-  if (!h) {
+  const a = run.armada;
+  document.body.classList.toggle('heist', !!(h || a));
+  document.body.classList.toggle('armada', !!a);
+  if (!h && !a) {
     bar.hidden = true;
     if (badge) badge.hidden = true;
+    if (countEl) countEl.hidden = true;
     return;
   }
   const show = !cardOpen && !victoryOpen;
+  if (badge) badge.hidden = !show;
+  if (countEl) countEl.hidden = !show;
+  if (a) {
+    bar.hidden = true;
+    if (badge) badge.hidden = true;
+    if (countEl) countEl.hidden = true;
+    return;
+  }
   bar.hidden = !show;
-  if (badge) {
-    badge.hidden = !show;
+  if (badge && show) {
     const n = h.echoes.length;
     $('loopRead').textContent = h.tide + '/' + h.max + '·' + n;
     $('loopRead').title = n + (n === 1 ? ' echo' : ' echoes');
   }
+  if (countEl) countEl.hidden = true;
   const next = $('nextTide');
   const redo = $('redoTide');
   if (next) next.disabled = !!h.won || h.tide >= h.max;
@@ -741,12 +815,30 @@ function onResetBay() {
   refreshView();
 }
 function openVictory(info) {
+  armadaVictory = false;
   victoryOpen = true;
   const card = $('victory');
   if (card) card.hidden = false;
+  $('victoryKicker').textContent = 'Harbor Vault';
+  $('victoryHead').textContent = 'The chain is yours';
   $('victoryTides').textContent = 'Tides Used: ' + info.tides;
   $('victoryStar').textContent = starName(info.star);
   $('victoryStar').dataset.star = info.star || '';
+  $('victoryStar').hidden = false;
+  setPlayChrome(false);
+  const bar = $('loopBar');
+  if (bar) bar.hidden = true;
+  audio.win();
+}
+function openArmadaVictory(info) {
+  armadaVictory = true;
+  victoryOpen = true;
+  const card = $('victory');
+  if (card) card.hidden = false;
+  $('victoryKicker').textContent = 'Echo Armada';
+  $('victoryHead').textContent = 'Fleet victorious';
+  $('victoryTides').textContent = 'Loops: ' + info.loop + ' · Echoes: ' + info.echoes;
+  $('victoryStar').hidden = true;
   setPlayChrome(false);
   const bar = $('loopBar');
   if (bar) bar.hidden = true;
@@ -754,6 +846,7 @@ function openVictory(info) {
 }
 function closeVictory() {
   victoryOpen = false;
+  armadaVictory = false;
   const card = $('victory');
   if (card) card.hidden = true;
 }
@@ -761,7 +854,8 @@ function onPlayAgain() {
   audio.unlock();
   audio.tap();
   closeVictory();
-  if (run && run.heist) TKLoop.reset(run);
+  if (run && run.armada && window.TKArmada) TKArmada.reset(run);
+  else if (run && run.heist) TKLoop.reset(run);
   disarmBay();
   setPlayChrome(true);
   refreshView();
@@ -806,25 +900,19 @@ function onReset() {
   disarmReset();
   try { localStorage.removeItem(SAVE); } catch (e) {}
   closeCard();
-  bootRun({});
+  bootRun({}, gameMode || 'heist');
 }
 
-function bootRun(saved) {
-  saved = saved || {};
-  const bay = Sail.bayIndex(saved);
-  const lv = levels[bay] || levels[0];
-  run = Sail.create(lv, core, saved);
-  shownGold = run.gold;
-  chartSig = '';
-  victoryOpen = false;
-  if (window.TKLoop) TKLoop.attach(run, lv);
-  view.build(lv, run.st);
-  layout();
-  view.update(run.st, level(), 0.2, 0);
-  view.render();
-  hintOn = !saved || !saved.earned;
+function applyModeHint(mode) {
+  const lv = level();
   const coarse = window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
   const phone = coarse || window.innerWidth < 900;
+  if (mode === 'armada') {
+    $('hint').textContent = phone
+      ? 'Drag to sail. Every 20s your route becomes a golden Echo. Sink all gunboats.'
+      : 'WASD to sail. Every 20 seconds your route becomes an Echo. Sink all gunboats.';
+    return;
+  }
   const heist = !!(lv && lv.heist);
   $('hint').textContent = heist
     ? (phone
@@ -833,14 +921,61 @@ function bootRun(saved) {
     : (phone
       ? 'Drag anywhere to sail. Low tide bares the wrecks. High tide opens the reef.'
       : 'WASD or arrows to sail. Low tide bares the wrecks. High tide opens the north reef.');
+}
+
+function bootRun(saved, mode) {
+  saved = saved || {};
+  gameMode = mode || 'heist';
+  const bay = Sail.bayIndex(saved);
+  const lv = levels[bay] || levels[0];
+  run = Sail.create(lv, core, saved);
+  shownGold = run.gold;
+  chartSig = '';
+  victoryOpen = false;
+  armadaVictory = false;
+  run.heist = null;
+  run.armada = null;
+  if (gameMode === 'armada' && window.TKArmada && lv.armada) {
+    TKArmada.attach(run, lv);
+  } else if (window.TKLoop) {
+    TKLoop.attach(run, lv);
+    gameMode = 'heist';
+  }
+  view.build(lv, run.st);
+  layout();
+  view.update(run.st, level(), 0.2, 0);
+  view.render();
+  hintOn = !saved || !saved.earned;
+  applyModeHint(gameMode);
   $('hint').hidden = !hintOn;
   closeCard();
   renderUps();
   paintHud(0.016);
 }
 
+function showModeMenu() {
+  const menu = $('modeMenu');
+  if (menu) menu.hidden = false;
+  setPlayChrome(false);
+}
+
+function startHeistMode() {
+  const menu = $('modeMenu');
+  if (menu) menu.hidden = true;
+  bootRun(loadSave(), 'heist');
+  setPlayChrome(true);
+}
+
+function startArmadaMode() {
+  const menu = $('modeMenu');
+  if (menu) menu.hidden = true;
+  bootRun(loadSave(), 'armada');
+  setPlayChrome(true);
+}
+
 function frame(now) {
   requestAnimationFrame(frame);
+  if (!run) { last = now; view.render(); return; }
   if (victoryOpen) { last = now; view.render(); return; }
   if (paused) { last = now; return; }
   const raw = last ? (now - last) / 1000 : 0;
@@ -869,9 +1004,8 @@ function frame(now) {
   paintHud(frameDt);
 }
 
-const saved = loadSave();
-bootRun(saved);
 $('boot').hidden = true;
+showModeMenu();
 
 $('home').addEventListener('click', onHome);
 let surgeId = null;
@@ -903,19 +1037,32 @@ $('nextTide').addEventListener('click', onNextTide);
 $('redoTide').addEventListener('click', onRedoTide);
 $('resetBay').addEventListener('click', onResetBay);
 $('again').addEventListener('click', onPlayAgain);
+const heistModeBtn = $('heistMode');
+const armadaModeBtn = $('armadaMode');
+if (heistModeBtn) heistModeBtn.addEventListener('click', () => { audio.unlock(); audio.tap(); startHeistMode(); });
+if (armadaModeBtn) armadaModeBtn.addEventListener('click', () => { audio.unlock(); audio.tap(); startArmadaMode(); });
 $('card').addEventListener('pointerdown', (e) => { if (e.target.id === 'card') closeCard(); });
 function paintMute() {
   const muted = !!audio.muted;
-  $('mute').classList.toggle('off', muted);
-  $('mute').setAttribute('aria-pressed', muted ? 'true' : 'false');
-  $('mute').setAttribute('aria-label', muted ? 'Sound off' : 'Sound');
-  $('mute').title = muted ? 'Sound off' : 'Sound';
+  ['mute', 'muteArmada'].forEach((id) => {
+    const el = $(id);
+    if (!el) return;
+    el.classList.toggle('off', muted);
+    el.setAttribute('aria-pressed', muted ? 'true' : 'false');
+    el.setAttribute('aria-label', muted ? 'Sound off' : 'Sound');
+    el.title = muted ? 'Sound off' : 'Sound';
+  });
 }
-$('mute').addEventListener('click', () => {
+function onMuteClick() {
   audio.unlock();
   audio.toggle();
   paintMute();
-});
+}
+$('mute').addEventListener('click', onMuteClick);
+const muteArmada = $('muteArmada');
+if (muteArmada) muteArmada.addEventListener('click', onMuteClick);
+const homeArmada = $('homeArmada');
+if (homeArmada) homeArmada.addEventListener('click', onHome);
 paintMute();
 
 window.addEventListener('keydown', (e) => {
@@ -973,8 +1120,77 @@ window.addEventListener('resize', layout);
 if (window.visualViewport) window.visualViewport.addEventListener('resize', layout);
 document.addEventListener('contextmenu', (e) => e.preventDefault());
 
+function hudBoxVisible(el) {
+  if (!el || el.hidden) return false;
+  const style = getComputedStyle(el);
+  if (style.display === 'none' || style.visibility === 'hidden') return false;
+  const r = el.getBoundingClientRect();
+  return r.width >= 1 && r.height >= 1;
+}
+function hudLayoutCheck() {
+  const top = $('top');
+  if (!top) return { ok: false, reason: 'no-top' };
+  const tray = top.getBoundingClientRect();
+  const arm = !!(run && run.armada);
+  const issues = [];
+  const heistIds = ['goldPill', 'holdPill', 'tideBadge', 'markHud', 'chainPill'];
+  const armTrayIds = ['armadaCount', 'armadaLoop', 'armadaHullHud', 'armadaGuns', 'muteArmada', 'homeArmada'];
+  if (arm) {
+    heistIds.forEach((id) => {
+      const el = $(id);
+      if (hudBoxVisible(el)) issues.push('heist-visible:' + id);
+    });
+    const hullRead = $('armadaHullRead');
+    if (hullRead) {
+      const t = (hullRead.textContent || '').trim();
+      if (!/^\d{1,3}$/.test(t)) issues.push('hull-text:' + t);
+    }
+    const loopEl = $('armadaLoop');
+    if (loopEl && hudBoxVisible(loopEl)) {
+      const lh = parseFloat(getComputedStyle(loopEl).lineHeight) || loopEl.getBoundingClientRect().height;
+      const h = loopEl.getBoundingClientRect().height;
+      if (h > lh + 1.5) issues.push('loop-wrap:' + h + '>' + lh);
+    }
+  } else if (run && run.heist) {
+    heistIds.slice(0, 3).forEach((id) => {
+      const el = $(id);
+      if (!hudBoxVisible(el)) issues.push('heist-missing:' + id);
+    });
+    const aHud = $('armadaHud');
+    if (hudBoxVisible(aHud)) issues.push('armada-visible');
+  }
+  const trayIds = arm ? armTrayIds : heistIds.concat(['hullHud', 'mute', 'home', 'loopBadge']);
+  const overlapIds = trayIds.concat(['hint']);
+  const trayBoxes = [];
+  const overlapBoxes = [];
+  function pushBox(list, id) {
+    const el = $(id);
+    if (!hudBoxVisible(el)) return;
+    const r = el.getBoundingClientRect();
+    list.push({ id: id, x: r.left, y: r.top, w: r.width, h: r.height, r: r.right, b: r.bottom });
+  }
+  trayIds.forEach((id) => pushBox(trayBoxes, id));
+  overlapIds.forEach((id) => pushBox(overlapBoxes, id));
+  const pad = 1;
+  for (let i = 0; i < trayBoxes.length; i++) {
+    const b = trayBoxes[i];
+    if (b.x < tray.left - pad || b.y < tray.top - pad || b.r > tray.right + pad || b.b > tray.bottom + pad) {
+      issues.push('overflow:' + b.id);
+    }
+  }
+  for (let i = 0; i < overlapBoxes.length; i++) {
+    for (let j = i + 1; j < overlapBoxes.length; j++) {
+      const a = overlapBoxes[i];
+      const b = overlapBoxes[j];
+      const ix = Math.min(a.r, b.r) - Math.max(a.x, b.x);
+      const iy = Math.min(a.b, b.b) - Math.max(a.y, b.y);
+      if (ix > 1 && iy > 1) issues.push('overlap:' + a.id + ':' + b.id);
+    }
+  }
+  return { ok: !issues.length, issues: issues, mode: arm ? 'armada' : (run && run.heist ? 'heist' : 'other') };
+}
 function hudAudit() {
-  const ids = ['bayName', 'goldPill', 'holdPill', 'chainPill', 'markHud', 'tideBadge', 'loopBadge', 'hullHud', 'mute', 'home', 'nextTide', 'redoTide', 'resetBay', 'surge', 'yard', 'hint', 'stuck', 'toast', 'again', 'close', 'reset', 'minimap'];
+  const ids = ['bayName', 'goldPill', 'holdPill', 'chainPill', 'markHud', 'tideBadge', 'loopBadge', 'hullHud', 'armadaHud', 'armadaLoop', 'mute', 'muteArmada', 'home', 'homeArmada', 'nextTide', 'redoTide', 'resetBay', 'surge', 'yard', 'hint', 'stuck', 'toast', 'again', 'close', 'reset', 'minimap'];
   const boxes = [];
   ids.forEach((id) => {
     const el = document.getElementById(id);
@@ -1007,7 +1223,32 @@ function hudAudit() {
 }
 
 window.TK = {
-  version: 'tk-loop3',
+  version: 'tk-armada1',
+  gameMode: () => gameMode,
+  startHeist: () => { startHeistMode(); return TK.heist(); },
+  startArmada: () => { startArmadaMode(); return TK.armada(); },
+  armada: () => (window.TKArmada ? TKArmada.snapshot(run) : null),
+  forceLoopEnd: () => {
+    if (!window.TKArmada || !run.armada) return { ok: false };
+    const res = TKArmada.forceLoopEnd(run);
+    drainNow();
+    refreshView();
+    return res;
+  },
+  resetArmada: () => {
+    if (!window.TKArmada || !run.armada) return { ok: false };
+    const res = TKArmada.reset(run);
+    drainNow();
+    refreshView();
+    return res;
+  },
+  armadaSinkGun: (index) => {
+    if (!window.TKArmada || !run.armada) return { ok: false };
+    const res = TKArmada.sinkGun(run, index);
+    drainNow();
+    refreshView();
+    return res;
+  },
   inspect: () => view.inspect(run.st),
   run: () => run,
   level: () => level(),
@@ -1148,7 +1389,7 @@ window.TK = {
     view.update(run.st, level(), time, 0.016);
     return view.waterline(run.st);
   },
-  heist: () => (window.TKLoop ? TKLoop.snapshot(run) : null),
+  heist: () => (run && run.heist && window.TKLoop ? TKLoop.snapshot(run) : null),
   echoes: () => {
     const h = TK.heist();
     return h ? h.echoList : [];
@@ -1402,6 +1643,19 @@ window.TK = {
     return spec;
   },
   hudAudit: () => hudAudit(),
+  hudLayoutCheck: () => hudLayoutCheck(),
+  /** QA: reproduce hull "100000" — bar % used display text when max is invalidly tiny. */
+  reproHullOverflow: () => {
+    const corrupt = { playerHp: 100, playerMax: 0.1 };
+    const k = corrupt.playerHp / corrupt.playerMax;
+    const mistakenPercentLabel = Math.round(k * 100);
+    const fixed = hullNums(corrupt);
+    return {
+      mistakenPercentLabel: mistakenPercentLabel,
+      fixedHp: fixed.hp,
+      fixedBarPercent: Math.round(fixed.k * 100)
+    };
+  },
   echoFade: () => view.echoFade(),
   occluded: () => view.occluded()
 };
@@ -1576,6 +1830,11 @@ function makeAudio() {
     knock() {
       counts.hit++;
       tone(110, 0, 0.07, 0.03, 'triangle');
+    },
+    echoSpawn() {
+      bell(784, 0, 0.14, 0.06);
+      bell(988, 0.07, 0.18, 0.05);
+      bell(1318, 0.14, 0.22, 0.038);
     },
     splash() {
       counts.splash++;
