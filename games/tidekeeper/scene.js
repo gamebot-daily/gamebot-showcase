@@ -1,4 +1,4 @@
-/* Tidekeeper 3D bay (tk-armada2).
+/* Tidekeeper 3D bay (tk-armada3).
    The sim owns the tide plane. This view samples it into the terrain and the
    water, locks the hull to that surface, and follows the boat you steer.
    Props sit on the drawn terrain triangles, not the analytical height.
@@ -462,7 +462,14 @@ export function createView(canvas, core) {
     }
   }
 
-  function build(level, st) {
+  function combatKitDef(level, mode) {
+    if (!level) return null;
+    if (mode === 'armada' && level.armada) return level.armada;
+    if (level.heist) return level.heist;
+    return level.armada || null;
+  }
+
+  function build(level, st, mode) {
     cam.frame = frameFor(level);
     liveLevel = level;
     sailMode = !!level.sail;
@@ -484,7 +491,7 @@ export function createView(canvas, core) {
     foam = makeFoam();
     foam.scale.setScalar(BOAT_SCALE / 1.22);
     props.add(foam);
-    var combatDef = level.heist || level.armada;
+    var combatDef = combatKitDef(level, mode);
     heistKit = combatDef ? makeHeistKit(combatDef, st, (x, z) => seatY(st, x, z)) : null;
     if (heistKit) props.add(heistKit.group);
     coast.sea.position.y = st.L;
@@ -754,7 +761,7 @@ export function createView(canvas, core) {
       const hk = !(dt > 0) ? 1 : 1 - Math.exp(-2.6 * Math.min(0.14, dt));
       cam.camHd += d * hk;
     }
-    const yaw = cam.camHd + Math.PI * 0.9;
+    const yaw = cam.camHd + Math.PI;
     const dist = cam.followDist || 33;
     const pitch = cam.followPitch || 0.48;
     const cp = Math.cos(pitch);
@@ -780,10 +787,26 @@ export function createView(canvas, core) {
     }
     camera.position.set(cam.fx, cam.fy, cam.fz);
     applyShake();
-    const look = 4;
-    const hx = Math.sin(cam.camHd || 0);
-    const hz = Math.cos(cam.camHd || 0);
-    camera.lookAt(cam.target.x + hx * look, 2.6, cam.target.z + hz * look);
+    camera.lookAt(cam.target.x, 2.6, cam.target.z);
+    camera.updateMatrixWorld(true);
+    centerBoatOnScreen(st, b);
+  }
+
+  function centerBoatOnScreen(st, b) {
+    if (!boat || cam.lock || !b) return;
+    const w = renderer.domElement.clientWidth || window.innerWidth;
+    if (w < 1) return;
+    const maxPx = w * 0.05;
+    const py = visualWaterY(b.x, b.y, clock, st.L) + 0.35;
+    const pr = projectPoint(b.x, py, b.y);
+    if (pr.behind) return;
+    const err = pr.x - w * 0.5;
+    if (Math.abs(err) <= maxPx) return;
+    const hd = cam.camHd != null ? cam.camHd : (b.hd || 0);
+    const rx = Math.cos(hd);
+    const rz = -Math.sin(hd);
+    const pan = clamp(err / w, -0.12, 0.12) * 14;
+    camera.lookAt(cam.target.x + rx * pan, 2.6, cam.target.z + rz * pan);
     camera.updateMatrixWorld(true);
   }
   function applyShake() {
@@ -1262,7 +1285,7 @@ export function createView(canvas, core) {
       if (!gun) { mesh.visible = false; bar.visible = false; continue; }
       const sink = gun.alive ? 0 : Math.min(2.4, (gun.sink || 0) * 0.85);
       poseCraft(mesh, gun.x, gun.z, gun.hd, st, time, sink);
-      mesh.visible = sink < 2.2;
+      mesh.visible = gun.alive ? true : sink < 2.2;
       bar.position.set(gun.x, mesh.position.y + 4.2, gun.z);
       bar.scale.x = Math.max(0.08, (gun.hp / gun.max) * 1.8);
       bar.material.color.setHex(!gun.alive ? 0x666666 : gun.hp < gun.max * 0.45 ? 0xff5a4a : 0xffb4a8);
@@ -1501,6 +1524,68 @@ export function createView(canvas, core) {
       x: (_eye.x * 0.5 + 0.5) * w,
       y: (-_eye.y * 0.5 + 0.5) * h,
       behind: _eye.z > 1
+    };
+  }
+
+  function hullInFrustum(x, z, waterY, margin) {
+    const m = margin == null ? 1.1 : margin;
+    const y = waterY == null ? 2.6 : waterY;
+    camera.updateMatrixWorld(true);
+    _eye.set(x, y, z).project(camera);
+    if (_eye.z < -1 || _eye.z > 1) return false;
+    return Math.abs(_eye.x) <= m && Math.abs(_eye.y) <= m;
+  }
+
+  function ancestorsVisible(o) {
+    for (let p = o; p; p = p.parent) {
+      if (p.visible === false) return false;
+    }
+    return true;
+  }
+
+  function gunMeshAudit(st) {
+    const view = st && st.heistView;
+    if (!heistKit || !view) {
+      return { gunsAlive: 0, gunMeshesVisible: 0, guns: [] };
+    }
+    const guns = view.guns || [];
+    let alive = 0;
+    let vis = 0;
+    const rows = [];
+    const kitVis = heistKit.group.visible;
+    for (let gi = 0; gi < heistKit.guns.length; gi++) {
+      const g = guns[gi];
+      const mesh = heistKit.guns[gi];
+      const isAlive = !!(g && g.alive);
+      if (isAlive) alive++;
+      const meshVis = isAlive && kitVis && mesh.visible && mesh.parent && ancestorsVisible(mesh);
+      if (meshVis) vis++;
+      rows.push({
+        i: gi,
+        alive: isAlive,
+        meshVisible: !!mesh.visible,
+        inScene: !!mesh.parent,
+        ancestorsVisible: ancestorsVisible(mesh)
+      });
+    }
+    return { gunsAlive: alive, gunMeshesVisible: vis, guns: rows };
+  }
+
+  function boatScreenCenter(st) {
+    const b = st && st.boats && st.boats[0];
+    if (!b) return null;
+    const w = renderer.domElement.clientWidth || window.innerWidth;
+    const h = renderer.domElement.clientHeight || window.innerHeight;
+    const py = visualWaterY(b.x, b.y, clock, st.L) + 0.35;
+    const pr = projectPoint(b.x, py, b.y);
+    return {
+      x: pr.x,
+      y: pr.y,
+      w,
+      h,
+      behind: pr.behind,
+      offsetPx: Math.abs(pr.x - w * 0.5),
+      maxPx: w * 0.05
     };
   }
 
@@ -2043,6 +2128,7 @@ export function createView(canvas, core) {
     build, update, resize, render, resetCamera, orbitDown, orbitMove, orbitUp,
     camera, scene, meshSample, skyBodies, projectPoint, renderer,
     boatPose, waterAt, inspect, waterline, frameLock, echoFade, occluded, hullClip, boatSpan, crateSeat, hullLength,
+    hullInFrustum, gunMeshAudit, boatScreenCenter,
     smoking: () => !!(boat && boat.userData.smoke && boat.userData.smoke.visible)
   };
 }

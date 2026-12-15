@@ -1,6 +1,6 @@
 /* Tidekeeper sailing. sim.js holds the tide plane, scene.js draws the bay,
    sail.js drives the boat, the hold, and the yard. */
-import { createView } from './scene.js?v=tk-armada2';
+import { createView } from './scene.js?v=tk-armada3';
 
 const core = window.TKCore;
 const levels = window.TK_LEVELS;
@@ -203,9 +203,11 @@ function onChart(index) {
   const lv = level();
   run.heist = null;
   run.armada = null;
-  if (gameMode === 'armada' && window.TKArmada && lv.armada) TKArmada.attach(run, lv);
-  else if (window.TKLoop) TKLoop.attach(run, lv);
-  view.build(lv, run.st);
+  if (gameMode === 'armada' && window.TKArmada && lv.armada) {
+    TKArmada.attach(run, lv);
+    wireArmadaView(run);
+  } else if (window.TKLoop) TKLoop.attach(run, lv);
+  view.build(lv, run.st, gameMode);
   layout();
   view.update(run.st, lv, time, 0.2);
   view.render();
@@ -923,6 +925,20 @@ function applyModeHint(mode) {
       : 'WASD or arrows to sail. Low tide bares the wrecks. High tide opens the north reef.');
 }
 
+function wireArmadaView(r) {
+  if (!r) return;
+  if (!r.armada) {
+    r.armadaInView = null;
+    r.gunMeshAudit = null;
+    return;
+  }
+  r.armadaInView = (x, z) => {
+    view.update(r.st, level(), time, 0);
+    return view.hullInFrustum(x, z, r.st.L + 1.1);
+  };
+  r.gunMeshAudit = () => view.gunMeshAudit(r.st);
+}
+
 function bootRun(saved, mode) {
   saved = saved || {};
   gameMode = mode || 'heist';
@@ -937,11 +953,12 @@ function bootRun(saved, mode) {
   run.armada = null;
   if (gameMode === 'armada' && window.TKArmada && lv.armada) {
     TKArmada.attach(run, lv);
+    wireArmadaView(run);
   } else if (window.TKLoop) {
     TKLoop.attach(run, lv);
     gameMode = 'heist';
   }
-  view.build(lv, run.st);
+  view.build(lv, run.st, gameMode);
   layout();
   view.update(run.st, level(), 0.2, 0);
   view.render();
@@ -1223,7 +1240,7 @@ function hudAudit() {
 }
 
 window.TK = {
-  version: 'tk-armada2',
+  version: 'tk-armada3',
   gameMode: () => gameMode,
   startHeist: () => { startHeistMode(); return TK.heist(); },
   startArmada: () => { startArmadaMode(); return TK.armada(); },
@@ -1644,6 +1661,9 @@ window.TK = {
   },
   hudAudit: () => hudAudit(),
   hudLayoutCheck: () => hudLayoutCheck(),
+  boatScreen: () => view.boatScreenCenter(run.st),
+  hullInFrustum: (x, z, y) => view.hullInFrustum(x, z, y == null ? run.st.L + 1.1 : y),
+  gunMeshAudit: () => view.gunMeshAudit(run.st),
   /** QA: reproduce hull "100000" — bar % used display text when max is invalidly tiny. */
   reproHullOverflow: () => {
     const corrupt = { playerHp: 100, playerMax: 0.1 };
