@@ -285,6 +285,108 @@ async function assertGunMeshParity(page) {
   if (!res.ok) throw new Error(`gun mesh parity: ${JSON.stringify(res)}`);
 }
 
+/** Armada gun frustum checks must not re-enter followBoat / snap the chase camera. */
+async function assertCameraStableArmadaVsHeist(page) {
+  const res = await page.evaluate(() => {
+    function distPort() {
+      const b = TK.run().st.boats[0];
+      const p = TK.run().port;
+      return Math.hypot(b.x - p.x, b.y - p.y);
+    }
+
+    function sliceWeave(frames, setup, throttle, steer) {
+      setup();
+      const w = window.innerWidth;
+      let maxSxFrac = 0;
+      let maxCamStep = 0;
+      let maxFollowTicks = 0;
+      let prevCam = null;
+      for (let i = 0; i < frames; i++) {
+        TK.resetFollowBoatTicks();
+        const sx0 = TK.boatScreen();
+        TK.drive(0.05, { throttle, steer });
+        maxFollowTicks = Math.max(maxFollowTicks, TK.followBoatTicks());
+        const sx1 = TK.boatScreen();
+        if (sx0 && sx1 && !sx0.behind && !sx1.behind) {
+          maxSxFrac = Math.max(maxSxFrac, Math.abs(sx1.x - sx0.x) / w);
+        }
+        const b = TK.boat();
+        if (prevCam) {
+          maxCamStep = Math.max(
+            maxCamStep,
+            Math.hypot(b.camX - prevCam.camX, b.camY - prevCam.camY, b.camZ - prevCam.camZ)
+          );
+        }
+        prevCam = { camX: b.camX, camY: b.camY, camZ: b.camZ };
+      }
+      return { maxSxFrac, maxCamStep, maxFollowTicks, w };
+    }
+
+    const armadaQuiet = sliceWeave(
+      60,
+      () => {
+        TK.startArmada();
+        TK.drive(4, { throttle: 0, steer: 0 });
+      },
+      0,
+      0.28
+    );
+
+    const armadaActive = sliceWeave(
+      90,
+      () => {
+        TK.startArmada();
+        TK.forceLoopEnd();
+        TK.forceLoopEnd();
+        const sz = TK.armada().safeZoneRadius;
+        TK.drive(6, { throttle: 0, steer: 0 });
+        for (let t = 0; t < 55; t++) {
+          TK.drive(0.1, { throttle: 1, steer: 0 });
+          if (distPort() > sz + 0.5) break;
+        }
+      },
+      0,
+      0.3
+    );
+    armadaActive.outside = distPort() > TK.armada().safeZoneRadius;
+    armadaActive.time = TK.armada().time;
+
+    const heist = sliceWeave(
+      60,
+      () => {
+        TK.startHeist();
+        TK.drive(3, { throttle: 0, steer: 0 });
+      },
+      0.85,
+      0.28
+    );
+
+    return { armadaQuiet, armadaActive, heist };
+  });
+  if (!res.armadaActive.outside) {
+    throw new Error('camera stability: armada active sample never left safe zone');
+  }
+  if (res.armadaActive.time < 5.5) {
+    throw new Error(`camera stability: armada time ${res.armadaActive.time} still in grace`);
+  }
+  if (res.armadaActive.maxFollowTicks > 2) {
+    throw new Error(
+      `followBoat ticks per slice armada ${res.armadaActive.maxFollowTicks} (quiet ${res.armadaQuiet.maxFollowTicks}, heist ${res.heist.maxFollowTicks})`
+    );
+  }
+  if (res.armadaActive.maxSxFrac > res.heist.maxSxFrac + 0.02) {
+    throw new Error(
+      `camera boat-x snap armada ${(res.armadaActive.maxSxFrac * 100).toFixed(2)}% > heist ${(res.heist.maxSxFrac * 100).toFixed(2)}%`
+    );
+  }
+  if (res.armadaActive.maxCamStep > res.heist.maxCamStep + 2) {
+    throw new Error(
+      `camera step armada-active ${res.armadaActive.maxCamStep.toFixed(2)} > heist ${res.heist.maxCamStep.toFixed(2)}`
+    );
+  }
+  return res;
+}
+
 async function assertArmadaHud(page, viewportName) {
   const repro = await page.evaluate(() => TK.reproHullOverflow());
   if (repro.mistakenPercentLabel !== 100000) {
@@ -307,6 +409,7 @@ async function main() {
   const centerResults = [];
   let offScreenFireOk = false;
   let gunMeshOk = false;
+  let cameraStability = null;
   try {
     const page = await browser.newPage();
     await page.addInitScript(() => {
@@ -372,6 +475,11 @@ async function main() {
     await page.waitForFunction(() => window.TK && typeof TK.startArmada === 'function', { timeout: 60000 });
     await page.click('#armadaMode');
     await page.waitForFunction(() => window.TK.armada() && TK.armada().loop === 1, { timeout: 30000 });
+    cameraStability = await assertCameraStableArmadaVsHeist(page);
+    await page.goto(GAME_URL(PORT), { waitUntil: 'domcontentloaded', timeout: 60000 });
+    await page.waitForFunction(() => window.TK && typeof TK.startArmada === 'function', { timeout: 60000 });
+    await page.click('#armadaMode');
+    await page.waitForFunction(() => window.TK.armada() && TK.armada().loop === 1, { timeout: 30000 });
     const sinkRes = await page.evaluate(() => TK.armadaSinkGun(0));
     if (!sinkRes.ok) throw new Error('armadaSinkGun(0) failed');
     for (let i = 0; i < 3; i++) {
@@ -399,6 +507,7 @@ async function main() {
       centerResults: centerResults,
       offScreenFireOk: offScreenFireOk,
       gunMeshOk: gunMeshOk,
+      cameraStability: cameraStability,
       reproHullPercent: 100000,
       heistTide: heist.tide,
       consoleErrors: 0

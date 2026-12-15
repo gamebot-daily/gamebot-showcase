@@ -932,10 +932,7 @@ function wireArmadaView(r) {
     r.gunMeshAudit = null;
     return;
   }
-  r.armadaInView = (x, z) => {
-    view.update(r.st, level(), time, 0);
-    return view.hullInFrustum(x, z, r.st.L + 1.1);
-  };
+  r.armadaInView = (x, z) => view.hullInFrustum(x, z, r.st.L + 1.1);
   r.gunMeshAudit = () => view.gunMeshAudit(r.st);
 }
 
@@ -1664,6 +1661,8 @@ window.TK = {
   boatScreen: () => view.boatScreenCenter(run.st),
   hullInFrustum: (x, z, y) => view.hullInFrustum(x, z, y == null ? run.st.L + 1.1 : y),
   gunMeshAudit: () => view.gunMeshAudit(run.st),
+  resetFollowBoatTicks: () => view.resetFollowBoatTicks(),
+  followBoatTicks: () => view.followBoatTicks(),
   /** QA: reproduce hull "100000" — bar % used display text when max is invalidly tiny. */
   reproHullOverflow: () => {
     const corrupt = { playerHp: 100, playerMax: 0.1 };

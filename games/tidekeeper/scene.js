@@ -7,6 +7,7 @@
 import * as THREE from 'three';
 
 const _eye = new THREE.Vector3();
+const _projView = new THREE.Matrix4();
 const _z = new THREE.Vector3();
 const _x = new THREE.Vector3();
 const _y = new THREE.Vector3();
@@ -147,6 +148,8 @@ export function createView(canvas, core) {
   let sweep = null;
   let mood = MOODS.day;
   let built = false;
+  let projCacheReady = false;
+  let followBoatTicks = 0;
   let sunAlt = 1;
   let moonAlt = 0;
   let sailMode = false;
@@ -738,7 +741,14 @@ export function createView(canvas, core) {
     return true;
   }
 
+  function syncProjectionCache() {
+    camera.updateMatrixWorld(true);
+    _projView.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+    projCacheReady = true;
+  }
+
   function followBoat(st, dt) {
+    followBoatTicks++;
     if (applyLock()) return;
     const b = st.boats && st.boats[0];
     if (!b) { placeCamera(0); return; }
@@ -905,6 +915,7 @@ export function createView(canvas, core) {
 
   function update(st, level, time, dt) {
     if (!built) return;
+    projCacheReady = false;
     syncPieces(st);
     clock = time;
     cam.shake = (st.heistView && st.heistView.shake) || 0;
@@ -1161,6 +1172,7 @@ export function createView(canvas, core) {
     if (sailMode) syncLoot(st, time, dt);
     syncFoam(st, time);
     syncHeist(st, time, dt);
+    syncProjectionCache();
   }
 
   function poseCraft(group, x, z, hd, st, time, sink) {
@@ -1528,10 +1540,10 @@ export function createView(canvas, core) {
   }
 
   function hullInFrustum(x, z, waterY, margin) {
+    if (!projCacheReady) syncProjectionCache();
     const m = margin == null ? 1.1 : margin;
     const y = waterY == null ? 2.6 : waterY;
-    camera.updateMatrixWorld(true);
-    _eye.set(x, y, z).project(camera);
+    _eye.set(x, y, z).applyMatrix4(_projView);
     if (_eye.z < -1 || _eye.z > 1) return false;
     return Math.abs(_eye.x) <= m && Math.abs(_eye.y) <= m;
   }
@@ -2129,6 +2141,8 @@ export function createView(canvas, core) {
     camera, scene, meshSample, skyBodies, projectPoint, renderer,
     boatPose, waterAt, inspect, waterline, frameLock, echoFade, occluded, hullClip, boatSpan, crateSeat, hullLength,
     hullInFrustum, gunMeshAudit, boatScreenCenter,
+    resetFollowBoatTicks: () => { followBoatTicks = 0; return 0; },
+    followBoatTicks: () => followBoatTicks,
     smoking: () => !!(boat && boat.userData.smoke && boat.userData.smoke.visible)
   };
 }
