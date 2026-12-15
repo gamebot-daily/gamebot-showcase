@@ -1,0 +1,11 @@
+{
+  "name": "tidekeeper-tests",
+  "private": true,
+  "description": "Optional dev deps for tidekeeper QA scripts",
+  "scripts": {
+    "test:armada": "node test-armada.mjs"
+  },
+  "devDependencies": {
+    "playwright": "^1.58.2"
+  }
+}

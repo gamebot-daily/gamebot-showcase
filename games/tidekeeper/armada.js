@@ -1,0 +1,586 @@
+/* Echo Armada (tk-armada1): 20s loops, each finished run becomes a golden Echo.
+   Up to 8 Echoes replay together and fire port/starboard broadsides. Gunboats
+   that sink stay sunk across loops. */
+var TKArmada = (function () {
+  var ECHO_HP = 78;
+  var GUN_HP = 72;
+  var PLAYER_HP = 100;
+  var SINK_T = 0.72;
+  var BROAD_DMG = 24;
+  var GUN_DMG = 16;
+  var BROAD_CD = 0.82;
+  var GUN_CD = 1.15;
+  var BROAD_DIST = 15.5;
+  var GUN_DIST = 20;
+  var BROAD_REACH = 1.32;
+  var GUN_REACH = 1.15;
+  var MAX_ECHOES = 8;
+  var SAMPLE_DT = 0.12;
+
+  function hypot(x, y) { return Math.sqrt(x * x + y * y); }
+  function clamp(v, a, b) { return v < a ? a : v > b ? b : v; }
+
+  function lerpAngle(a, b, u) {
+    var d = b - a;
+    while (d > Math.PI) d -= Math.PI * 2;
+    while (d < -Math.PI) d += Math.PI * 2;
+    return a + d * u;
+  }
+  function steerTo(hd, want, dt, rate) {
+    var d = want - hd;
+    while (d > Math.PI) d -= Math.PI * 2;
+    while (d < -Math.PI) d += Math.PI * 2;
+    var step = rate * dt;
+    if (Math.abs(d) <= step) return want;
+    return hd + (d > 0 ? step : -step);
+  }
+  function sideOf(x, z, hd, tx, tz) {
+    var dx = tx - x;
+    var dz = tz - z;
+    var dist = hypot(dx, dz);
+    if (dist < 0.05) return null;
+    var ang = Math.atan2(dx, dz);
+    var rel = ang - hd;
+    while (rel > Math.PI) rel -= Math.PI * 2;
+    while (rel < -Math.PI) rel += Math.PI * 2;
+    return { dist: dist, rel: rel, beam: Math.abs(Math.abs(rel) - Math.PI / 2) };
+  }
+
+  function sampleAt(samples, t) {
+    if (!samples || !samples.length) return null;
+    if (samples.length === 1 || t <= samples[0].t) return samples[0];
+    var last = samples[samples.length - 1];
+    if (t >= last.t) return last;
+    for (var i = 1; i < samples.length; i++) {
+      if (samples[i].t >= t) {
+        var a = samples[i - 1];
+        var b = samples[i];
+        var u = (t - a.t) / Math.max(1e-4, b.t - a.t);
+        return {
+          x: a.x + (b.x - a.x) * u,
+          z: a.z + (b.z - a.z) * u,
+          hd: lerpAngle(a.hd, b.hd, u)
+        };
+      }
+    }
+    return last;
+  }
+
+  function routesOf(layout) {
+    if (layout.patrols && layout.patrols.length) return layout.patrols;
+    return [layout.patrol];
+  }
+
+  function initGuns(layout) {
+    return routesOf(layout).map(function (p, i) {
+      return {
+        x: p.x, z: p.z, hd: Math.PI, hp: GUN_HP, max: GUN_HP,
+        alive: true, cool: 0.35 + i * 0.14, sink: 0, ping: 0, target: null, route: p
+      };
+    });
+  }
+
+  function makeState(layout) {
+    return {
+      layout: layout,
+      loop: 1,
+      period: layout.period || 20,
+      time: 0,
+      acc: 0,
+      recording: [],
+      echoes: [],
+      live: [],
+      shots: [],
+      guns: initGuns(layout),
+      won: false,
+      playerHp: PLAYER_HP,
+      playerMax: PLAYER_HP,
+      playerCoolP: 0,
+      playerCoolS: 0,
+      playerFlash: 0,
+      shake: 0,
+      flash: 0,
+      spawnFlash: 0,
+      playerDown: 0,
+      playerSinking: false
+    };
+  }
+
+  function resetLoopCombat(run) {
+    var a = run.armada;
+    a.playerHp = PLAYER_HP;
+    a.playerMax = PLAYER_HP;
+    a.playerCoolP = 0;
+    a.playerCoolS = 0;
+    a.playerFlash = 0;
+    a.shake = 0;
+    a.playerDown = 0;
+    a.playerSinking = false;
+    a.shots = [];
+    a.live = a.echoes.map(function (e) {
+      var s = e.samples[0] || { x: run.port.x, z: run.port.y, hd: Math.PI };
+      return {
+        hp: ECHO_HP, max: ECHO_HP, sunk: false,
+        x: s.x, z: s.z, hd: s.hd || Math.PI,
+        coolP: 0.12, coolS: 0.12
+      };
+    });
+  }
+
+  function gunView(g) {
+    return {
+      x: g.x, z: g.z, hd: g.hd, hp: g.hp, max: g.max,
+      alive: !!g.alive, sink: g.sink || 0, target: g.target
+    };
+  }
+
+  function writeView(run) {
+    var a = run.armada;
+    if (!a) { run.st.heistView = null; return; }
+    var lay = a.layout;
+    run.st.heistView = {
+      armada: true,
+      hideDecor: true,
+      gateOpen: 1,
+      blocking: false,
+      held: false,
+      holders: [],
+      crank: lay.crank,
+      gate: lay.gate,
+      vault: { x: lay.vault.x, z: lay.vault.z, r: lay.vault.r, taken: true },
+      echoes: a.echoes.map(function (e, i) {
+        var live = a.live[i];
+        return {
+          x: live.x, z: live.z, hd: live.hd, hp: live.hp, max: live.max,
+          sunk: !!live.sunk, samples: e.samples, shots: e.shots
+        };
+      }),
+      guns: a.guns.map(gunView),
+      gun: gunView(a.guns[0]),
+      shots: a.shots.map(function (s) {
+        return {
+          x0: s.x0, z0: s.z0, x1: s.x1, z1: s.z1, t: s.t, dur: s.dur,
+          done: !!s.done, who: s.who, hit: !!s.hit, side: s.side || 0
+        };
+      }),
+      flash: a.flash || 0,
+      spawnFlash: a.spawnFlash || 0,
+      tide: a.loop,
+      treasure: false,
+      playerHp: a.playerHp,
+      playerMax: a.playerMax || PLAYER_HP,
+      playerFlash: a.playerFlash || 0,
+      shake: a.shake || 0,
+      playerDown: a.playerDown || 0,
+      playerSink: a.playerSinking ? Math.max(0, Math.min(1, 1 - (a.playerDown || 0) / SINK_T)) : 0,
+      loopTime: a.time,
+      loopPeriod: a.period,
+      echoCount: a.echoes.length,
+      echoPulse: a.spawnFlash || 0,
+      newestEcho: a.echoes.length > 0 ? a.echoes.length - 1 : -1
+    };
+  }
+
+  function returnToPort(run) {
+    var b = run.st.boats[0];
+    b.x = run.port.x + 1.6;
+    b.y = run.port.y - 2.4;
+    b.vx = 0;
+    b.vy = 0;
+    b.sp = 0;
+    b.hd = Math.PI;
+    b.grounded = false;
+    run.groundedT = 0;
+    run.shallow = 0;
+    run.caughtT = 0;
+    run.groundLock = false;
+    run.inRing = true;
+    run.wasInRing = true;
+    run.boostT = 0;
+    run.boostHeld = false;
+    run.boostCd = 0;
+  }
+
+  function living(run) {
+    var a = run.armada;
+    var b = run.st.boats[0];
+    var list = [{ id: 'player', i: -1, x: b.x, z: b.y, hd: b.hd, alive: true }];
+    for (var i = 0; i < a.live.length; i++) {
+      var e = a.live[i];
+      if (e.sunk) continue;
+      list.push({ id: 'echo' + i, i: i, x: e.x, z: e.z, hd: e.hd, alive: true });
+    }
+    return list;
+  }
+
+  function gunsAlive(a) {
+    var n = 0;
+    for (var i = 0; i < a.guns.length; i++) if (a.guns[i].alive) n++;
+    return n;
+  }
+
+  function muzzle(x, z, hd, tx, tz, sideSign, reach) {
+    var fx = Math.sin(hd);
+    var fz = Math.cos(hd);
+    var rx = -fz;
+    var rz = fx;
+    var dist = reach == null ? BROAD_REACH : reach;
+    return { x: x + rx * sideSign * dist, z: z + rz * sideSign * dist, side: sideSign };
+  }
+
+  function fire(run, who, x, z, hd, targetId, tx, tz, dmg, sideSign, reach) {
+    var m = muzzle(x, z, hd, tx, tz, sideSign, reach);
+    run.armada.shots.push({
+      x0: m.x, z0: m.z, x1: tx, z1: tz, t: 0, dur: 0.52,
+      dmg: dmg, who: who, target: targetId, done: false, hit: false, side: m.side
+    });
+    run.events.push({ type: 'cannon', who: who, x: m.x, z: m.z, tx: tx, tz: tz });
+  }
+
+  function fireGun(run, gi, g, target) {
+    fire(run, 'gun' + gi, g.x, g.z, g.hd, target.id, target.x, target.z, GUN_DMG, 0, GUN_REACH);
+  }
+
+  function hurt(run, target, dmg) {
+    var a = run.armada;
+    a.flash = 0.18;
+    if (target === 'player') {
+      a.playerFlash = 0.2;
+      a.shake = 0.22;
+      if (a.playerSinking) return;
+      a.playerHp = Math.max(0, a.playerHp - dmg);
+      run.events.push({ type: 'hullHit', who: 'player', dmg: dmg, hp: a.playerHp });
+      if (a.playerHp <= 0) {
+        a.playerHp = 0;
+        a.playerSinking = true;
+        a.playerDown = SINK_T;
+        run.events.push({ type: 'playerSunk', loop: a.loop, echoes: a.echoes.length });
+      }
+      return;
+    }
+    if (target && target.indexOf('gun') === 0) {
+      var gi = target === 'gun' ? 0 : +target.slice(3);
+      var g = a.guns[gi];
+      if (!g || !g.alive) return;
+      g.hp -= dmg;
+      run.events.push({ type: 'hullHit', who: 'gun' + gi, dmg: dmg, hp: Math.max(0, g.hp) });
+      if (g.hp <= 0) {
+        g.hp = 0;
+        g.alive = false;
+        g.sink = 0;
+        run.events.push({ type: 'sink', who: 'gun' + gi });
+        if (gunsAlive(a) === 0 && !a.won) {
+          a.won = true;
+          run.events.push({ type: 'armadaVictory', loop: a.loop, echoes: a.echoes.length });
+        }
+      }
+      return;
+    }
+    if (target && target.indexOf('echo') === 0) {
+      var i = +target.slice(4);
+      var e = a.live[i];
+      if (!e || e.sunk) return;
+      e.hp -= dmg;
+      run.events.push({ type: 'hullHit', who: target, dmg: dmg, hp: Math.max(0, e.hp) });
+      if (e.hp <= 0) {
+        e.hp = 0;
+        e.sunk = true;
+        run.events.push({ type: 'sink', who: target });
+      }
+    }
+  }
+
+  function moveEchoes(run) {
+    var a = run.armada;
+    for (var i = 0; i < a.echoes.length; i++) {
+      var live = a.live[i];
+      if (!live || live.sunk) continue;
+      var s = sampleAt(a.echoes[i].samples, a.time);
+      if (!s) continue;
+      live.x = s.x;
+      live.z = s.z;
+      live.hd = s.hd;
+    }
+  }
+
+  function settleCraft(run, body, dt, scale) {
+    if (!window.TKSail || !TKSail.nudge) return;
+    TKSail.nudge(run, body, dt, window.TKCore, scale);
+  }
+
+  function moveGuns(run, dt) {
+    var a = run.armada;
+    var list = living(run);
+    var maxX = (window.TKCore ? TKCore.C * TKCore.DX : 180) - 4;
+    var maxZ = (window.TKCore ? TKCore.R * TKCore.DX : 220) - 4;
+    var gunScale = window.TKSail && TKSail.GUN_SCALE ? TKSail.GUN_SCALE : 0.9;
+    for (var gi = 0; gi < a.guns.length; gi++) {
+      var g = a.guns[gi];
+      if (!g.alive) { g.sink += dt; continue; }
+      var target = null;
+      var best = 1e9;
+      for (var i = 0; i < list.length; i++) {
+        var d = hypot(list[i].x - g.x, list[i].z - g.z);
+        if (d < best) { best = d; target = list[i]; }
+      }
+      if (target && best < 42) {
+        g.target = target.id;
+        var want = Math.atan2(target.x - g.x, target.z - g.z);
+        g.hd = steerTo(g.hd, want, dt, 1.6);
+        if (best > 17.5) {
+          g.x += Math.sin(g.hd) * 4.6 * dt;
+          g.z += Math.cos(g.hd) * 4.6 * dt;
+        } else if (best < 6.5) {
+          g.x -= Math.sin(g.hd) * 3.4 * dt;
+          g.z -= Math.cos(g.hd) * 3.4 * dt;
+        }
+        if (g.cool <= 0 && best < GUN_DIST && best > 2.5) {
+          g.cool = GUN_CD;
+          fireGun(run, gi, g, target);
+        }
+      } else {
+        g.target = null;
+        var p = g.route;
+        var goal = g.ping ? { x: p.x, z: p.z } : { x: p.x2, z: p.z2 };
+        var dx = goal.x - g.x;
+        var dz = goal.z - g.z;
+        if (hypot(dx, dz) < 1.3) g.ping = g.ping ? 0 : 1;
+        g.hd = steerTo(g.hd, Math.atan2(dx, dz), dt, 0.9);
+        g.x += Math.sin(g.hd) * 3.5 * dt;
+        g.z += Math.cos(g.hd) * 3.5 * dt;
+      }
+      if (g.cool > 0) g.cool -= dt;
+      var body = { x: g.x, y: g.z, vx: 0, vy: 0, hd: g.hd };
+      settleCraft(run, body, dt, gunScale);
+      g.x = clamp(body.x, 4, maxX);
+      g.z = clamp(body.y, 4, maxZ);
+      g.hd = body.hd;
+    }
+  }
+
+  function bestGunOnSide(run, ship, sideSign) {
+    var a = run.armada;
+    var best = null;
+    var bd = 1e9;
+    var id = null;
+    for (var i = 0; i < a.guns.length; i++) {
+      var g = a.guns[i];
+      if (!g.alive) continue;
+      var rel = sideOf(ship.x, ship.z, ship.hd, g.x, g.z);
+      if (!rel || rel.dist >= BROAD_DIST || rel.dist <= 2.2 || rel.beam >= 0.72) continue;
+      var onSide = rel.rel > 0 ? 1 : -1;
+      if (onSide !== sideSign) continue;
+      if (rel.dist < bd) { bd = rel.dist; best = g; id = 'gun' + i; }
+    }
+    return best ? { gun: best, id: id, dist: bd } : null;
+  }
+
+  function broadsides(run, dt) {
+    var a = run.armada;
+    if (!a.guns || !a.guns.length) return;
+    if (a.playerCoolP > 0) a.playerCoolP -= dt;
+    if (a.playerCoolS > 0) a.playerCoolS -= dt;
+    for (var i = 0; i < a.live.length; i++) {
+      if (a.live[i].coolP > 0) a.live[i].coolP -= dt;
+      if (a.live[i].coolS > 0) a.live[i].coolS -= dt;
+    }
+    var ships = living(run);
+    for (var s = 0; s < ships.length; s++) {
+      var ship = ships[s];
+      var sides = [
+        { sign: -1, cool: ship.i < 0 ? a.playerCoolP : a.live[ship.i].coolP, set: function (v) {
+          if (ship.i < 0) a.playerCoolP = v; else a.live[ship.i].coolP = v;
+        }},
+        { sign: 1, cool: ship.i < 0 ? a.playerCoolS : a.live[ship.i].coolS, set: function (v) {
+          if (ship.i < 0) a.playerCoolS = v; else a.live[ship.i].coolS = v;
+        }}
+      ];
+      for (var si = 0; si < sides.length; si++) {
+        var side = sides[si];
+        if (side.cool > 0) continue;
+        var near = bestGunOnSide(run, ship, side.sign);
+        if (!near) continue;
+        side.set(BROAD_CD);
+        fire(run, ship.id, ship.x, ship.z, ship.hd, near.id, near.gun.x, near.gun.z, BROAD_DMG, side.sign, BROAD_REACH);
+      }
+    }
+  }
+
+  function stepShots(run, dt) {
+    var shots = run.armada.shots;
+    for (var i = shots.length - 1; i >= 0; i--) {
+      var s = shots[i];
+      s.t += dt;
+      if (!s.done && s.t >= s.dur) {
+        s.done = true;
+        s.hit = true;
+        hurt(run, s.target, s.dmg);
+      }
+      if (s.t > s.dur + 0.48) shots.splice(i, 1);
+    }
+  }
+
+  function pushSample(run) {
+    var a = run.armada;
+    var b = run.st.boats[0];
+    a.recording.push({
+      t: +a.time.toFixed(3),
+      x: b.x, z: b.y, hd: b.hd
+    });
+  }
+
+  function finishSink(run) {
+    var a = run.armada;
+    var kept = a.echoes.length;
+    var loop = a.loop;
+    a.playerDown = 0;
+    a.playerSinking = false;
+    a.recording = [];
+    a.acc = 0;
+    a.time = 0;
+    resetLoopCombat(run);
+    returnToPort(run);
+    run.events.push({ type: 'sunkRedo', loop: loop, echoes: kept });
+    writeView(run);
+  }
+
+  function endLoop(run) {
+    var a = run.armada;
+    if (!a || a.won) return { ok: false, reason: 'won' };
+    if (!a.recording.length) {
+      var b = run.st.boats[0];
+      a.recording.push({ t: 0, x: b.x, z: b.y, hd: b.hd });
+    }
+    a.echoes.push({ samples: a.recording.slice(), shots: [] });
+    if (a.echoes.length > MAX_ECHOES) {
+      a.echoes.shift();
+      run.events.push({ type: 'echoDrop', cap: MAX_ECHOES });
+    }
+    a.loop += 1;
+    a.recording = [];
+    a.acc = 0;
+    a.time = 0;
+    a.spawnFlash = 0.42;
+    run.events.push({ type: 'echoSpawn', loop: a.loop, echoes: a.echoes.length });
+    resetLoopCombat(run);
+    returnToPort(run);
+    writeView(run);
+    return { ok: true, loop: a.loop, echoes: a.echoes.length };
+  }
+
+  function attach(run, level) {
+    if (!run) return null;
+    if (!level || !level.armada) {
+      run.armada = null;
+      if (run.st) run.st.heistView = null;
+      return null;
+    }
+    run.heist = null;
+    run.armada = makeState(level.armada);
+    resetLoopCombat(run);
+    returnToPort(run);
+    writeView(run);
+    return snapshot(run);
+  }
+
+  function pre(run) {
+    if (!run || !run.armada || !run.obstacles) return;
+    run.obstacles.gate = null;
+  }
+
+  function post(run, dt) {
+    if (!run || !run.armada || !(dt > 0)) return;
+    var a = run.armada;
+    if (a.won) { writeView(run); return; }
+    a.time += dt;
+    if (a.flash > 0) a.flash -= dt;
+    if (a.spawnFlash > 0) a.spawnFlash -= dt;
+    if (a.playerFlash > 0) a.playerFlash -= dt;
+    if (a.shake > 0) a.shake -= dt;
+    moveEchoes(run);
+    moveGuns(run, dt);
+    broadsides(run, dt);
+    stepShots(run, dt);
+    if (a.playerSinking) {
+      a.playerDown -= dt;
+      if (a.playerDown <= 0) {
+        finishSink(run);
+        return;
+      }
+    }
+    a.acc += dt;
+    if (a.acc >= SAMPLE_DT) {
+      a.acc = 0;
+      pushSample(run);
+    }
+    if (a.playerSinking) { writeView(run); return; }
+    if (a.time >= a.period) {
+      endLoop(run);
+      return;
+    }
+    writeView(run);
+  }
+
+  function forceLoopEnd(run) {
+    if (!run || !run.armada) return { ok: false, reason: 'off' };
+    var a = run.armada;
+    if (a.won) return { ok: false, reason: 'won' };
+    a.time = a.period;
+    return endLoop(run);
+  }
+
+  function reset(run) {
+    if (!run || !run.armada) return { ok: false, reason: 'off' };
+    var layout = run.armada.layout;
+    run.armada = makeState(layout);
+    resetLoopCombat(run);
+    returnToPort(run);
+    run.events.push({ type: 'armadaReset' });
+    writeView(run);
+    return { ok: true, loop: 1, echoes: 0 };
+  }
+
+  function sinkGun(run, index) {
+    var a = run.armada;
+    if (!a || !a.guns) return { ok: false, reason: 'off' };
+    var gi = index | 0;
+    var g = a.guns[gi];
+    if (!g || !g.alive) return { ok: false, reason: 'gun' };
+    hurt(run, 'gun' + gi, g.hp);
+    writeView(run);
+    return { ok: true, index: gi, alive: !!g.alive };
+  }
+
+  function snapshot(run) {
+    var a = run.armada;
+    if (!a) return null;
+    return {
+      loop: a.loop,
+      time: a.time,
+      period: a.period,
+      echoes: a.echoes.length,
+      echoCount: a.echoes.length,
+      gunsAlive: gunsAlive(a),
+      guns: a.guns.map(function (g, i) {
+        return { i: i, x: g.x, z: g.z, hp: g.hp, alive: !!g.alive, sink: g.sink || 0 };
+      }),
+      won: !!a.won,
+      playerHp: a.playerHp,
+      countdown: Math.max(0, a.period - a.time)
+    };
+  }
+
+  return {
+    attach: attach,
+    pre: pre,
+    post: post,
+    endLoop: endLoop,
+    forceLoopEnd: forceLoopEnd,
+    reset: reset,
+    sinkGun: sinkGun,
+    snapshot: snapshot,
+    MAX_ECHOES: MAX_ECHOES,
+    ECHO_HP: ECHO_HP,
+    GUN_HP: GUN_HP
+  };
+})();

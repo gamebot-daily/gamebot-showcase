@@ -2,7 +2,7 @@
   "name": "Tidekeeper: Coral Bay",
   "short_name": "Tidekeeper",
   "description": "Sail four bays. The tide rises and falls on its own. Salvage wrecks, unlock charts, and upgrade your boat.",
-  "start_url": "./game.html?v=tk-loop3",
+  "start_url": "./game.html?v=tk-armada1",
   "scope": "./",
   "id": "./",
   "display": "fullscreen",

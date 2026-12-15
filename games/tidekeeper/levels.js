@@ -67,6 +67,7 @@ function finish(def,M){
     sunLo:def.sunLo,
     sunHi:def.sunHi,
     heist:def.heist||null,
+    armada:def.armada||null,
     arches:def.arches||null,
     cols:C,rows:R,
     islands:def.islands||0
@@ -180,6 +181,21 @@ function lumen(){
       patrols:[
         {x:40,z:100,x2:46,z2:68},
         {x:150,z:128,x2:162,z2:78}
+      ]
+    },
+    armada:{
+      period:20,
+      maxEchoes:8,
+      gate:{x0:0,x1:1,z:-900,half:1},
+      crank:{x:-800,z:-800,r:1},
+      vault:{x:-800,z:-800,r:1},
+      patrol:{x:96,z:148,x2:102,z2:132},
+      patrols:[
+        {x:88,z:152,x2:90,z2:138},
+        {x:104,z:150,x2:108,z2:136},
+        {x:96,z:142,x2:98,z2:128},
+        {x:112,z:158,x2:116,z2:144},
+        {x:80,z:146,x2:84,z2:134}
       ]
     },
     base:5.85,Am:1.35,As:0,moon:0,sun:0.24,par:0,draft:1.08,
