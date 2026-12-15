@@ -16,6 +16,9 @@ var TKArmada = (function () {
   var GUN_REACH = 1.15;
   var MAX_ECHOES = 8;
   var SAMPLE_DT = 0.12;
+  var SAFE_ZONE_R = 20;
+  var LOOP_GRACE = 5;
+  var HULL_LEN_DEFAULT = 5.695;
 
   function hypot(x, y) { return Math.sqrt(x * x + y * y); }
   function clamp(v, a, b) { return v < a ? a : v > b ? b : v; }
@@ -71,16 +74,68 @@ var TKArmada = (function () {
     return [layout.patrol];
   }
 
-  function initGuns(layout) {
-    return routesOf(layout).map(function (p, i) {
+  function hullLenPlayer() {
+    if (window.TK && typeof TK.hullLength === 'function') {
+      var h = TK.hullLength('player');
+      if (h && isFinite(h.length) && h.length > 0) return h.length;
+      if (isFinite(h) && h > 0) return h;
+    }
+    return HULL_LEN_DEFAULT;
+  }
+
+  function distPort(run, x, z) {
+    return hypot(x - run.port.x, z - run.port.y);
+  }
+
+  function inSafeZone(run, x, z) {
+    return distPort(run, x, z) < SAFE_ZONE_R;
+  }
+
+  function pushOutsideSafe(run, x, z, margin) {
+    var cx = run.port.x;
+    var cz = run.port.y;
+    var r = SAFE_ZONE_R + (margin || 0);
+    var dx = x - cx;
+    var dz = z - cz;
+    var d = hypot(dx, dz);
+    if (d >= r) return { x: x, z: z };
+    if (d < 1e-4) return { x: cx + r, z: cz };
+    var s = r / d;
+    return { x: cx + dx * s, z: cz + dz * s };
+  }
+
+  function spawnMargin() {
+    return 2 * hullLenPlayer();
+  }
+
+  function gunSpawnAngle(i, n) {
+    var exit = Math.PI;
+    var wedge = 0.58;
+    var arc = Math.PI * 2 - wedge * 2;
+    if (n <= 1) return exit + wedge + arc * 0.5;
+    return exit + wedge + (arc * i) / (n - 1);
+  }
+
+  function initGuns(layout, run) {
+    var routes = routesOf(layout);
+    var margin = spawnMargin();
+    var ring = SAFE_ZONE_R + margin;
+    var cx = run.port.x;
+    var cz = run.port.y;
+    return routes.map(function (p, i) {
+      var ang = gunSpawnAngle(i, routes.length);
+      var x = cx + Math.sin(ang) * ring;
+      var z = cz + Math.cos(ang) * ring;
+      var pos = pushOutsideSafe(run, x, z, 0);
       return {
-        x: p.x, z: p.z, hd: Math.PI, hp: GUN_HP, max: GUN_HP,
+        x: pos.x, z: pos.z, spawnX: pos.x, spawnZ: pos.z, minRing: ring,
+        hd: Math.PI, hp: GUN_HP, max: GUN_HP,
         alive: true, cool: 0.35 + i * 0.14, sink: 0, ping: 0, target: null, route: p
       };
     });
   }
 
-  function makeState(layout) {
+  function makeState(layout, run) {
     return {
       layout: layout,
       loop: 1,
@@ -91,7 +146,7 @@ var TKArmada = (function () {
       echoes: [],
       live: [],
       shots: [],
-      guns: initGuns(layout),
+      guns: initGuns(layout, run),
       won: false,
       playerHp: PLAYER_HP,
       playerMax: PLAYER_HP,
@@ -319,9 +374,76 @@ var TKArmada = (function () {
     TKSail.nudge(run, body, dt, window.TKCore, scale);
   }
 
+  function hunterSet(run) {
+    var a = run.armada;
+    var alive = [];
+    for (var gi = 0; gi < a.guns.length; gi++) {
+      if (a.guns[gi].alive) alive.push(gi);
+    }
+    var need = Math.min(alive.length, a.loop + 1);
+    var list = living(run);
+    var scored = alive.map(function (gi) {
+      var g = a.guns[gi];
+      var best = 1e9;
+      for (var i = 0; i < list.length; i++) {
+        if (inSafeZone(run, list[i].x, list[i].z)) continue;
+        var d = hypot(list[i].x - g.x, list[i].z - g.z);
+        if (d < best) best = d;
+      }
+      return { gi: gi, d: best };
+    });
+    scored.sort(function (x, y) { return x.d - y.d; });
+    var set = {};
+    for (var j = 0; j < need && j < scored.length; j++) set[scored[j].gi] = true;
+    return set;
+  }
+
+  function gunMayFire(run, a, target) {
+    if (a.time < LOOP_GRACE) return false;
+    if (!target || inSafeZone(run, target.x, target.z)) return false;
+    return true;
+  }
+
+  function gunCdForLoop(loop) {
+    if (loop <= 1) return 5;
+    if (loop === 2) return 1.65;
+    return GUN_CD;
+  }
+
+  function clampGunRing(run, g, hunting) {
+    var cx = run.port.x;
+    var cz = run.port.y;
+    var r = hunting ? SAFE_ZONE_R + 0.4 : (g.minRing != null ? g.minRing : SAFE_ZONE_R + spawnMargin());
+    var dx = g.x - cx;
+    var dz = g.z - cz;
+    var d = hypot(dx, dz);
+    if (d >= r) return;
+    if (d < 1e-4) { g.x = cx + r; g.z = cz; return; }
+    var s = r / d;
+    g.x = cx + dx * s;
+    g.z = cz + dz * s;
+  }
+
+  function patrolGun(run, g, dt, speed, steerRate) {
+    var p = g.route;
+    var sx = g.spawnX != null ? g.spawnX : p.x;
+    var sz = g.spawnZ != null ? g.spawnZ : p.z;
+    var goal = g.ping ? { x: sx, z: sz } : { x: p.x2, z: p.z2 };
+    var patrolPad = g.minRing != null ? g.minRing - SAFE_ZONE_R : spawnMargin();
+    goal = pushOutsideSafe(run, goal.x, goal.z, patrolPad);
+    var dx = goal.x - g.x;
+    var dz = goal.z - g.z;
+    if (hypot(dx, dz) < 1.3) g.ping = g.ping ? 0 : 1;
+    g.hd = steerTo(g.hd, Math.atan2(dx, dz), dt, steerRate);
+    g.x += Math.sin(g.hd) * speed * dt;
+    g.z += Math.cos(g.hd) * speed * dt;
+  }
+
   function moveGuns(run, dt) {
     var a = run.armada;
     var list = living(run);
+    var hunters = hunterSet(run);
+    a._hunters = Object.keys(hunters).length;
     var maxX = (window.TKCore ? TKCore.C * TKCore.DX : 180) - 4;
     var maxZ = (window.TKCore ? TKCore.R * TKCore.DX : 220) - 4;
     var gunScale = window.TKSail && TKSail.GUN_SCALE ? TKSail.GUN_SCALE : 0.9;
@@ -331,10 +453,12 @@ var TKArmada = (function () {
       var target = null;
       var best = 1e9;
       for (var i = 0; i < list.length; i++) {
+        if (inSafeZone(run, list[i].x, list[i].z)) continue;
         var d = hypot(list[i].x - g.x, list[i].z - g.z);
         if (d < best) { best = d; target = list[i]; }
       }
-      if (target && best < 42) {
+      var hunting = !!hunters[gi];
+      if (hunting && target && best < 42) {
         g.target = target.id;
         var want = Math.atan2(target.x - g.x, target.z - g.z);
         g.hd = steerTo(g.hd, want, dt, 1.6);
@@ -345,27 +469,33 @@ var TKArmada = (function () {
           g.x -= Math.sin(g.hd) * 3.4 * dt;
           g.z -= Math.cos(g.hd) * 3.4 * dt;
         }
-        if (g.cool <= 0 && best < GUN_DIST && best > 2.5) {
-          g.cool = GUN_CD;
+        if (g.cool <= 0 && best < GUN_DIST && best > 2.5 && gunMayFire(run, a, target)) {
+          g.cool = gunCdForLoop(a.loop);
           fireGun(run, gi, g, target);
         }
       } else {
         g.target = null;
-        var p = g.route;
-        var goal = g.ping ? { x: p.x, z: p.z } : { x: p.x2, z: p.z2 };
-        var dx = goal.x - g.x;
-        var dz = goal.z - g.z;
-        if (hypot(dx, dz) < 1.3) g.ping = g.ping ? 0 : 1;
-        g.hd = steerTo(g.hd, Math.atan2(dx, dz), dt, 0.9);
-        g.x += Math.sin(g.hd) * 3.5 * dt;
-        g.z += Math.cos(g.hd) * 3.5 * dt;
+        patrolGun(run, g, dt, hunting && !target ? 3.5 : 3.5, 0.9);
+        if (!hunting && g.cool <= 0 && target && best < GUN_DIST && best > 2.5 && gunMayFire(run, a, target)) {
+          g.cool = gunCdForLoop(a.loop);
+          fireGun(run, gi, g, target);
+        }
       }
       if (g.cool > 0) g.cool -= dt;
+      var chasing = hunting && target && best < 42;
+      clampGunRing(run, g, chasing);
       var body = { x: g.x, y: g.z, vx: 0, vy: 0, hd: g.hd };
       settleCraft(run, body, dt, gunScale);
       g.x = clamp(body.x, 4, maxX);
       g.z = clamp(body.y, 4, maxZ);
       g.hd = body.hd;
+      if (inSafeZone(run, g.x, g.z)) {
+        var out = pushOutsideSafe(run, g.x, g.z, 0.4);
+        g.x = out.x;
+        g.z = out.z;
+      } else if (!chasing) {
+        clampGunRing(run, g, false);
+      }
     }
   }
 
@@ -487,7 +617,7 @@ var TKArmada = (function () {
       return null;
     }
     run.heist = null;
-    run.armada = makeState(level.armada);
+    run.armada = makeState(level.armada, run);
     resetLoopCombat(run);
     returnToPort(run);
     writeView(run);
@@ -543,7 +673,7 @@ var TKArmada = (function () {
   function reset(run) {
     if (!run || !run.armada) return { ok: false, reason: 'off' };
     var layout = run.armada.layout;
-    run.armada = makeState(layout);
+    run.armada = makeState(layout, run);
     resetLoopCombat(run);
     returnToPort(run);
     run.events.push({ type: 'armadaReset' });
@@ -572,6 +702,9 @@ var TKArmada = (function () {
       echoes: a.echoes.length,
       echoCount: a.echoes.length,
       gunsAlive: gunsAlive(a),
+      hunters: a._hunters != null ? a._hunters : Math.min(gunsAlive(a), a.loop + 1),
+      graceRemaining: Math.max(0, LOOP_GRACE - a.time),
+      safeZoneRadius: SAFE_ZONE_R,
       guns: a.guns.map(function (g, i) {
         return { i: i, x: g.x, z: g.z, hp: g.hp, alive: !!g.alive, sink: g.sink || 0 };
       }),
@@ -592,6 +725,8 @@ var TKArmada = (function () {
     snapshot: snapshot,
     MAX_ECHOES: MAX_ECHOES,
     ECHO_HP: ECHO_HP,
-    GUN_HP: GUN_HP
+    GUN_HP: GUN_HP,
+    SAFE_ZONE_R: SAFE_ZONE_R,
+    LOOP_GRACE: LOOP_GRACE
   };
 })();
