@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Headless check for Echo Armada (tk-armada3).
+ * Headless check for Echo Armada (tk-armada4).
  * Run: npm run test:armada  (from games/tidekeeper)
  */
 import { createServer } from 'node:http';
@@ -13,7 +13,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.join(__dirname, '../..');
 const GAME = __dirname;
 const PORT = 8765 + (Math.random() * 400 | 0);
-const GAME_VER = 'tk-armada3';
+const GAME_VER = 'tk-armada4';
 const GAME_URL = (port) => `http://127.0.0.1:${port}/games/tidekeeper/game.html?v=${GAME_VER}`;
 const VIEWPORTS = [
   { w: 390, h: 844, name: '390x844' },
@@ -164,6 +164,28 @@ async function assertLoop1UnderFireSurvival(page) {
   if (res.loop !== 1 || res.time >= 20) {
     throw new Error(`loop1 under-fire: expected still in loop 1 before period end, got loop=${res.loop} t=${res.time}`);
   }
+}
+
+/** AC1/AC3: every gunboat spawns on navigable water (player hull test) outside safe zone + margin. */
+async function assertGunSpawnOnWater(page) {
+  const audit = await page.evaluate(() => TK.armadaGunSpawnAudit());
+  const bad = audit.filter((g) => !g.onWater || !g.outsideRing);
+  if (bad.length) {
+    throw new Error(`gun spawn on water: ${JSON.stringify(bad)} full=${JSON.stringify(audit)}`);
+  }
+  for (let l = 0; l < 2; l++) {
+    await page.evaluate(() => {
+      for (let i = 0; i < 80; i++) TK.drive(0.05, { throttle: 0.4, steer: 0.1 });
+    });
+    const mid = await page.evaluate(() => TK.armadaGunSpawnAudit());
+    const badMid = mid.filter((g) => !g.onWater);
+    if (badMid.length) {
+      throw new Error(`gun on land during patrol loop ${l}: ${JSON.stringify(badMid)}`);
+    }
+    if ((await page.evaluate(() => TK.armada().loop)) > l + 1) break;
+  }
+  const afterLoops = await page.evaluate(() => TK.armadaGunSpawnAudit());
+  return { spawn: audit, afterLoops };
 }
 
 async function assertSafeZoneAndHooks(page) {
@@ -410,6 +432,7 @@ async function main() {
   let offScreenFireOk = false;
   let gunMeshOk = false;
   let cameraStability = null;
+  let gunSpawnWater = null;
   try {
     const page = await browser.newPage();
     await page.addInitScript(() => {
@@ -433,6 +456,9 @@ async function main() {
       await page.click('#armadaMode');
       await page.waitForFunction(() => window.TK.armada() && TK.armada().loop === 1, { timeout: 30000 });
       if (vp.name === '390x844') {
+        gunSpawnWater = await assertGunSpawnOnWater(page);
+        await page.evaluate(() => TK.resetArmada());
+        await page.waitForFunction(() => window.TK.armada() && TK.armada().loop === 1, { timeout: 30000 });
         await assertSafeZoneAndHooks(page);
         await assertLoop1UnderFireSurvival(page);
         await page.evaluate(() => TK.resetArmada());
@@ -507,6 +533,7 @@ async function main() {
       centerResults: centerResults,
       offScreenFireOk: offScreenFireOk,
       gunMeshOk: gunMeshOk,
+      gunSpawnWater: gunSpawnWater,
       cameraStability: cameraStability,
       reproHullPercent: 100000,
       heistTide: heist.tide,
