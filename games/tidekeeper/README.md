@@ -1,6 +1,6 @@
 # Tidekeeper
 
-Sail four full-screen bays. Harbor Shallows (`tk-armada1`) starts from the mode menu: **Heist** (unchanged Sea-Chain puzzle) or **Echo Armada** (20-second combat loops).
+Sail four full-screen bays. Harbor Shallows (`tk-armada2`) starts from the mode menu: **Heist** (unchanged Sea-Chain puzzle) or **Echo Armada** (20-second combat loops).
 
 The bay is about 180 by 220. Port is south, the crank buoy is mid-bay, and the sea-chain plus Harbor Vault sit in the far north. Two patrol gunboats cover different routes, so a clean run threads between them.
 
@@ -14,7 +14,7 @@ Park on the crank buoy and tap **Next Tide**. The Echo holds the sea-chain while
 
 Each loop lasts **20 seconds** (countdown on the HUD). When it ends, your route becomes a golden Echo; up to **8** Echoes replay together and fire port/starboard broadsides. Five gunboats fight near port; sunk boats stay sunk across loops. Clear them all to win.
 
-Cache: `tidekeeper-tk-armada1`.
+Cache: `tidekeeper-tk-armada2`.
 
 ### QA script
 
