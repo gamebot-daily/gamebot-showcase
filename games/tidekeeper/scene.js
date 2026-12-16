@@ -1,10 +1,74 @@
-/* Tidekeeper 3D bay (tk-armada4).
+/* Tidekeeper 3D bay (tk-gfx1).
    The sim owns the tide plane. This view samples it into the terrain and the
    water, locks the hull to that surface, and follows the boat you steer.
    Props sit on the drawn terrain triangles, not the analytical height.
-   Sun stays high and only warms a little as the tide falls, so the bay
-   never crushes to black. st.pieces stays empty. */
+   As the sun drops toward the low end of the day, the key light warms and
+   the horizon fog goes orange-gold. Deep water stays at least as bright.
+   st.pieces stays empty. */
 import * as THREE from 'three';
+
+const gfxState = { tier: 'high', locked: false, stepped: false, reason: 'default' };
+
+function readGfxFlag() {
+  try {
+    const q = new URLSearchParams(window.location.search).get('gfx');
+    if (q === 'low' || q === 'high') return q;
+  } catch (e) {}
+  return '';
+}
+
+function weakMobileGPU() {
+  let gl = null;
+  try {
+    const c = document.createElement('canvas');
+    gl = c.getContext('webgl') || c.getContext('experimental-webgl');
+    if (!gl) return false;
+    const ext = gl.getExtension('WEBGL_debug_renderer_info');
+    const raw = ext ? (gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) || '') : '';
+    const s = String(raw).toLowerCase();
+    if (!s) return false;
+    if (/mali-(4|t|g31|g51|g52|g71|g72)/.test(s)) return true;
+    if (/adreno \(tm\) [345]\d\d/.test(s)) return true;
+    if (/adreno \(tm\) 61[0-2]/.test(s)) return true;
+    if (/powervr|sgx|videocore/.test(s)) return true;
+    return false;
+  } catch (e) {
+    return false;
+  } finally {
+    try {
+      if (gl) {
+        const lose = gl.getExtension('WEBGL_lose_context');
+        if (lose) lose.loseContext();
+      }
+    } catch (e2) {}
+  }
+}
+
+function pickGfxTier() {
+  const forced = readGfxFlag();
+  if (forced) return { tier: forced, locked: true, stepped: false, reason: 'query' };
+  let tier = 'high';
+  let reason = 'default';
+  try {
+    const mem = typeof navigator !== 'undefined' ? navigator.deviceMemory : undefined;
+    const cores = typeof navigator !== 'undefined' ? navigator.hardwareConcurrency : undefined;
+    if (mem != null && mem <= 4) { tier = 'low'; reason = 'memory'; }
+    else if (cores != null && cores <= 4) { tier = 'low'; reason = 'cores'; }
+    else if (weakMobileGPU()) { tier = 'low'; reason = 'gpu'; }
+  } catch (e) {}
+  return { tier: tier, locked: tier === 'low', stepped: false, reason: reason };
+}
+
+function tuneAcesSaturation() {
+  const chunk = THREE.ShaderChunk && THREE.ShaderChunk.tonemapping_pars_fragment;
+  if (!chunk || chunk.indexOf('tkLuma') !== -1) return;
+  const next = chunk.replace(
+    /color = ACESOutputMat \* color;\s*return saturate\( color \);/,
+    'color = ACESOutputMat * color;\n\tfloat tkLuma = dot(color, vec3(0.2126, 0.7152, 0.0722));\n\tcolor = mix(vec3(tkLuma), color, 1.08);\n\treturn saturate( color );'
+  );
+  if (next !== chunk) THREE.ShaderChunk.tonemapping_pars_fragment = next;
+}
+tuneAcesSaturation();
 
 const _eye = new THREE.Vector3();
 const _projView = new THREE.Matrix4();
@@ -58,13 +122,22 @@ const MOODS = {
 };
 
 export function createView(canvas, core) {
+  const picked = pickGfxTier();
+  gfxState.tier = picked.tier;
+  gfxState.locked = picked.locked;
+  gfxState.stepped = picked.stepped;
+  gfxState.reason = picked.reason;
+  function pixelRatioFor() {
+    const dpr = window.devicePixelRatio || 1;
+    return gfxState.tier === 'low' ? Math.min(1.25, dpr) : Math.min(2, dpr);
+  }
   const renderer = new THREE.WebGLRenderer({
     canvas,
-    antialias: true,
+    antialias: gfxState.tier === 'high',
     alpha: false,
     powerPreference: 'high-performance'
   });
-  renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
+  renderer.setPixelRatio(pixelRatioFor());
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.08;
@@ -92,7 +165,8 @@ export function createView(canvas, core) {
   scene.add(hemi);
   const sun = new THREE.DirectionalLight(0xfff1d4, 3.6);
   sun.castShadow = true;
-  sun.shadow.mapSize.set(2048, 2048);
+  const shadowPx = gfxState.tier === 'low' ? 1024 : 2048;
+  sun.shadow.mapSize.set(shadowPx, shadowPx);
   sun.shadow.bias = -0.00018;
   sun.shadow.normalBias = 0.045;
   const shadow = sun.shadow.camera;
@@ -114,6 +188,7 @@ export function createView(canvas, core) {
   const sky = buildSky();
   scene.add(sky.mesh);
   const stars = buildStars();
+  stars.geometry.setDrawRange(0, gfxState.tier === 'low' ? 75 : 150);
   scene.add(stars);
   const sunOrb = buildOrb(0xfff4c8, 2.15, glowTexture(255, 214, 140), 4.4);
   const moonOrb = buildOrb(0xfff7e4, 1.7, glowTexture(220, 230, 255), 3.6);
@@ -153,7 +228,11 @@ export function createView(canvas, core) {
   let sunAlt = 1;
   let moonAlt = 0;
   let sailMode = false;
+  let playMode = '';
   let clock = 0;
+  let viewWpx = 1;
+  let viewHpx = 1;
+  const fpsMarks = [];
   const lootMeshes = new Map();
 
   function sampleSim(st, x, z, out) {
@@ -393,6 +472,7 @@ export function createView(canvas, core) {
   }
 
   const SUN_HOT = new THREE.Color(0xfff6e2);
+  const SUN_GOLD = new THREE.Color(0xffc56a);
   const SUN_WARM = new THREE.Color(0xff6e2a);
   const HEMI_SKY = new THREE.Color(0xc5e6ff);
   const HEMI_NIGHT = new THREE.Color(0x6a86c0);
@@ -476,6 +556,12 @@ export function createView(canvas, core) {
     cam.frame = frameFor(level);
     liveLevel = level;
     sailMode = !!level.sail;
+    playMode = mode || '';
+    cam.zoomDist = null;
+    cam.zoomFrom = null;
+    cam.zoomGoal = null;
+    cam.zoomT = 0;
+    cam.followBase = 0;
     disposeProps();
     lootMeshes.clear();
     terrainMoved = false;
@@ -747,6 +833,17 @@ export function createView(canvas, core) {
     projCacheReady = true;
   }
 
+  function echoZoomMul(st) {
+    let n = 0;
+    const v = st && st.heistView;
+    if (v && v.armada) n = v.echoCount || 0;
+    if (n < 0) n = 0;
+    if (n > 8) n = 8;
+    const t = n / 8;
+    const near = Math.sqrt(1.25);
+    return near + (1.4 - near) * t;
+  }
+
   function followBoat(st, dt) {
     followBoatTicks++;
     if (applyLock()) return;
@@ -772,6 +869,26 @@ export function createView(canvas, core) {
       cam.camHd += d * hk;
     }
     const yaw = cam.camHd + Math.PI;
+    if ((playMode === 'armada' || playMode === 'heist') && cam.followBase) {
+      const goal = cam.followBase * echoZoomMul(st);
+      if (cam.zoomDist == null) {
+        cam.zoomDist = goal;
+        cam.zoomFrom = goal;
+        cam.zoomGoal = goal;
+        cam.zoomT = 1.2;
+      } else if (cam.zoomGoal !== goal) {
+        cam.zoomFrom = cam.zoomDist;
+        cam.zoomGoal = goal;
+        cam.zoomT = 0;
+      }
+      if (dt > 0 && cam.zoomT < 1.2) {
+        cam.zoomT = Math.min(1.2, cam.zoomT + dt);
+        const u = cam.zoomT / 1.2;
+        const e = u * u * (3 - 2 * u);
+        cam.zoomDist = cam.zoomFrom + (cam.zoomGoal - cam.zoomFrom) * e;
+      }
+      cam.followDist = cam.zoomDist;
+    }
     const dist = cam.followDist || 33;
     const pitch = cam.followPitch || 0.48;
     const cp = Math.cos(pitch);
@@ -930,28 +1047,32 @@ export function createView(canvas, core) {
     placeBody(sunOrb, st.ss, 1, camera, cam, viewW, viewH, terrain.mesh);
     placeBody(moonOrb, st.sm, -1, camera, cam, viewW, viewH, terrain.mesh);
     const focus = cam.target;
-    aimLight(sunC, focus);
-    moonFill.position.copy(moonOrb.position);
-    moonFill.target.position.copy(focus);
     const warm = smoothstep(0.62, 0.06, sunAlt);
     const dayVis = smoothstep(-0.12, 0.18, sunAlt);
     const night = smoothstep(0.42, -0.06, sunAlt);
     const golden = warm * dayVis;
+    const hour = dayVis * Math.max(warm, smoothstep(0.9, 0.52, sunAlt));
+    aimLight(sunC, focus, hour);
+    moonFill.position.copy(moonOrb.position);
+    moonFill.target.position.copy(focus);
     const sunGate = smoothstep(-0.22, 0.2, sunAlt);
     const moonGate = smoothstep(-0.2, 0.28, moonAlt);
     const bothDown = (1 - sunGate) * (1 - moonGate);
     starAmt = bothDown;
-    sun.color.copy(SUN_HOT).lerp(SUN_WARM, Math.pow(warm, 0.9) * 0.96);
-    sun.intensity = dayVis * (0.7 + clamp01(sunAlt) * 3.55) * (1 - golden * 0.18);
+    sun.color.copy(SUN_HOT).lerp(SUN_GOLD, Math.min(1, hour * 0.78)).lerp(SUN_WARM, hour * 0.16);
+    sun.intensity = dayVis * (1.05 + clamp01(sunAlt) * 4.25) * (1 - hour * 0.06);
     // Night used to multiply a near-black hemisphere by 0.3 and drop exposure,
     // so a set sun and moon crushed the bay. The floor stays a readable indigo.
-    hemi.intensity = mix(0.52, 0.64, night) + bothDown * 0.2;
+    // Day fill is lower than the key so hulls and shores show a lit side and a shade side.
+    hemi.intensity = mix(0.34, 0.64, night) + bothDown * 0.2 + hour * 0.04;
     hemi.color.copy(HEMI_SKY).lerp(HEMI_NIGHT, night).lerp(SUN_WARM, golden * 0.28).lerp(HEMI_STAR, bothDown);
+    if (hour > 0) hemi.color.lerp(SUN_GOLD, hour * 0.18);
     hemi.groundColor.copy(HEMI_GROUND).lerp(HEMI_GROUND_NIGHT, night).lerp(SUN_WARM, golden * 0.2).lerp(HEMI_GROUND_STAR, bothDown);
+    if (hour > 0) hemi.groundColor.lerp(SUN_GOLD, hour * 0.22);
     starFill.intensity = bothDown * 0.46;
     starFill.position.set(focus.x + 34, 120, focus.z - 22);
     starFill.target.position.set(focus.x, 3.2, focus.z);
-    renderer.toneMappingExposure = mix(1.08, 0.98, night) * mix(1, 0.94, golden) + bothDown * 0.03;
+    renderer.toneMappingExposure = mix(1.13, 1.02, night) * mix(1, 0.985, hour) + bothDown * 0.03;
     tuneMood();
     const sunMat = sunOrb.children[0] && sunOrb.children[0].material;
     if (sunMat && sunMat.color) sunMat.color.set(0xfff6d2).lerp(SUN_WARM, warm * 0.78);
@@ -999,6 +1120,7 @@ export function createView(canvas, core) {
       wSh.uniforms.uCamXZ.value.set(camera.position.x, camera.position.z);
       wSh.uniforms.uHorizon.value.copy(horizon);
       wSh.uniforms.uZenith.value.copy(sky.zenith);
+      if (wSh.uniforms.uRipple) wSh.uniforms.uRipple.value = gfxState.tier === 'low' ? 0 : 1;
       if (wSh.uniforms.uShallow) {
         wSh.uniforms.uShallow.value.set(mood.shallow[0], mood.shallow[1], mood.shallow[2]);
         wSh.uniforms.uDeep.value.set(mood.deep[0], mood.deep[1], mood.deep[2]);
@@ -1156,7 +1278,10 @@ export function createView(canvas, core) {
       mark.material.emissiveIntensity = waterY > base + 0.15 ? 0.9 : 0.2;
     }
     if (sweep) sweep.rotation.y = time * 0.55;
+    const gullCap = gfxState.tier === 'low' ? Math.max(1, Math.floor(gulls.length / 2)) : gulls.length;
     gulls.forEach((g, i) => {
+      g.visible = i < gullCap;
+      if (!g.visible) return;
       const phase = i * 2.2;
       const radius = 15 + i * 7;
       const speed = 0.28 + i * 0.07;
@@ -1340,10 +1465,11 @@ export function createView(canvas, core) {
     }
   }
 
-  function aimLight(sunC, focus) {
+  function aimLight(sunC, focus, rake) {
     basisFromCamera();
     const elev = clamp01(sunC.alt);
-    const vert = mix(0.16, 0.94, Math.pow(elev, 0.85));
+    let vert = mix(0.16, 0.94, Math.pow(elev, 0.85));
+    vert = mix(vert, Math.min(vert, 0.36), clamp01(rake || 0));
     const horiz = Math.sqrt(Math.max(0.0001, 1 - vert * vert));
     _lightDir.set(0, 0, 0);
     _lightDir.addScaledVector(_x, sunC.across * horiz);
@@ -1400,7 +1526,9 @@ export function createView(canvas, core) {
   }
 
   function resize(w, h, insets) {
-    renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
+    viewWpx = w;
+    viewHpx = h;
+    renderer.setPixelRatio(pixelRatioFor());
     renderer.setSize(w, h, false);
     const aspect = w / Math.max(1, h);
     const portrait = aspect < 0.92;
@@ -1409,10 +1537,29 @@ export function createView(canvas, core) {
       camera.fov = portrait ? 44 : 36;
       camera.updateProjectionMatrix();
       // tk-loop2 was 34 / 0.62 portrait and 40 / 0.54 landscape.
-      // About 37% further back, with a slightly lower pitch so the extra
-      // distance shows bay instead of sky.
-      cam.followDist = portrait ? 46.8 : 55;
+      // tk-gfx1 pulls Armada and Heist back again so more sea is in frame.
+      // Pitch stays put so the extra distance shows water, not sky.
+      const base = portrait ? 46.8 : 55;
       cam.followPitch = portrait ? 0.7 : 0.62;
+      if (playMode === 'armada' || playMode === 'heist') {
+        const prevBase = cam.followBase || base;
+        cam.followBase = base;
+        if (cam.zoomDist == null) {
+          cam.zoomDist = base * Math.sqrt(1.25);
+          cam.zoomFrom = cam.zoomDist;
+          cam.zoomGoal = cam.zoomDist;
+          cam.zoomT = 1.2;
+        } else if (Math.abs(prevBase - base) > 0.5 && prevBase > 0) {
+          const s = base / prevBase;
+          cam.zoomDist *= s;
+          if (cam.zoomFrom != null) cam.zoomFrom *= s;
+          if (cam.zoomGoal != null) cam.zoomGoal *= s;
+        }
+        cam.followDist = cam.zoomDist;
+      } else {
+        cam.followBase = base;
+        cam.followDist = base;
+      }
       camera.clearViewOffset();
       return;
     }
@@ -1479,7 +1626,38 @@ export function createView(canvas, core) {
     }
   }
 
+  function applyLowTier(why) {
+    if (gfxState.tier === 'low') return;
+    gfxState.tier = 'low';
+    gfxState.stepped = true;
+    gfxState.reason = why || 'fps';
+    renderer.setPixelRatio(pixelRatioFor());
+    renderer.setSize(viewWpx, viewHpx, false);
+    sun.shadow.mapSize.set(1024, 1024);
+    if (sun.shadow.map) {
+      sun.shadow.map.dispose();
+      sun.shadow.map = null;
+    }
+    if (stars && stars.geometry) stars.geometry.setDrawRange(0, 75);
+    const wSh = water.mat.userData.shader;
+    if (wSh && wSh.uniforms.uRipple) wSh.uniforms.uRipple.value = 0;
+  }
+
+  function watchTier() {
+    if (gfxState.tier === 'low' || gfxState.locked) return;
+    const now = performance.now();
+    fpsMarks.push(now);
+    const cut = now - 2000;
+    while (fpsMarks.length && fpsMarks[0] < cut) fpsMarks.shift();
+    if (fpsMarks.length < 30) return;
+    const span = (now - fpsMarks[0]) / 1000;
+    if (span < 1.9) return;
+    const fps = (fpsMarks.length - 1) / span;
+    if (fps < 45) applyLowTier('fps');
+  }
+
   function render() {
+    watchTier();
     renderer.render(scene, camera);
   }
 
@@ -2143,7 +2321,8 @@ export function createView(canvas, core) {
     hullInFrustum, gunMeshAudit, boatScreenCenter,
     resetFollowBoatTicks: () => { followBoatTicks = 0; return 0; },
     followBoatTicks: () => followBoatTicks,
-    smoking: () => !!(boat && boat.userData.smoke && boat.userData.smoke.visible)
+    smoking: () => !!(boat && boat.userData.smoke && boat.userData.smoke.visible),
+    gfxTier: () => gfxState.tier
   };
 }
 
@@ -2273,7 +2452,7 @@ function buildWater() {
   mat.polygonOffset = true;
   mat.polygonOffsetFactor = -1;
   mat.polygonOffsetUnits = -2;
-  mat.customProgramCacheKey = function () { return 'tk-water-loop2'; };
+  mat.customProgramCacheKey = function () { return 'tk-water-gfx1'; };
   mat.onBeforeCompile = function (shader) {
     shader.uniforms.uTime = { value: 0 };
     shader.uniforms.uSunDir = { value: new THREE.Vector3(0.2, 0.8, 0.3) };
@@ -2296,6 +2475,7 @@ function buildWater() {
     shader.uniforms.uDeep = { value: new THREE.Vector3(0.05, 0.16, 0.36) };
     shader.uniforms.uDeepNight = { value: new THREE.Vector3(0.12, 0.24, 0.42) };
     shader.uniforms.uFoam = { value: 1 };
+    shader.uniforms.uRipple = { value: gfxState.tier === 'low' ? 0 : 1 };
     shader.vertexShader = [
       'attribute float aDepth;',
       'attribute vec2 aVel;',
@@ -2362,12 +2542,32 @@ function buildWater() {
       'uniform vec3 uDeep;',
       'uniform vec3 uDeepNight;',
       'uniform float uFoam;',
+      'uniform float uRipple;',
       'vec3 tkLin(vec3 c){ return pow(max(c, vec3(0.0)), vec3(2.2)); }',
       ''
     ].join('\n') + shader.fragmentShader;
     shader.fragmentShader = shader.fragmentShader.replace(
       '#include <normal_fragment_begin>',
-      '#include <normal_fragment_begin>\nnormal = normalize(normal + vSwellN * 3.2);'
+      [
+        '#include <normal_fragment_begin>',
+        '{',
+        '  vec3 tkN = normal + vSwellN * 3.2;',
+        '  float tkFade = (1.0 - smoothstep(22.0, 78.0, distance(vWPos.xz, uCamXZ))) * uRipple;',
+        '  if (tkFade > 0.001) {',
+        '    vec2 tkP = vWPos.xz;',
+        '    float tkT = uTime;',
+        '    float tkW1 = dot(tkP, vec2(1.65, 0.85)) + tkT * 2.35;',
+        '    float tkW2 = dot(tkP, vec2(-1.15, 1.55)) - tkT * 1.75;',
+        '    float tkW3 = dot(tkP, vec2(0.72, -1.85)) + tkT * 2.9;',
+        '    float tkAmp = tkFade * 0.22;',
+        '    vec2 tkD = tkAmp * vec2(',
+        '      0.50 * 1.65 * cos(tkW1) + 0.32 * -1.15 * cos(tkW2) + 0.22 * 0.72 * cos(tkW3),',
+        '      0.50 * 0.85 * cos(tkW1) + 0.32 * 1.55 * cos(tkW2) + 0.22 * -1.85 * cos(tkW3));',
+        '    tkN += vec3(-tkD.x, 0.0, -tkD.y);',
+        '  }',
+        '  normal = normalize(tkN);',
+        '}'
+      ].join('\n')
     );
     shader.fragmentShader = shader.fragmentShader.replace(
       '#include <color_fragment>',
@@ -2397,8 +2597,18 @@ function buildWater() {
         '  vec3 refl = mix(uHorizon, uZenith, fres);',
         '  outgoingLight = mix(outgoingLight, refl, fres * 0.26);',
         '  vec3 sunVS = normalize(mat3(viewMatrix) * normalize(uSunDir));',
-        '  float spec = pow(clamp(dot(reflect(-sunVS, normalize(normal)), viewDir), 0.0, 1.0), 180.0);',
-        '  outgoingLight += uSunColor * spec * 0.45 * uSunAmt;',
+        '  float tkNdL = clamp(dot(normalize(normal), sunVS), 0.0, 1.0);',
+        '  outgoingLight += diffuseColor.rgb * (1.0 - tkNdL) * 0.17 * uSunAmt;',
+        '  float sunNd = clamp(dot(reflect(-sunVS, normalize(normal)), viewDir), 0.0, 1.0);',
+        '  float spec = pow(sunNd, 220.0);',
+        '  outgoingLight += uSunColor * spec * 0.36 * uSunAmt;',
+        '  if (uRipple > 0.5) {',
+        '    float tkSpark = pow(sunNd, 720.0);',
+        '    float tkBr = fract(sin(dot(floor(vWPos.xz * 3.5), vec2(127.1, 311.7))) * 43758.5453);',
+        '    tkBr = smoothstep(0.35, 0.82, tkBr);',
+        '    float tkNear = 1.0 - smoothstep(18.0, 70.0, distance(vWPos.xz, uCamXZ));',
+        '    outgoingLight += uSunColor * tkSpark * tkBr * 0.85 * tkNear * uSunAmt;',
+        '  }',
         '  vec3 moonVS = normalize(mat3(viewMatrix) * normalize(uMoonDir));',
         '  float mspec = pow(clamp(dot(reflect(-moonVS, normalize(normal)), viewDir), 0.0, 1.0), 56.0);',
         '  outgoingLight += uMoonColor * mspec * uMoonAmt * 0.5;',
@@ -2456,6 +2666,8 @@ function buildWater() {
         '  float white = clamp((foam * mix(0.92, 1.16, uStarAmt) + streak * mix(0.8, 1.2, uStarAmt)) * uFoam + wake, 0.0, 1.0);',
         '  vec3 foamCol = mix(vec3(0.88, 0.94, 0.98), vec3(0.97, 0.98, 1.0), uStarAmt);',
         '  outgoingLight = mix(outgoingLight, foamCol, white);',
+        '  float tkFar = smoothstep(42.0, 128.0, distance(vWPos.xz, uCamXZ));',
+        '  outgoingLight = mix(outgoingLight, uHorizon, tkFar * 0.2 * (1.0 - white));',
         '  diffuseColor.a = mix(diffuseColor.a, min(0.94, diffuseColor.a + 0.28), white);',
         '  diffuseColor.a = mix(diffuseColor.a, 0.9, fres * 0.4);',
         '}',
@@ -2921,8 +3133,11 @@ function puffSmoke(group, view, time) {
   smoke.visible = !!low;
   if (!low) return;
   const kids = smoke.children;
+  const cap = gfxState.tier === 'low' ? Math.max(1, Math.floor(kids.length / 2)) : kids.length;
   for (let i = 0; i < kids.length; i++) {
     const s = kids[i];
+    if (i >= cap) { s.visible = false; continue; }
+    s.visible = true;
     const p = (time * 0.55 + s.userData.phase) % 1;
     s.position.set((i - 1.5) * 0.22, 0.7 + p * 1.7, -0.15);
     s.material.opacity = (1 - p) * 0.72;
@@ -3849,6 +4064,8 @@ const SKY_DUSK_Z = new THREE.Color(0x2c3f6e);
 const SKY_DUSK_H = new THREE.Color(0xe08a62);
 const SKY_OVER_Z = new THREE.Color(0x8e99a3);
 const SKY_OVER_H = new THREE.Color(0xb7c0c6);
+const SKY_SUNSET_H = new THREE.Color(0xff8c3a);
+const SKY_SUNSET_Z = new THREE.Color(0xffe0b0);
 const DUSK_HEMI = new THREE.Color(0x9aafd4);
 const DUSK_GROUND = new THREE.Color(0x6e5648);
 const OVER_SUN = new THREE.Color(0xc5ccd2);
@@ -3883,6 +4100,14 @@ function paintSky(sky, sunPos, moonPos, sunAlt, moonAlt) {
     _zenith.lerp(SKY_OVER_Z, 0.84);
     _horizon.lerp(SKY_OVER_H, 0.86);
     _below.lerp(SKY_OVER_H, 0.45);
+  }
+  const dayVis = smoothstep(-0.12, 0.18, sunAlt);
+  const warm = smoothstep(0.62, 0.06, sunAlt);
+  const hour = dayVis * Math.max(warm, smoothstep(0.9, 0.52, sunAlt));
+  if (sky.mood !== 'overcast' && hour > 0) {
+    const k = sky.mood === 'dusk' ? hour * 0.28 : hour * 0.66;
+    _horizon.lerp(SKY_SUNSET_H, k);
+    _zenith.lerp(SKY_SUNSET_Z, hour * 0.08);
   }
   sky.horizon.copy(_horizon);
   sky.zenith.copy(_zenith);
