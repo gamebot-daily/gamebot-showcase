@@ -1,6 +1,6 @@
 /* Tidekeeper sailing. sim.js holds the tide plane, scene.js draws the bay,
    sail.js drives the boat, the hold, and the yard. */
-import { createView } from './scene.js?v=tk-gfx3';
+import { createView } from './scene.js?v=tk-gfx4';
 
 const core = window.TKCore;
 const levels = window.TK_LEVELS;
@@ -21,8 +21,9 @@ let hintOn = true;
 let cardOpen = false;
 let last = 0;
 let time = 0;
-let toastT = 0;
 let echoBannerT = 0;
+let toastQueue = [];
+let toastSig = '';
 let chartSig = '';
 let paused = false;
 let surgeHeld = false;
@@ -218,11 +219,7 @@ function onChart(index) {
   renderUps();
   hintOn = false;
   $('hint').hidden = true;
-  toastT = 2.8;
-  $('toast').hidden = false;
-  $('toast').textContent = res.banked
-    ? ('Banked ' + res.banked + 'g · ' + bayTitle())
-    : bayTitle();
+  showToast(res.banked ? ('Banked ' + res.banked + 'g · ' + bayTitle()) : bayTitle(), 1.7);
   audio.tap();
   paintHud(0.016);
 }
@@ -249,6 +246,7 @@ function openCard() {
   $('yard').hidden = true;
   $('hint').hidden = true;
   setPlayChrome(false);
+  placeNotices();
   if (!$('ups').children.length) renderUps();
   paintUps();
   paintCharts();
@@ -258,63 +256,112 @@ function closeCard() {
   $('card').hidden = true;
   disarmReset();
   setPlayChrome(true);
+  placeNotices();
 }
 
-function floater(text, x, y) {
-  const el = document.createElement('div');
-  el.className = 'floater';
-  el.textContent = text;
-  el.style.left = x + 'px';
-  el.style.top = y + 'px';
-  $('fx').appendChild(el);
-  setTimeout(() => { if (el.parentNode) el.parentNode.removeChild(el); }, 950);
+function overlaysUp() {
+  const menu = $('modeMenu');
+  const vic = $('victory');
+  return !!(cardOpen || victoryOpen || (menu && !menu.hidden) || (vic && !vic.hidden));
 }
-
-function project(x, z, y) {
-  return view.projectPoint(x, y == null ? run.st.L + 1.4 : y, z);
-}
-
 function showToast(text, seconds) {
-  toastT = seconds == null ? 1.8 : seconds;
-  $('toast').hidden = false;
-  $('toast').textContent = text;
+  const life = Math.min(1.7, seconds == null ? 1.6 : seconds);
+  toastQueue.push({ text: text, t: life });
+  if (toastQueue.length > 2) toastQueue.shift();
+  toastSig = '';
+  paintToasts();
 }
+function paintToasts() {
+  const lane = $('toastLane');
+  const primary = $('toast');
+  if (!lane || !primary) return;
+  const hold = overlaysUp();
+  const newest = !hold && toastQueue.length ? toastQueue[toastQueue.length - 1].text : '';
+  const older = !hold && toastQueue.length > 1 ? toastQueue[0].text : '';
+  const sig = (hold ? 'hold:' : '') + older + '\n' + newest;
+  if (sig === toastSig) return;
+  toastSig = sig;
+  const extras = lane.querySelectorAll('.toast-extra');
+  for (let i = 0; i < extras.length; i++) extras[i].remove();
+  if (!newest) {
+    primary.hidden = true;
+    primary.textContent = '';
+    return;
+  }
+  if (older) {
+    const prev = document.createElement('p');
+    prev.className = 'toast-line toast-extra';
+    prev.textContent = older;
+    lane.insertBefore(prev, primary);
+  }
+  primary.hidden = false;
+  primary.textContent = newest;
+  primary.style.animation = 'none';
+  void primary.offsetWidth;
+  primary.style.animation = '';
+}
+function tickToasts(dt) {
+  if (!overlaysUp()) {
+    const step = dt || 0;
+    for (let i = 0; i < toastQueue.length; i++) toastQueue[i].t -= step;
+    const live = [];
+    for (let i = 0; i < toastQueue.length; i++) if (toastQueue[i].t > 0) live.push(toastQueue[i]);
+    toastQueue = live;
+  }
+  paintToasts();
+}
+function placeNotices() {
+  const banner = $('echoBanner');
+  const lane = $('toastLane');
+  const hold = overlaysUp();
+  if (banner) banner.hidden = !!(hold || echoBannerT <= 0);
+  if (lane) lane.hidden = !!hold;
+  if (hold) {
+    paintToasts();
+    return;
+  }
+  const top = $('top');
+  let y = 8;
+  if (top && !top.hidden) y = Math.round(top.getBoundingClientRect().bottom) + 4;
+  if (banner && !banner.hidden) {
+    banner.style.top = y + 'px';
+    y += Math.round(banner.getBoundingClientRect().height) + 4;
+  }
+  if (lane) lane.style.top = y + 'px';
+}
+
 function showEchoBanner(text, seconds) {
   echoBannerT = seconds == null ? 1.2 : seconds;
   const el = $('echoBanner');
   if (!el) return;
-  el.hidden = false;
   el.textContent = text;
+  el.hidden = overlaysUp();
+  placeNotices();
 }
 function handleEvents(events) {
   for (let i = 0; i < events.length; i++) {
     const ev = events[i];
     if (ev.type === 'pop') {
       audio.chime();
-      const p = project(ev.x, ev.z, run.st.L + 1.6);
       const tag = (ev.chain > 1 ? (fmtMult(ev.chain) + ' ') : '') + '+' + ev.value + 'g';
-      if (p && !p.behind) floater(tag, p.x, p.y);
+      showToast(tag, 1.6);
       persist();
     } else if (ev.type === 'bank') {
       audio.coins(ev.amount);
-      const p = project(ev.x, ev.z, run.st.L + 2);
-      if (p && !p.behind) floater('+' + ev.amount + 'g', p.x, p.y);
       const prev = $('toast').hidden ? '' : $('toast').textContent;
       const line = '+' + ev.amount + 'g';
-      showToast(prev.indexOf('Jettisoned') === 0 ? (prev + ' · ' + line) : line, 1.8);
+      showToast(prev.indexOf('Jettisoned') === 0 ? (prev + ' · ' + line) : line, 1.6);
       persist();
     } else if (ev.type === 'jettison') {
       audio.scrape();
       showToast('Jettisoned ' + ev.value + 'g', 2.2);
       persist();
     } else if (ev.type === 'milestone') {
-      showToast('500g. The bay is yours.', 3.2);
+      showToast('500g. The bay is yours.', 1.7);
       audio.win();
       persist();
     } else if (ev.type === 'full') {
-      const b = run.st.boats[0];
-      const p = project(b.x, b.y, run.st.L + 2.2);
-      if (p && !p.behind) floater('Hold full', p.x, p.y);
+      showToast('Hold full', 1.6);
     } else if (ev.type === 'scrape') {
       audio.scrape();
     } else if (ev.type === 'tow') {
@@ -335,7 +382,7 @@ function handleEvents(events) {
       if (ev.who === 'player') flashHurt();
     } else if (ev.type === 'playerSunk') {
       audio.splash();
-      showToast('Sunk! Redoing tide', 2.4);
+      showToast('Sunk! Redoing tide', 1.7);
     } else if (ev.type === 'sink') {
       audio.boom();
       showToast(ev.who === 'gun' ? 'Gunboat sunk' : 'Echo halted', 1.6);
@@ -524,10 +571,7 @@ function paintHud(dt) {
   paintLoop();
   paintMinimap();
   placeChart();
-  if (toastT > 0) {
-    toastT -= dt || 0;
-    if (toastT <= 0) $('toast').hidden = true;
-  }
+  tickToasts(dt);
   if (echoBannerT > 0) {
     echoBannerT -= dt || 0;
     if (echoBannerT <= 0) {
@@ -535,6 +579,7 @@ function paintHud(dt) {
       if (banner) banner.hidden = true;
     }
   }
+  placeNotices();
 }
 
 let chartCanvas = null;
@@ -847,6 +892,7 @@ function openVictory(info) {
   setPlayChrome(false);
   const bar = $('loopBar');
   if (bar) bar.hidden = true;
+  placeNotices();
   audio.win();
 }
 function openArmadaVictory(info) {
@@ -861,6 +907,7 @@ function openArmadaVictory(info) {
   setPlayChrome(false);
   const bar = $('loopBar');
   if (bar) bar.hidden = true;
+  placeNotices();
   audio.win();
 }
 function closeVictory() {
@@ -868,6 +915,7 @@ function closeVictory() {
   armadaVictory = false;
   const card = $('victory');
   if (card) card.hidden = true;
+  placeNotices();
 }
 function onPlayAgain() {
   audio.unlock();
@@ -988,6 +1036,7 @@ function showModeMenu() {
   const menu = $('modeMenu');
   if (menu) menu.hidden = false;
   setPlayChrome(false);
+  placeNotices();
 }
 
 function startHeistMode() {
@@ -1254,7 +1303,7 @@ function hudAudit() {
 }
 
 window.TK = {
-  version: 'tk-gfx3',
+  version: 'tk-gfx4',
   gfxTier: () => view.gfxTier(),
   gameMode: () => gameMode,
   startHeist: () => { startHeistMode(); return TK.heist(); },

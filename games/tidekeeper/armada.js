@@ -1,4 +1,4 @@
-/* Echo Armada (tk-gfx3): 20s loops, each finished run becomes a golden Echo.
+/* Echo Armada (tk-gfx4): 20s loops, each finished run becomes a golden Echo.
    Up to 8 Echoes replay together and fire port/starboard broadsides. Gunboats
    that sink stay sunk across loops. Spawns stay at least one gunboat hull
    (6.04) apart on reachable water, and living gunboats soft-separate.

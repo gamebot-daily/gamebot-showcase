@@ -1,12 +1,15 @@
-/* Tidekeeper 3D bay (tk-gfx3).
+/* Tidekeeper 3D bay (tk-gfx4).
    The sim owns the tide plane. This view samples it into the terrain and the
    water, locks the hull to that surface, and follows the boat you steer.
    Props sit on the drawn terrain triangles, not the analytical height.
    As the sun drops toward the low end of the day, the key light warms and
    the horizon fog goes orange-gold. Deep water stays at least as bright.
    Wakes, splash crowns, muzzle smoke, and boost sparkles are pooled.
+   High-tier stern sparkles are about twice the tk-gfx3 size, with a few
+   longer additive streaks behind the stern. Low tier halves that.
    Boats stay procedural: player, Echo, and gunboat read apart by sail and hull.
-   A sunk gunboat lists and leaves debris and foam; a sunk Echo leaves a short gold shimmer.
+   A sunk gunboat lists and leaves three flat tan planks and foam for about 3s;
+   a sunk Echo leaves a short gold shimmer.
    st.pieces stays empty. */
 import * as THREE from 'three';
 
@@ -124,7 +127,7 @@ const MOODS = {
   }
 };
 
-function makeSoftPoints(count, map) {
+function makeSoftPoints(count, map, pointCap) {
   const geo = new THREE.BufferGeometry();
   const pos = new Float32Array(count * 3);
   const col = new Float32Array(count * 3);
@@ -155,7 +158,7 @@ function makeSoftPoints(count, map) {
       '  vColor = aColor;',
       '  vAlpha = aAlpha;',
       '  vec4 mv = modelViewMatrix * vec4(position, 1.0);',
-      '  gl_PointSize = clamp(aSize * 520.0 / max(8.0, -mv.z), 0.0, 64.0);',
+      '  gl_PointSize = clamp(aSize * 520.0 / max(8.0, -mv.z), 0.0, ' + (pointCap || 64).toFixed(0) + '.0);',
       '  gl_Position = projectionMatrix * mv;',
       '}'
     ].join('\n'),
@@ -321,7 +324,7 @@ export function createView(canvas, core) {
   const wakeCloud = makeSoftPoints(192, fxMap);
   const dropCloud = makeSoftPoints(80, fxMap);
   const smokeCloud = makeSoftPoints(20, fxMap);
-  const sparkCloud = makeSoftPoints(12, fxMap);
+  const sparkCloud = makeSoftPoints(12, fxMap, 128);
   sparkCloud.pts.material.blending = THREE.AdditiveBlending;
   sparkCloud.pts.material.depthWrite = false;
   wakeCloud.pts.renderOrder = 4;
@@ -336,6 +339,22 @@ export function createView(canvas, core) {
   for (let i = 0; i < 192; i++) wakeSlots.push({ on: false, age: 10, x: 0, z: 0, kind: 0 });
   for (let i = 0; i < 20; i++) smokeSlots.push({ on: false, age: 10, x: 0, z: 0, dx: 0, dz: 0, n: 0 });
   for (let i = 0; i < 12; i++) sparkSlots.push({ on: false, age: (i / 12) * 0.5, x: 0, z: 0, y: 0, dx: 0, dz: 0 });
+  const streakSlots = [];
+  const streakMap = glowTexture(255, 220, 130);
+  for (let i = 0; i < 4; i++) {
+    const mesh = new THREE.Sprite(new THREE.SpriteMaterial({
+      map: streakMap,
+      transparent: true,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      opacity: 0
+    }));
+    mesh.visible = false;
+    mesh.renderOrder = 6;
+    mesh.frustumCulled = false;
+    scene.add(mesh);
+    streakSlots.push({ mesh: mesh, on: false, age: 10, x: 0, y: 0, z: 0, dx: 0, dz: 0 });
+  }
   for (let i = 0; i < 14; i++) tracks.push({ x: 0, z: 0, hd: 0, seen: false });
   let wakeCursor = 0;
 
@@ -1160,6 +1179,11 @@ export function createView(canvas, core) {
       sparkSlots[i].age = (i / sparkSlots.length) * 0.5;
       hidePoint(sparkCloud, i);
     }
+    for (let i = 0; i < streakSlots.length; i++) {
+      streakSlots[i].on = false;
+      streakSlots[i].age = 10;
+      streakSlots[i].mesh.visible = false;
+    }
     for (let i = 0; i < dropCloud.n; i++) hidePoint(dropCloud, i);
     touchCloud(wakeCloud);
     touchCloud(dropCloud);
@@ -1267,6 +1291,21 @@ export function createView(canvas, core) {
     s.y = y + 0.2 + (i % 4) * 0.1;
     s.dx = -fx * 1.7 + rx * side * 0.35;
     s.dz = -fz * 1.7 + rz * side * 0.35;
+  }
+
+  function placeStreak(s, i, x, z, y, hd) {
+    const fx = Math.sin(hd);
+    const fz = Math.cos(hd);
+    const rx = -fz;
+    const rz = fx;
+    const side = (i % 2 ? 1 : -1) * 0.2;
+    s.on = true;
+    s.age = 0;
+    s.x = x - fx * (1.7 + i * 0.45) + rx * side;
+    s.z = z - fz * (1.7 + i * 0.45) + rz * side;
+    s.y = y + 0.22;
+    s.dx = -fx * 2.6;
+    s.dz = -fz * 2.6;
   }
 
   function syncGfxFx(st, time, dt) {
@@ -1385,7 +1424,8 @@ export function createView(canvas, core) {
         );
       }
     }
-    const sparkCap = gfxState.tier === 'low' ? 6 : sparkSlots.length;
+    const highGfx = gfxState.tier !== 'low';
+    const sparkCap = highGfx ? sparkSlots.length : 6;
     const boosted = wakeK > 0.04 && boat && b;
     let shd = 0;
     let sx = 0;
@@ -1397,6 +1437,10 @@ export function createView(canvas, core) {
       sz = boat.position.z;
       sy = boat.position.y + 0.15;
     }
+    // tk-gfx3 high size was 2.9. High tier is about 2x that size and brightness.
+    // Low tier halves count, size, and brightness.
+    const sparkSize = highGfx ? 5.8 : 2.9;
+    const sparkBright = highGfx ? 1 : 0.5;
     for (let i = 0; i < sparkSlots.length; i++) {
       const s = sparkSlots[i];
       if (i >= sparkCap || !boosted) { s.on = false; hidePoint(sparkCloud, i); continue; }
@@ -1405,13 +1449,32 @@ export function createView(canvas, core) {
       s.x += s.dx * step;
       s.z += s.dz * step;
       s.y += step * 0.7;
-      const sparkMul = gfxState.tier === 'low' ? 1 : 2;
       showPoint(
         sparkCloud, i, s.x, s.y, s.z,
-        1 * sparkMul, 0.84 * sparkMul, 0.28 * sparkMul,
-        1.45 * sparkMul,
-        (1 - s.age / 0.5) * Math.min(1, wakeK) * 0.92
+        1, 0.92, 0.42,
+        sparkSize,
+        (1 - s.age / 0.5) * Math.min(1, wakeK) * sparkBright
       );
+    }
+    const streakCap = highGfx ? streakSlots.length : 2;
+    const streakLife = 1.15;
+    for (let i = 0; i < streakSlots.length; i++) {
+      const s = streakSlots[i];
+      const mesh = s.mesh;
+      if (i >= streakCap || !boosted) {
+        s.on = false;
+        mesh.visible = false;
+        continue;
+      }
+      s.age += step;
+      if (!s.on || s.age > streakLife) placeStreak(s, i, sx, sz, sy, shd);
+      s.x += s.dx * step;
+      s.z += s.dz * step;
+      const k = Math.max(0, 1 - s.age / streakLife);
+      mesh.visible = true;
+      mesh.position.set(s.x, visualWaterY(s.x, s.z, time, st.L) + 0.42, s.z);
+      mesh.scale.set(highGfx ? 0.62 : 0.31, highGfx ? 3.4 : 1.7, 1);
+      mesh.material.opacity = k * Math.min(1, wakeK) * (highGfx ? 0.95 : 0.48);
     }
     touchCloud(wakeCloud);
     touchCloud(dropCloud);
@@ -1715,10 +1778,10 @@ export function createView(canvas, core) {
     const planks = bits.planks;
     for (let i = 0; i < planks.length; i++) {
       const p = planks[i];
-      const ang = (i - 1) * 0.7 + age * 0.35;
-      const rad = 0.55 + i * 0.42;
-      p.position.set(Math.sin(ang) * rad, 0.08 + Math.sin(time * 2.1 + i) * 0.035, Math.cos(ang) * rad);
-      p.rotation.set(0.08 * i, ang, Math.sin(time * 1.3 + i) * 0.2);
+      const ang = (i - 1) * 1.05;
+      const rad = 1.05 + i * 0.28;
+      p.position.set(Math.sin(ang) * rad, 0.03, Math.cos(ang) * rad);
+      p.rotation.set(0, ang * 0.45 + i * 0.55, 0);
     }
   }
 
@@ -4043,15 +4106,25 @@ function makePennant(color) {
 
 function makeGunWreck() {
   const group = new THREE.Group();
-  const geo = new THREE.BoxGeometry(1.15, 0.08, 0.28);
-  const mat = std(0xd7b07a, 0.68);
+  // Gun hull beam is the deck width (2 * 1.18) after BOAT_SCALE and the gun 1.06.
+  const beam = 2 * 1.18 * BOAT_SCALE * 1.06;
+  const length = beam * 0.8;
+  const tan = std(0xf2d2a6, 0.62);
+  const edge = std(0x3e2918, 0.82);
   const planks = [];
   for (let i = 0; i < 3; i++) {
-    const plank = new THREE.Mesh(geo, mat);
+    const wrap = new THREE.Group();
+    const rim = new THREE.Mesh(new THREE.BoxGeometry(length + 0.16, 0.04, 0.54), edge);
+    rim.position.y = 0;
+    rim.castShadow = false;
+    rim.receiveShadow = false;
+    const plank = new THREE.Mesh(new THREE.BoxGeometry(length, 0.055, 0.36), tan);
+    plank.position.y = 0.042;
     plank.castShadow = false;
     plank.receiveShadow = false;
-    group.add(plank);
-    planks.push(plank);
+    wrap.add(rim, plank);
+    group.add(wrap);
+    planks.push(wrap);
   }
   const foam = new THREE.Mesh(
     new THREE.CircleGeometry(1.55, 18),
