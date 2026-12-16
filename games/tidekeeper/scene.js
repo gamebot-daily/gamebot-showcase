@@ -1,10 +1,12 @@
-/* Tidekeeper 3D bay (tk-gfx2).
+/* Tidekeeper 3D bay (tk-gfx3).
    The sim owns the tide plane. This view samples it into the terrain and the
    water, locks the hull to that surface, and follows the boat you steer.
    Props sit on the drawn terrain triangles, not the analytical height.
    As the sun drops toward the low end of the day, the key light warms and
    the horizon fog goes orange-gold. Deep water stays at least as bright.
    Wakes, splash crowns, muzzle smoke, and boost sparkles are pooled.
+   Boats stay procedural: player, Echo, and gunboat read apart by sail and hull.
+   A sunk gunboat lists and leaves debris and foam; a sunk Echo leaves a short gold shimmer.
    st.pieces stays empty. */
 import * as THREE from 'three';
 
@@ -320,6 +322,8 @@ export function createView(canvas, core) {
   const dropCloud = makeSoftPoints(80, fxMap);
   const smokeCloud = makeSoftPoints(20, fxMap);
   const sparkCloud = makeSoftPoints(12, fxMap);
+  sparkCloud.pts.material.blending = THREE.AdditiveBlending;
+  sparkCloud.pts.material.depthWrite = false;
   wakeCloud.pts.renderOrder = 4;
   dropCloud.pts.renderOrder = 5;
   smokeCloud.pts.renderOrder = 5;
@@ -1401,7 +1405,13 @@ export function createView(canvas, core) {
       s.x += s.dx * step;
       s.z += s.dz * step;
       s.y += step * 0.7;
-      showPoint(sparkCloud, i, s.x, s.y, s.z, 1, 0.84, 0.28, 1.45, (1 - s.age / 0.5) * Math.min(1, wakeK) * 0.92);
+      const sparkMul = gfxState.tier === 'low' ? 1 : 2;
+      showPoint(
+        sparkCloud, i, s.x, s.y, s.z,
+        1 * sparkMul, 0.84 * sparkMul, 0.28 * sparkMul,
+        1.45 * sparkMul,
+        (1 - s.age / 0.5) * Math.min(1, wakeK) * 0.92
+      );
     }
     touchCloud(wakeCloud);
     touchCloud(dropCloud);
@@ -1581,7 +1591,7 @@ export function createView(canvas, core) {
       if (boat.userData.sail) {
         boat.userData.sail.rotation.z = Math.sin(time * 0.7) * 0.04 + (st.boosting ? -0.06 : 0);
         boat.userData.sail.scale.setScalar(1 + (st.engineTier || 0) * 0.05);
-        if (boat.userData.sail.material) boat.userData.sail.material.emissiveIntensity = st.boosting ? 1.15 : 0.45;
+        if (boat.userData.sail.material) boat.userData.sail.material.emissiveIntensity = st.boosting ? 0.85 : 0.22;
       }
       const boxes = boat.userData.cargoBoxes;
       const hold = st.hold || [];
@@ -1690,6 +1700,47 @@ export function createView(canvas, core) {
     group.rotation.z = sink ? Math.min(0.9, sink * 0.35) : 0;
   }
 
+  function syncGunWreck(bits, gun, st, time) {
+    if (!bits) return;
+    const age = gun && !gun.alive ? (gun.sink || 0) : -1;
+    const show = age >= 0 && age < 3;
+    bits.group.visible = show;
+    if (!show) return;
+    const wy = visualWaterY(gun.x, gun.z, time, st.L) + 0.06;
+    bits.group.position.set(gun.x, wy, gun.z);
+    bits.group.rotation.y = gun.hd || 0;
+    const fade = age < 2.15 ? 1 : Math.max(0, 1 - (age - 2.15) / 0.85);
+    bits.foam.material.opacity = 0.7 * fade;
+    bits.foam.scale.setScalar(0.85 + age * 0.45);
+    const planks = bits.planks;
+    for (let i = 0; i < planks.length; i++) {
+      const p = planks[i];
+      const ang = (i - 1) * 0.7 + age * 0.35;
+      const rad = 0.55 + i * 0.42;
+      p.position.set(Math.sin(ang) * rad, 0.08 + Math.sin(time * 2.1 + i) * 0.035, Math.cos(ang) * rad);
+      p.rotation.set(0.08 * i, ang, Math.sin(time * 1.3 + i) * 0.2);
+    }
+  }
+
+  function syncEchoShimmer(sprite, echo, st, time, dt) {
+    if (!sprite) return;
+    if (!echo || !echo.sunk) {
+      sprite.visible = false;
+      sprite.userData.age = 0;
+      return;
+    }
+    const age = (sprite.userData.age || 0) + (dt > 0 ? dt : 0);
+    sprite.userData.age = age;
+    const show = age < 1.7;
+    sprite.visible = show;
+    if (!show) return;
+    sprite.position.set(echo.x, visualWaterY(echo.x, echo.z, time, st.L) + 0.07, echo.z);
+    const k = 1 - age / 1.7;
+    sprite.material.opacity = 0.82 * k;
+    const s = 5.2 + age * 3.4;
+    sprite.scale.set(s, s, 1);
+  }
+
   function syncFoam(st, time) {
     if (!foam || !boat) return;
     const x = boat.position.x;
@@ -1741,7 +1792,13 @@ export function createView(canvas, core) {
       const slot = heistKit.echoes[i];
       const echo = echoes[i];
       slot.group.visible = !!echo;
-      if (!echo) continue;
+      if (!echo) {
+        if (slot.shimmer) {
+          slot.shimmer.visible = false;
+          slot.shimmer.userData.age = 0;
+        }
+        continue;
+      }
       poseCraft(slot.boat, echo.x, echo.z, echo.hd, st, time, echo.sunk ? 0.15 : 0);
       kickCannons(slot.boat, view.shots, 'echo' + i);
       const px = boat ? boat.position.x : echo.x;
@@ -1749,7 +1806,13 @@ export function createView(canvas, core) {
       const dist = Math.hypot(echo.x - px, echo.z - pz);
       const near = dist <= 5.5 ? 1 : dist >= 8.4 ? 0 : (8.4 - dist) / (8.4 - 5.5);
       const step = 1 - Math.exp(-10 * Math.max(0.016, dt || 0.016));
-      slot.fade = slot.fade == null ? near : slot.fade + (near - slot.fade) * step;
+      if (view.armada) {
+        const loopT = view.loopTime || 0;
+        const gate = loopT <= 3 ? 0 : loopT >= 3.5 ? 1 : (loopT - 3) / 0.5;
+        slot.fade = near * gate;
+      } else {
+        slot.fade = slot.fade == null ? near : slot.fade + (near - slot.fade) * step;
+      }
       const faded = slot.fade > 0.04;
       const opacity = 1 - slot.fade * 0.75;
       const pulse = view.echoPulse > 0 && i === view.newestEcho;
@@ -1813,16 +1876,27 @@ export function createView(canvas, core) {
       bar.scale.x = Math.max(0.08, (echo.hp / echo.max) * 1.6);
       bar.material.color.setHex(echo.sunk ? 0x8a9098 : echo.hp < echo.max * 0.4 ? 0xe25b4a : 0xf0d48a);
       bar.visible = !echo.sunk;
+      syncEchoShimmer(slot.shimmer, echo, st, time, dt);
     }
     const guns = view.guns || (view.gun ? [view.gun] : []);
     for (let gi = 0; gi < heistKit.guns.length; gi++) {
       const gun = guns[gi];
       const mesh = heistKit.guns[gi];
       const bar = heistKit.gunBars[gi];
-      if (!gun) { mesh.visible = false; bar.visible = false; continue; }
+      if (!gun) {
+        mesh.visible = false;
+        bar.visible = false;
+        if (mesh.userData.wreck) mesh.userData.wreck.group.visible = false;
+        continue;
+      }
       const sink = gun.alive ? 0 : Math.min(2.4, (gun.sink || 0) * 0.85);
       poseCraft(mesh, gun.x, gun.z, gun.hd, st, time, sink);
+      if (!gun.alive) {
+        const side = gi % 2 === 0 ? 1 : -1;
+        mesh.rotation.z = side * Math.min(1.15, (gun.sink || 0) * 0.62);
+      }
       mesh.visible = gun.alive ? true : sink < 2.2;
+      syncGunWreck(mesh.userData.wreck, gun, st, time);
       bar.position.set(gun.x, mesh.position.y + 4.2, gun.z);
       bar.scale.x = Math.max(0.08, (gun.hp / gun.max) * 1.8);
       bar.material.color.setHex(!gun.alive ? 0x666666 : gun.hp < gun.max * 0.45 ? 0xff5a4a : 0xffb4a8);
@@ -3367,24 +3441,18 @@ function tintEcho(boat) {
 }
 
 function tintGun(boat) {
-  boat.traverse((o) => {
-    if (!o.isMesh || !o.material || !o.material.color) return;
-    o.material.color.multiply(new THREE.Color(0xffb0a4));
-  });
   if (boat.userData.hullMat) {
+    boat.userData.hullMat.color.set(0x2c2422);
+    boat.userData.hullMat.vertexColors = false;
     boat.userData.hullMat.emissive.set(0x8a2018);
     boat.userData.hullMat.emissiveIntensity = 0.16;
+    boat.userData.hullMat.roughness = 0.72;
   }
-  if (boat.userData.sail && boat.userData.sail.material) {
-    const m = boat.userData.sail.material.clone();
-    m.color.set(0xc43832);
-    m.emissive.set(0x8a1c16);
-    m.emissiveIntensity = 0.7;
-    boat.userData.sail.material = m;
+  const sail = boat.userData.sail;
+  if (sail && sail.material) {
+    sail.material.emissive.set(0x8a1c16);
+    sail.material.emissiveIntensity = 0.55;
   }
-  const awning = solid(new THREE.BoxGeometry(1.55, 0.08, 2.15), std(0xb4231c, 0.46));
-  awning.position.set(0, 0.98, 0.1);
-  boat.add(awning);
 }
 
 function makeHeistKit(def, st, seat) {
@@ -3431,11 +3499,12 @@ function makeHeistKit(def, st, seat) {
     dressEcho(boat);
     const dots = makeDots();
     const bar = makeBar(0xf0d48a);
+    const shimmer = makeGoldShimmer();
     boat.visible = false;
     dots.visible = false;
     bar.visible = false;
-    group.add(boat, dots, bar);
-    echoes.push({ group: boat, boat: boat, dots: dots, bar: bar });
+    group.add(boat, dots, bar, shimmer);
+    echoes.push({ group: boat, boat: boat, dots: dots, bar: bar, shimmer: shimmer });
   }
   const guns = [];
   const gunBars = [];
@@ -3444,8 +3513,10 @@ function makeHeistKit(def, st, seat) {
     const gun = makeBoat('gun');
     tintGun(gun);
     gun.scale.multiplyScalar(1.06);
+    const wreck = makeGunWreck();
+    gun.userData.wreck = wreck;
     const gunBar = makeBar(0xff8d7a);
-    group.add(gun, gunBar);
+    group.add(gun, gunBar, wreck.group);
     guns.push(gun);
     gunBars.push(gunBar);
   });
@@ -3514,22 +3585,34 @@ function puffSmoke(group, view, time) {
   let smoke = group.userData.smoke;
   if (!smoke) {
     smoke = new THREE.Group();
-    const lightMap = glowTexture(244, 246, 248);
-    const shadeMap = glowTexture(36, 42, 52);
+    smoke.frustumCulled = false;
+    smoke.renderOrder = 20;
+    const puffMap = smokeTexture(250, 252, 255);
+    const shadeMap = smokeTexture(214, 220, 226);
     for (let i = 0; i < 4; i++) {
       const shade = new THREE.Sprite(new THREE.SpriteMaterial({
         map: shadeMap,
         transparent: true,
         depthWrite: false,
+        depthTest: false,
+        fog: false,
+        toneMapped: false,
         opacity: 0
       }));
+      shade.frustumCulled = false;
+      shade.renderOrder = 20;
       shade.userData.phase = i * 0.27;
       const puff = new THREE.Sprite(new THREE.SpriteMaterial({
-        map: lightMap,
+        map: puffMap,
         transparent: true,
         depthWrite: false,
+        depthTest: false,
+        fog: false,
+        toneMapped: false,
         opacity: 0
       }));
+      puff.frustumCulled = false;
+      puff.renderOrder = 21;
       puff.userData.phase = i * 0.27;
       smoke.add(shade);
       smoke.add(puff);
@@ -3550,14 +3633,14 @@ function puffSmoke(group, view, time) {
     shade.visible = true;
     puff.visible = true;
     const p = (time * 0.42 + shade.userData.phase) % 1;
-    const y = 0.85 + p * 3.9;
-    const spread = (i - 1.5) * 0.62;
-    shade.position.set(spread * 1.15, y - 0.35, -0.05);
-    puff.position.set(spread, y, 0.05);
-    shade.material.opacity = (1 - p) * 0.55;
-    puff.material.opacity = (1 - p) * 0.92;
-    shade.scale.setScalar(2.8 + p * 3.6);
-    puff.scale.setScalar(2.1 + p * 3.3);
+    const y = 1.7 + p * 3.5;
+    const spread = (i - 1.5) * 0.55;
+    shade.position.set(0.95 + spread, y - 0.2, -1.65);
+    puff.position.set(1.15 + spread * 0.8, y + 0.15, -1.4);
+    shade.material.opacity = 0.62 + (1 - p) * 0.28;
+    puff.material.opacity = 0.78 + (1 - p) * 0.2;
+    shade.scale.setScalar(3.2 + p * 2.6);
+    puff.scale.setScalar(2.7 + p * 2.4);
   }
 }
 
@@ -3607,6 +3690,73 @@ function dressEcho(boat) {
   boat.add(water);
 }
 
+function mergeBoxes(w, h, d, spots, colorFor) {
+  const base = new THREE.BoxGeometry(w, h, d);
+  const pos = base.attributes.position;
+  const nrm = base.attributes.normal;
+  const idx = base.index.array;
+  const positions = [];
+  const normals = [];
+  const colors = [];
+  const indices = [];
+  let vert = 0;
+  for (let s = 0; s < spots.length; s++) {
+    const spot = spots[s];
+    const col = colorFor ? colorFor(spot) : null;
+    for (let i = 0; i < pos.count; i++) {
+      positions.push(pos.getX(i) + spot[0], pos.getY(i) + spot[1], pos.getZ(i) + spot[2]);
+      normals.push(nrm.getX(i), nrm.getY(i), nrm.getZ(i));
+      if (col) colors.push(col.r, col.g, col.b);
+    }
+    for (let i = 0; i < idx.length; i++) indices.push(idx[i] + vert);
+    vert += pos.count;
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
+  if (colors.length) geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+  geo.setIndex(indices);
+  return geo;
+}
+
+function cabinGeo() {
+  const dark = new THREE.Color(0x241c1a);
+  const red = new THREE.Color(0xc42822);
+  const body = new THREE.BoxGeometry(1.22, 0.58, 1.4);
+  body.translate(0, 1.02, -0.95);
+  const roof = new THREE.BoxGeometry(1.42, 0.1, 1.62);
+  roof.translate(0, 1.36, -0.95);
+  return joinGeos([[body, dark], [roof, red]]);
+}
+
+function joinGeos(parts) {
+  const positions = [];
+  const normals = [];
+  const colors = [];
+  const indices = [];
+  let vert = 0;
+  for (let p = 0; p < parts.length; p++) {
+    const geo = parts[p][0];
+    const col = parts[p][1];
+    const pos = geo.attributes.position;
+    const nrm = geo.attributes.normal;
+    const idx = geo.index.array;
+    for (let i = 0; i < pos.count; i++) {
+      positions.push(pos.getX(i), pos.getY(i), pos.getZ(i));
+      normals.push(nrm.getX(i), nrm.getY(i), nrm.getZ(i));
+      colors.push(col.r, col.g, col.b);
+    }
+    for (let i = 0; i < idx.length; i++) indices.push(idx[i] + vert);
+    vert += pos.count;
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
+  geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+  geo.setIndex(indices);
+  return geo;
+}
+
 function makeBoat(kind) {
   const g = new THREE.Group();
   const hullGeo = buildHull();
@@ -3630,14 +3780,27 @@ function makeBoat(kind) {
   const floor = solid(floorGeo, std(0xc9a56a, 0.78));
   g.add(floor);
   const band = new THREE.Mesh(
-    new THREE.TorusGeometry(1.02, 0.05, 6, 28),
-    new THREE.MeshStandardMaterial({ color: 0xf7f7f4, roughness: 0.32, emissive: 0xffffff, emissiveIntensity: 0.18 })
+    new THREE.TorusGeometry(1.02, 0.07, 6, 28),
+    new THREE.MeshStandardMaterial({ color: 0xfffaf4, roughness: 0.28, emissive: 0xfff6ee, emissiveIntensity: 0.72 })
   );
   band.rotation.x = Math.PI / 2;
   band.scale.set(1.28, 2.15, 1);
   band.position.y = 0.31;
   g.add(band);
   g.userData.band = band;
+  const portZ = kind === 'gun' ? [1.15, 0.35, -0.4, -1.15] : [1.15, -1.15];
+  const portSpots = [];
+  portZ.forEach((z) => {
+    portSpots.push([1.12, 0.56, z], [-1.12, 0.56, z]);
+  });
+  const ports = solid(mergeBoxes(0.14, 0.2, 0.32, portSpots), std(0x161311, 0.5));
+  g.add(ports);
+  if (kind === 'gun') {
+    const cabin = solid(cabinGeo(), new THREE.MeshStandardMaterial({
+      color: 0xffffff, roughness: 0.5, vertexColors: true
+    }));
+    g.add(cabin);
+  }
   const benchMat = std(0xc49664, 0.7);
   [-0.35, 0.85].forEach((z) => {
     const bench = solid(new THREE.BoxGeometry(1.25, 0.08, 0.28), benchMat);
@@ -3684,9 +3847,12 @@ function makeBoat(kind) {
   const mast = solid(new THREE.CylinderGeometry(0.055, 0.075, 4.5, 6), std(0x6b4428, 0.7));
   mast.position.set(0, 2.78, -0.15);
   g.add(mast);
-  const sail = solid(buildSail(), new THREE.MeshStandardMaterial({
-    color: 0xf7f4ee, roughness: 0.92, metalness: 0, side: THREE.DoubleSide,
-    emissive: 0xd9d3c6, emissiveIntensity: 0.45
+  const sailGeo = buildSail();
+  paintSail(sailGeo, kind === 'gun' ? 0xe23a32 : 0xffffff, kind === 'gun' ? 0x7a140e : 0x12b3a4);
+  const sail = solid(sailGeo, new THREE.MeshStandardMaterial({
+    color: 0xffffff, roughness: 0.9, metalness: 0, side: THREE.DoubleSide,
+    emissive: kind === 'gun' ? 0x5a120e : 0xf3f7f6, emissiveIntensity: kind === 'gun' ? 0.4 : 0.22,
+    vertexColors: true
   }));
   sail.position.set(0, 1.15, -0.12);
   g.add(sail);
@@ -3695,10 +3861,12 @@ function makeBoat(kind) {
   boom.rotation.z = Math.PI / 2;
   boom.position.set(1.05, 1.22, -0.12);
   g.add(boom);
-  const flag = solid(new THREE.PlaneGeometry(0.42, 0.26), std(0xc44138, 0.7, { side: THREE.DoubleSide }));
-  flag.position.set(0.22, 4.45, -0.15);
-  g.add(flag);
-  g.userData.flag = flag;
+  if (kind !== 'gun') {
+    const pennant = makePennant(0x14c4b0);
+    pennant.position.set(0.06, 4.88, -0.15);
+    g.add(pennant);
+    g.userData.flag = pennant;
+  }
   const rudder = solid(new THREE.BoxGeometry(0.06, 0.62, 0.32), std(0x5c3a22, 0.68));
   rudder.position.set(0, -0.18, -2.55);
   rudder.rotation.x = 0.15;
@@ -3774,13 +3942,18 @@ function buildHull() {
   const length = 6.7;
   const wood = new THREE.Color(0x9a5b32);
   const wet = new THREE.Color(0x6a3d22);
-  const stripe = new THREE.Color(0xf4efe6);
+  const stripe = new THREE.Color(0xfff8f0);
   const positions = [];
   const colors = [];
   function beam(t) {
     const stern = Math.sin(Math.min(1, t * 4.4) * Math.PI * 0.5);
     const bow = Math.pow(Math.sin(Math.min(1, (1 - t) * 2.35) * Math.PI * 0.5), 0.9);
-    return 1.18 * stern * (0.38 + 0.62 * bow);
+    let width = 1.18 * stern * (0.38 + 0.62 * bow);
+    if (t > 0.72) {
+      const tip = Math.pow((1 - t) / 0.28, 0.85);
+      width *= Math.max(0.04, tip);
+    }
+    return width;
   }
   function keel(t) {
     return 0.1 + 0.58 * Math.pow(Math.sin(Math.PI * Math.min(1, t * 1.02)), 0.85);
@@ -3799,7 +3972,8 @@ function buildHull() {
       const sheer = (1 - k) * (0.06 + 0.14 * Math.pow(Math.abs(t - 0.42) * 2.1, 1.3));
       // Lift only the topsides. k = 1 is the keel and stays in the water.
       const rise = 0.66 * Math.pow(1 - k, 0.55);
-      const yy = y + sheer + rise;
+      const sternUp = (k < 0.32 && t < 0.2) ? (1 - k / 0.32) * (1 - t / 0.2) * 0.2 : 0;
+      const yy = y + sheer + rise + sternUp;
       positions.push(x, yy, z);
       let col = yy < 0.18 ? wet : wood;
       if (yy > 0.2 && yy < 0.42) col = stripe;
@@ -3831,10 +4005,82 @@ function buildSail() {
     const y = pos.getY(i);
     const u = x / 2.45;
     const v = (y + 0.4) / 3.2;
-    pos.setZ(i, Math.sin(Math.max(0, u) * Math.PI) * 0.34 * (0.35 + 0.65 * v));
+    const pinch = 1 - 0.34 * Math.max(0, v - 0.12);
+    pos.setX(i, x * pinch);
+    pos.setZ(i, Math.sin(Math.max(0, u) * Math.PI) * 0.38 * (0.35 + 0.65 * v));
   }
   geo.computeVertexNormals();
   return geo;
+}
+
+function paintSail(geo, baseHex, bandHex) {
+  const pos = geo.attributes.position;
+  const base = new THREE.Color(baseHex);
+  const band = new THREE.Color(bandHex);
+  const colors = new Float32Array(pos.count * 3);
+  for (let i = 0; i < pos.count; i++) {
+    const y = pos.getY(i);
+    const col = (y > 1.45 && y < 1.88) ? band : base;
+    colors[i * 3] = col.r;
+    colors[i * 3 + 1] = col.g;
+    colors[i * 3 + 2] = col.b;
+  }
+  geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+  return geo;
+}
+
+function makePennant(color) {
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute([
+    0, 0.13, 0,
+    0, -0.13, 0,
+    0.42, 0, 0.02
+  ], 3));
+  geo.setIndex([0, 1, 2]);
+  geo.computeVertexNormals();
+  return solid(geo, std(color, 0.55, { side: THREE.DoubleSide, emissive: color, emissiveIntensity: 0.28 }));
+}
+
+function makeGunWreck() {
+  const group = new THREE.Group();
+  const geo = new THREE.BoxGeometry(1.15, 0.08, 0.28);
+  const mat = std(0xd7b07a, 0.68);
+  const planks = [];
+  for (let i = 0; i < 3; i++) {
+    const plank = new THREE.Mesh(geo, mat);
+    plank.castShadow = false;
+    plank.receiveShadow = false;
+    group.add(plank);
+    planks.push(plank);
+  }
+  const foam = new THREE.Mesh(
+    new THREE.CircleGeometry(1.55, 18),
+    new THREE.MeshBasicMaterial({
+      color: 0xf7fbff, transparent: true, opacity: 0.7,
+      depthWrite: false, toneMapped: false, side: THREE.DoubleSide
+    })
+  );
+  foam.rotation.x = -Math.PI / 2;
+  foam.renderOrder = 4;
+  group.add(foam);
+  group.visible = false;
+  return { group: group, planks: planks, foam: foam };
+}
+
+function makeGoldShimmer() {
+  const sprite = new THREE.Sprite(new THREE.SpriteMaterial({
+    map: glowTexture(255, 210, 90),
+    transparent: true,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    opacity: 0
+  }));
+  sprite.scale.set(6.2, 6.2, 1);
+  sprite.renderOrder = 4;
+  sprite.frustumCulled = false;
+  sprite.visible = false;
+  sprite.userData.age = 0;
+  return sprite;
 }
 
 function makeDock(st, harbor, groundY) {
@@ -4714,6 +4960,22 @@ function placeBody(group, s, side, camera, cam, viewW, viewH, terrainMesh) {
   group.userData.alt = arc.alt;
   group.userData.px = { x: arc.x, y: arc.y, r: arc.radius, hit: hitD, dist, vis: group.visible };
   return _dir;
+}
+
+function smokeTexture(r, g, b) {
+  const c = document.createElement('canvas');
+  c.width = c.height = 128;
+  const ctx = c.getContext('2d');
+  const grd = ctx.createRadialGradient(64, 64, 6, 64, 64, 64);
+  grd.addColorStop(0, 'rgba(' + r + ',' + g + ',' + b + ',1)');
+  grd.addColorStop(0.42, 'rgba(' + r + ',' + g + ',' + b + ',0.94)');
+  grd.addColorStop(0.72, 'rgba(' + r + ',' + g + ',' + b + ',0.55)');
+  grd.addColorStop(1, 'rgba(' + r + ',' + g + ',' + b + ',0)');
+  ctx.fillStyle = grd;
+  ctx.fillRect(0, 0, 128, 128);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
 }
 
 function glowTexture(r, g, b) {
