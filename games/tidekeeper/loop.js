@@ -147,7 +147,7 @@ function writeView(run){
     guns:h.guns.map(gunView),
     gun:gunView(h.guns[0]),
     shots:h.shots.map(function(s){
-      return {x0:s.x0,z0:s.z0,x1:s.x1,z1:s.z1,t:s.t,dur:s.dur,done:!!s.done,who:s.who,hit:!!s.hit,side:s.side||0};
+      return {x0:s.x0,z0:s.z0,x1:s.x1,z1:s.z1,t:s.t,dur:s.dur,done:!!s.done,who:s.who,hit:!!s.hit,side:s.side||0,n:s.n||0};
     }),
     flash:h.flash||0,
     tide:h.tide,
@@ -210,9 +210,11 @@ function muzzle(x,z,hd,tx,tz,reach){
 
 function fire(run,who,x,z,hd,targetId,tx,tz,dmg,reach){
   var m=muzzle(x,z,hd,tx,tz,reach);
-  run.heist.shots.push({
+  var h=run.heist;
+  h.shotN=(h.shotN||0)+1;
+  h.shots.push({
     x0:m.x,z0:m.z,x1:tx,z1:tz,t:0,dur:0.52,
-    dmg:dmg,who:who,target:targetId,done:false,hit:false,side:m.side
+    dmg:dmg,who:who,target:targetId,done:false,hit:false,side:m.side,n:h.shotN
   });
   run.events.push({type:'cannon',who:who,x:m.x,z:m.z,tx:tx,tz:tz});
   if(who==='player'){
