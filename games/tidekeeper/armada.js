@@ -1,7 +1,8 @@
-/* Echo Armada (tk-gfx1): 20s loops, each finished run becomes a golden Echo.
+/* Echo Armada (tk-gfx2): 20s loops, each finished run becomes a golden Echo.
    Up to 8 Echoes replay together and fire port/starboard broadsides. Gunboats
    that sink stay sunk across loops. Spawns stay at least one gunboat hull
-   (6.04) apart on reachable water, and living gunboats soft-separate. */
+   (6.04) apart on reachable water, and living gunboats soft-separate.
+   Echo wakes younger than 2.5s are boost lanes for the player hull only. */
 var TKArmada = (function () {
   var ECHO_HP = 78;
   var GUN_HP = 72;
@@ -22,6 +23,13 @@ var TKArmada = (function () {
   var HULL_LEN_DEFAULT = 5.695;
   var REACH_GRID = 2;
   var GUN_SEP = 6.04;
+  var WAKE_LIFE = 2.5;
+  var WAKE_STEP = 1.05;
+  var WAKE_SLOTS = 224;
+  var WAKE_HOLD = 1.2;
+  var WAKE_EASE = 0.4;
+  var WAKE_BANK = WAKE_HOLD + WAKE_EASE;
+  var WAKE_REACH = 1.5;
 
   function hypot(x, y) { return Math.sqrt(x * x + y * y); }
   function clamp(v, a, b) { return v < a ? a : v > b ? b : v; }
@@ -494,8 +502,117 @@ var TKArmada = (function () {
       flash: 0,
       spawnFlash: 0,
       playerDown: 0,
-      playerSinking: false
+      playerSinking: false,
+      wakes: makeWakePool()
     };
+  }
+
+  function makeWakePool() {
+    var list = new Array(WAKE_SLOTS);
+    for (var i = 0; i < WAKE_SLOTS; i++) list[i] = { x: 0, z: 0, age: WAKE_LIFE, on: false };
+    return list;
+  }
+
+  function dropEchoWake(a, x, z) {
+    var list = a.wakes;
+    var slot = null;
+    var oldestI = 0;
+    var oldest = -1;
+    for (var i = 0; i < list.length; i++) {
+      var w = list[i];
+      if (!w.on) { slot = w; break; }
+      if (w.age > oldest) { oldest = w.age; oldestI = i; }
+    }
+    if (!slot) slot = list[oldestI];
+    slot.x = x;
+    slot.z = z;
+    slot.age = 0;
+    slot.on = true;
+  }
+
+  function layEchoWakes(run) {
+    var a = run.armada;
+    if (!a || !a.wakes || !a.live) return;
+    for (var i = 0; i < a.live.length; i++) {
+      var e = a.live[i];
+      if (!e || e.sunk) {
+        if (e) e.woke = false;
+        continue;
+      }
+      if (!e.woke) {
+        e.woke = true;
+        e.wx = e.x;
+        e.wz = e.z;
+        continue;
+      }
+      var dx = e.x - e.wx;
+      var dz = e.z - e.wz;
+      var dist = hypot(dx, dz);
+      if (dist < WAKE_STEP) continue;
+      if (dist > 6) {
+        e.wx = e.x;
+        e.wz = e.z;
+        continue;
+      }
+      var steps = (dist / WAKE_STEP) | 0;
+      if (steps < 1) steps = 1;
+      if (steps > 3) steps = 3;
+      for (var s = 1; s <= steps; s++) {
+        var u = s / steps;
+        dropEchoWake(a, e.wx + dx * u, e.wz + dz * u);
+      }
+      e.wx = e.x;
+      e.wz = e.z;
+    }
+  }
+
+  // Player hull within 1.5 of an Echo wake younger than 2.5s: +35% speed.
+  // Full boost refills to 1.6s (1.2s hold + 0.4s ease). No stacking, no randomness.
+  function wakeBoost(run, dt) {
+    if (!run) return;
+    if (!run.armada || !run.st || !run.st.boats || !run.st.boats[0]) {
+      if (run) {
+        run.wakeK = 0;
+        run.wakeT = 0;
+        run.wakeOn = false;
+      }
+      return;
+    }
+    var step = dt > 0 ? dt : 0;
+    var wakes = run.armada.wakes;
+    if (wakes) {
+      for (var i = 0; i < wakes.length; i++) {
+        var w = wakes[i];
+        if (!w.on) continue;
+        w.age += step;
+        if (w.age >= WAKE_LIFE) w.on = false;
+      }
+    }
+    var b = run.st.boats[0];
+    var lane = false;
+    var rad = WAKE_REACH * WAKE_REACH;
+    if (wakes) {
+      for (var j = 0; j < wakes.length; j++) {
+        var s = wakes[j];
+        if (!s.on || s.age >= WAKE_LIFE) continue;
+        var dx = b.x - s.x;
+        var dz = b.y - s.z;
+        if (dx * dx + dz * dz <= rad) { lane = true; break; }
+      }
+    }
+    if (lane) {
+      if (!(run.wakeT > 0) && run.events) run.events.push({ type: 'wakeBoost' });
+      run.wakeT = WAKE_BANK;
+    } else if (run.wakeT > 0) {
+      run.wakeT -= step;
+      if (run.wakeT < 0) run.wakeT = 0;
+    } else {
+      run.wakeT = 0;
+    }
+    if (run.wakeT > WAKE_EASE) run.wakeK = 1;
+    else if (run.wakeT > 0) run.wakeK = run.wakeT / WAKE_EASE;
+    else run.wakeK = 0;
+    run.wakeOn = run.wakeT > 0;
   }
 
   function normPlayerHp(a) {
@@ -562,7 +679,7 @@ var TKArmada = (function () {
       shots: a.shots.map(function (s) {
         return {
           x0: s.x0, z0: s.z0, x1: s.x1, z1: s.z1, t: s.t, dur: s.dur,
-          done: !!s.done, who: s.who, hit: !!s.hit, side: s.side || 0
+          done: !!s.done, who: s.who, hit: !!s.hit, side: s.side || 0, n: s.n || 0
         };
       }),
       flash: a.flash || 0,
@@ -632,9 +749,11 @@ var TKArmada = (function () {
 
   function fire(run, who, x, z, hd, targetId, tx, tz, dmg, sideSign, reach) {
     var m = muzzle(x, z, hd, tx, tz, sideSign, reach);
-    run.armada.shots.push({
+    var a = run.armada;
+    a.shotN = (a.shotN || 0) + 1;
+    a.shots.push({
       x0: m.x, z0: m.z, x1: tx, z1: tz, t: 0, dur: 0.52,
-      dmg: dmg, who: who, target: targetId, done: false, hit: false, side: m.side
+      dmg: dmg, who: who, target: targetId, done: false, hit: false, side: m.side, n: a.shotN
     });
     run.events.push({ type: 'cannon', who: who, x: m.x, z: m.z, tx: tx, tz: tz });
   }
@@ -979,6 +1098,7 @@ var TKArmada = (function () {
     if (a.playerFlash > 0) a.playerFlash -= dt;
     if (a.shake > 0) a.shake -= dt;
     moveEchoes(run);
+    layEchoWakes(run);
     moveGuns(run, dt);
     broadsides(run, dt);
     stepShots(run, dt);
@@ -1081,6 +1201,7 @@ var TKArmada = (function () {
     attach: attach,
     pre: pre,
     post: post,
+    wakeBoost: wakeBoost,
     endLoop: endLoop,
     forceLoopEnd: forceLoopEnd,
     reset: reset,

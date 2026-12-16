@@ -82,6 +82,7 @@ function publish(run){
   st.engineTier=run.tiers.engine;
   st.hullTier=run.tiers.hull;
   st.boosting=run.boostT>0;
+  st.wakeK=run.wakeK||0;
   st.cap=run.cap;
 }
 
@@ -162,6 +163,9 @@ function create(level,core,saved){
     boostT:0,
     boostCd:0,
     boostHeld:false,
+    wakeT:0,
+    wakeK:0,
+    wakeOn:false,
     chain:1,
     chainStep:0,
     chainT:0,
@@ -597,9 +601,13 @@ function drive(run,input,dt,core){
   if(run.scraping&&!was)run.events.push({type:'scrape'});
 
   var boosting=run.boostT>0;
-  // A raised cap the hull accelerates into. No speed kick, so the burst stays steerable.
-  var cap=run.maxSp*(boosting?1.22:1);
-  var accel=run.accel*(boosting?1.45:1);
+  // Golden wake boost: +35% max speed while wakeK is 1, easing with wakeK.
+  // Surge stays its own multiplier. Echo lanes do not stack on each other.
+  var wakeK=run.wakeK||0;
+  if(wakeK<0)wakeK=0;
+  if(wakeK>1)wakeK=1;
+  var cap=run.maxSp*(boosting?1.22:1)*(1+0.35*wakeK);
+  var accel=run.accel*(boosting?1.45:1)*(1+0.2*wakeK);
   var reverseCap=cap*0.34;
   var target,rate;
   if(throttle>0.04){
@@ -759,6 +767,7 @@ function step(run,input,dt,core,level){
   }
   if(window.TKLoop)TKLoop.pre(run,level);
   if(window.TKArmada)TKArmada.pre(run,level);
+  if(window.TKArmada&&TKArmada.wakeBoost)TKArmada.wakeBoost(run,dt);
   boost(run,input,dt);
   var sub=dt*0.5;
   drive(run,input,sub,core);

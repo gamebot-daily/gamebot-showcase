@@ -1,9 +1,10 @@
-/* Tidekeeper 3D bay (tk-gfx1).
+/* Tidekeeper 3D bay (tk-gfx2).
    The sim owns the tide plane. This view samples it into the terrain and the
    water, locks the hull to that surface, and follows the boat you steer.
    Props sit on the drawn terrain triangles, not the analytical height.
    As the sun drops toward the low end of the day, the key light warms and
    the horizon fog goes orange-gold. Deep water stays at least as bright.
+   Wakes, splash crowns, muzzle smoke, and boost sparkles are pooled.
    st.pieces stays empty. */
 import * as THREE from 'three';
 
@@ -121,6 +122,86 @@ const MOODS = {
   }
 };
 
+function makeSoftPoints(count, map) {
+  const geo = new THREE.BufferGeometry();
+  const pos = new Float32Array(count * 3);
+  const col = new Float32Array(count * 3);
+  const size = new Float32Array(count);
+  const alpha = new Float32Array(count);
+  for (let i = 0; i < count; i++) pos[i * 3 + 1] = -80;
+  const posA = new THREE.BufferAttribute(pos, 3);
+  const colA = new THREE.BufferAttribute(col, 3);
+  const sizeA = new THREE.BufferAttribute(size, 1);
+  const alphaA = new THREE.BufferAttribute(alpha, 1);
+  posA.setUsage(THREE.DynamicDrawUsage);
+  colA.setUsage(THREE.DynamicDrawUsage);
+  sizeA.setUsage(THREE.DynamicDrawUsage);
+  alphaA.setUsage(THREE.DynamicDrawUsage);
+  geo.setAttribute('position', posA);
+  geo.setAttribute('aColor', colA);
+  geo.setAttribute('aSize', sizeA);
+  geo.setAttribute('aAlpha', alphaA);
+  const mat = new THREE.ShaderMaterial({
+    uniforms: { uMap: { value: map } },
+    vertexShader: [
+      'attribute float aSize;',
+      'attribute float aAlpha;',
+      'attribute vec3 aColor;',
+      'varying float vAlpha;',
+      'varying vec3 vColor;',
+      'void main() {',
+      '  vColor = aColor;',
+      '  vAlpha = aAlpha;',
+      '  vec4 mv = modelViewMatrix * vec4(position, 1.0);',
+      '  gl_PointSize = clamp(aSize * 520.0 / max(8.0, -mv.z), 0.0, 64.0);',
+      '  gl_Position = projectionMatrix * mv;',
+      '}'
+    ].join('\n'),
+    fragmentShader: [
+      'uniform sampler2D uMap;',
+      'varying float vAlpha;',
+      'varying vec3 vColor;',
+      'void main() {',
+      '  float a = texture2D(uMap, gl_PointCoord).a * vAlpha;',
+      '  if (a < 0.04) discard;',
+      '  gl_FragColor = vec4(vColor, a);',
+      '}'
+    ].join('\n'),
+    transparent: true,
+    depthWrite: false,
+    toneMapped: false
+  });
+  const pts = new THREE.Points(geo, mat);
+  pts.frustumCulled = false;
+  pts.renderOrder = 4;
+  return { pts: pts, pos: pos, col: col, size: size, alpha: alpha, posA: posA, colA: colA, sizeA: sizeA, alphaA: alphaA, n: count };
+}
+
+function touchCloud(cloud) {
+  cloud.posA.needsUpdate = true;
+  cloud.colA.needsUpdate = true;
+  cloud.sizeA.needsUpdate = true;
+  cloud.alphaA.needsUpdate = true;
+}
+
+function hidePoint(cloud, i) {
+  cloud.alpha[i] = 0;
+  cloud.size[i] = 0;
+  cloud.pos[i * 3 + 1] = -80;
+}
+
+function showPoint(cloud, i, x, y, z, r, g, b, size, a) {
+  const p = i * 3;
+  cloud.pos[p] = x;
+  cloud.pos[p + 1] = y;
+  cloud.pos[p + 2] = z;
+  cloud.col[p] = r;
+  cloud.col[p + 1] = g;
+  cloud.col[p + 2] = b;
+  cloud.size[i] = size;
+  cloud.alpha[i] = a;
+}
+
 export function createView(canvas, core) {
   const picked = pickGfxTier();
   gfxState.tier = picked.tier;
@@ -234,6 +315,25 @@ export function createView(canvas, core) {
   let viewHpx = 1;
   const fpsMarks = [];
   const lootMeshes = new Map();
+  const fxMap = glowTexture(255, 255, 255);
+  const wakeCloud = makeSoftPoints(192, fxMap);
+  const dropCloud = makeSoftPoints(80, fxMap);
+  const smokeCloud = makeSoftPoints(20, fxMap);
+  const sparkCloud = makeSoftPoints(12, fxMap);
+  wakeCloud.pts.renderOrder = 4;
+  dropCloud.pts.renderOrder = 5;
+  smokeCloud.pts.renderOrder = 5;
+  sparkCloud.pts.renderOrder = 6;
+  scene.add(wakeCloud.pts, dropCloud.pts, smokeCloud.pts, sparkCloud.pts);
+  const wakeSlots = [];
+  const smokeSlots = [];
+  const sparkSlots = [];
+  const tracks = [];
+  for (let i = 0; i < 192; i++) wakeSlots.push({ on: false, age: 10, x: 0, z: 0, kind: 0 });
+  for (let i = 0; i < 20; i++) smokeSlots.push({ on: false, age: 10, x: 0, z: 0, dx: 0, dz: 0, n: 0 });
+  for (let i = 0; i < 12; i++) sparkSlots.push({ on: false, age: (i / 12) * 0.5, x: 0, z: 0, y: 0, dx: 0, dz: 0 });
+  for (let i = 0; i < 14; i++) tracks.push({ x: 0, z: 0, hd: 0, seen: false });
+  let wakeCursor = 0;
 
   function sampleSim(st, x, z, out) {
     const ix = Math.max(0.04, Math.min(WORLD_W - 0.04, x));
@@ -562,6 +662,7 @@ export function createView(canvas, core) {
     cam.zoomGoal = null;
     cam.zoomT = 0;
     cam.followBase = 0;
+    cam.boostZoom = 1;
     disposeProps();
     lootMeshes.clear();
     terrainMoved = false;
@@ -589,6 +690,7 @@ export function createView(canvas, core) {
     gulls.forEach((g) => props.add(g));
     refreshTerrain(st);
     refreshWater(st);
+    resetFxMotion();
     built = true;
   }
 
@@ -888,6 +990,11 @@ export function createView(canvas, core) {
         cam.zoomDist = cam.zoomFrom + (cam.zoomGoal - cam.zoomFrom) * e;
       }
       cam.followDist = cam.zoomDist;
+      const wantZoom = 1 + 0.05 * Math.max(0, Math.min(1, (st && st.wakeK) || 0));
+      if (cam.boostZoom == null) cam.boostZoom = 1;
+      const bk = dt > 0 ? 1 - Math.exp(-6 * Math.min(0.05, dt)) : 1;
+      cam.boostZoom += (wantZoom - cam.boostZoom) * bk;
+      cam.followDist = Math.min(cam.followBase * 1.47, cam.zoomDist * cam.boostZoom);
     }
     const dist = cam.followDist || 33;
     const pitch = cam.followPitch || 0.48;
@@ -1030,6 +1137,278 @@ export function createView(canvas, core) {
     }
   }
 
+  function resetFxMotion() {
+    wakeCursor = 0;
+    for (let i = 0; i < tracks.length; i++) tracks[i].seen = false;
+    for (let i = 0; i < wakeSlots.length; i++) {
+      wakeSlots[i].on = false;
+      wakeSlots[i].age = 10;
+      hidePoint(wakeCloud, i);
+    }
+    for (let i = 0; i < smokeSlots.length; i++) {
+      smokeSlots[i].on = false;
+      smokeSlots[i].age = 10;
+      smokeSlots[i].n = 0;
+      hidePoint(smokeCloud, i);
+    }
+    for (let i = 0; i < sparkSlots.length; i++) {
+      sparkSlots[i].on = false;
+      sparkSlots[i].age = (i / sparkSlots.length) * 0.5;
+      hidePoint(sparkCloud, i);
+    }
+    for (let i = 0; i < dropCloud.n; i++) hidePoint(dropCloud, i);
+    touchCloud(wakeCloud);
+    touchCloud(dropCloud);
+    touchCloud(smokeCloud);
+    touchCloud(sparkCloud);
+  }
+
+  function emitWake(x, z, kind) {
+    const cap = gfxState.tier === 'low' ? 96 : wakeSlots.length;
+    if (wakeCursor >= cap) wakeCursor = 0;
+    const w = wakeSlots[wakeCursor];
+    wakeCursor = (wakeCursor + 1) % cap;
+    w.on = true;
+    w.age = 0;
+    w.x = x;
+    w.z = z;
+    w.kind = kind;
+  }
+
+  function trackCraft(slot, x, z, hd, kind, alive, dt) {
+    const t = tracks[slot];
+    if (!alive) { t.seen = false; return; }
+    if (!t.seen) {
+      t.seen = true;
+      t.x = x;
+      t.z = z;
+      t.hd = hd;
+      return;
+    }
+    const dx = x - t.x;
+    const dz = z - t.z;
+    const dist = Math.hypot(dx, dz);
+    const sp = dt > 1e-4 ? dist / Math.max(dt, 1e-4) : 0;
+    if (dist >= 7 || sp <= 0.45) {
+      t.x = x;
+      t.z = z;
+      t.hd = hd;
+      return;
+    }
+    if (dist < 1.15) return;
+    const fx = Math.sin(hd);
+    const fz = Math.cos(hd);
+    let steps = (dist / 1.15) | 0;
+    if (steps < 1) steps = 1;
+    if (steps > 4) steps = 4;
+    for (let s = 1; s <= steps; s++) {
+      const u = s / steps;
+      emitWake(t.x + dx * u - fx * 1.15, t.z + dz * u - fz * 1.15, kind);
+    }
+    t.x = x;
+    t.z = z;
+    t.hd = hd;
+  }
+
+  function hullNear(x, z, px, pz) {
+    const dx = px - x;
+    const dz = pz - z;
+    return dx * dx + dz * dz <= 6.76;
+  }
+
+  function impactOnHull(x, z, view, px, pz) {
+    if (px != null && hullNear(x, z, px, pz)) return true;
+    const echoes = view && view.echoes;
+    const echoN = echoes ? echoes.length : 0;
+    for (let i = 0; i < echoN; i++) {
+      const e = echoes[i];
+      if (!e || e.sunk) continue;
+      if (hullNear(x, z, e.x, e.z)) return true;
+    }
+    const guns = view && view.guns;
+    const gunN = guns ? guns.length : 0;
+    for (let i = 0; i < gunN; i++) {
+      const g = guns[i];
+      if (!g || !g.alive) continue;
+      if (hullNear(x, z, g.x, g.z)) return true;
+    }
+    return false;
+  }
+
+  function takeSmoke(shot) {
+    const cap = gfxState.tier === 'low' ? 10 : smokeSlots.length;
+    const id = shot.n || 0;
+    if (!id) return null;
+    for (let i = 0; i < cap; i++) if (smokeSlots[i].n === id) return null;
+    let slot = null;
+    let oldest = -1;
+    for (let i = 0; i < cap; i++) {
+      const s = smokeSlots[i];
+      if (!s.on) return s;
+      if (s.age > oldest) { oldest = s.age; slot = s; }
+    }
+    return slot;
+  }
+
+  function placeSpark(s, i, x, z, y, hd) {
+    const side = (i % 2 ? 1 : -1) * (0.16 + (i % 3) * 0.12);
+    const fx = Math.sin(hd);
+    const fz = Math.cos(hd);
+    const rx = -fz;
+    const rz = fx;
+    s.on = true;
+    s.age = 0;
+    s.x = x - fx * 1.3 + rx * side;
+    s.z = z - fz * 1.3 + rz * side;
+    s.y = y + 0.2 + (i % 4) * 0.1;
+    s.dx = -fx * 1.7 + rx * side * 0.35;
+    s.dz = -fz * 1.7 + rz * side * 0.35;
+  }
+
+  function syncGfxFx(st, time, dt) {
+    const step = dt > 0 ? dt : 0;
+    const view = st && st.heistView;
+    const b = st && st.boats && st.boats[0];
+    const wakeK = (st && st.wakeK) || 0;
+    const px = b ? b.x : 0;
+    const pz = b ? b.y : 0;
+    if (b) trackCraft(0, b.x, b.y, b.hd || 0, wakeK > 0.12 ? 3 : 0, true, step);
+    else trackCraft(0, 0, 0, 0, 0, false, step);
+    const echoes = view && view.echoes;
+    for (let i = 0; i < 8; i++) {
+      const e = echoes && echoes[i];
+      if (e && !e.sunk) trackCraft(1 + i, e.x, e.z, e.hd || 0, 1, true, step);
+      else trackCraft(1 + i, 0, 0, 0, 1, false, step);
+    }
+    const guns = view && view.guns;
+    for (let i = 0; i < 5; i++) {
+      const g = guns && guns[i];
+      if (g && g.alive) trackCraft(9 + i, g.x, g.z, g.hd || 0, 2, true, step);
+      else trackCraft(9 + i, 0, 0, 0, 2, false, step);
+    }
+    const wakeCap = gfxState.tier === 'low' ? 96 : wakeSlots.length;
+    for (let i = 0; i < wakeSlots.length; i++) {
+      const w = wakeSlots[i];
+      if (i >= wakeCap) w.on = false;
+      if (!w.on) { hidePoint(wakeCloud, i); continue; }
+      w.age += step;
+      if (w.age >= 2.5) { w.on = false; hidePoint(wakeCloud, i); continue; }
+      let a = 1 - w.age / 2.5;
+      let r = 0.95;
+      let g = 0.97;
+      let bl = 1;
+      let size = 3.05;
+      if (w.kind === 1) {
+        r = 1; g = 0.84; bl = 0.38; size = 2.75; a *= 0.62;
+        if (b) {
+          const d = Math.hypot(w.x - px, w.z - pz);
+          const near = d <= 5.5 ? 1 : d >= 8.4 ? 0 : (8.4 - d) / 2.9;
+          a *= 1 - near * 0.75;
+        }
+      } else if (w.kind === 3) {
+        r = 1; g = 0.76; bl = 0.18; size = 4.6; a *= 0.96;
+      } else a *= 0.82;
+      showPoint(wakeCloud, i, w.x, visualWaterY(w.x, w.z, time, st.L) + 0.12, w.z, r, g, bl, size, a);
+    }
+    const smokeCap = gfxState.tier === 'low' ? 10 : smokeSlots.length;
+    const shots = (view && view.shots) || null;
+    const shotN = shots ? shots.length : 0;
+    for (let i = 0; i < shotN; i++) {
+      const shot = shots[i];
+      if (!shot || shot.done || !(shot.t < 0.5)) continue;
+      const slot = takeSmoke(shot);
+      if (!slot) continue;
+      const dx = shot.x1 - shot.x0;
+      const dz = shot.z1 - shot.z0;
+      const len = Math.hypot(dx, dz) || 1;
+      slot.on = true;
+      slot.n = shot.n || 0;
+      slot.age = 0;
+      slot.x = shot.x0;
+      slot.z = shot.z0;
+      slot.dx = (dx / len) * 0.65;
+      slot.dz = (dz / len) * 0.65;
+    }
+    for (let i = 0; i < smokeSlots.length; i++) {
+      const s = smokeSlots[i];
+      if (i >= smokeCap) { s.on = false; s.n = 0; }
+      if (!s.on) { hidePoint(smokeCloud, i); continue; }
+      s.age += step;
+      if (s.age >= 1.2) { s.on = false; s.n = 0; hidePoint(smokeCloud, i); continue; }
+      const k = s.age / 1.2;
+      const x = s.x + s.dx * s.age;
+      const z = s.z + s.dz * s.age;
+      showPoint(smokeCloud, i, x, visualWaterY(x, z, time, st.L) + 0.85 + s.age * 1.55, z, 0.86, 0.88, 0.9, 1.7 + k * 2.3, (1 - k) * 0.8);
+    }
+    const dropN = gfxState.tier === 'low' ? 3 : 5;
+    const rings = heistKit && heistKit.splashes;
+    for (let i = 0; i < 16; i++) {
+      const shot = shots && shots[i];
+      const ring = rings && rings[i];
+      if (ring) ring.visible = false;
+      if (!shot || !shot.done) {
+        for (let d = 0; d < 5; d++) hidePoint(dropCloud, i * 5 + d);
+        continue;
+      }
+      const k = Math.min(1, (shot.t - shot.dur) / 0.48);
+      const hx = shot.x1;
+      const hz = shot.z1;
+      const wy = visualWaterY(hx, hz, time, st.L);
+      const onHull = impactOnHull(hx, hz, view, b ? b.x : null, b ? b.y : null);
+      if (!onHull && ring) {
+        ring.visible = true;
+        ring.position.set(hx, wy + 0.08, hz);
+        ring.scale.setScalar(0.55 + k * 2.15);
+        if (ring.material) ring.material.opacity = 0.85 * (1 - k);
+      }
+      for (let d = 0; d < 5; d++) {
+        const idx = i * 5 + d;
+        if (d >= dropN) { hidePoint(dropCloud, idx); continue; }
+        const ang = (d / dropN) * Math.PI * 2 + (onHull ? 0.35 : 0);
+        const spread = (onHull ? 0.12 : 0.22) + k * (onHull ? 1.15 : 1.55);
+        const rise = Math.sin(k * Math.PI);
+        const wood = onHull && (d % 3) !== 2;
+        const spark = onHull && !wood;
+        const y = wy + (onHull ? 0.5 : 0.16) + rise * (spark ? 1.35 : (onHull ? 0.95 : 1.45));
+        showPoint(
+          dropCloud, idx,
+          hx + Math.cos(ang) * spread, y, hz + Math.sin(ang) * spread,
+          wood ? 0.72 : (spark ? 1 : 0.9),
+          wood ? 0.4 : (spark ? 0.8 : 0.96),
+          wood ? 0.18 : (spark ? 0.26 : 1),
+          wood ? 1.15 : 1.4,
+          (1 - k) * 0.9
+        );
+      }
+    }
+    const sparkCap = gfxState.tier === 'low' ? 6 : sparkSlots.length;
+    const boosted = wakeK > 0.04 && boat && b;
+    let shd = 0;
+    let sx = 0;
+    let sz = 0;
+    let sy = 0;
+    if (boosted) {
+      shd = boat.rotation.y || 0;
+      sx = boat.position.x;
+      sz = boat.position.z;
+      sy = boat.position.y + 0.15;
+    }
+    for (let i = 0; i < sparkSlots.length; i++) {
+      const s = sparkSlots[i];
+      if (i >= sparkCap || !boosted) { s.on = false; hidePoint(sparkCloud, i); continue; }
+      s.age += step;
+      if (!s.on || s.age > 0.5) placeSpark(s, i, sx, sz, sy, shd);
+      s.x += s.dx * step;
+      s.z += s.dz * step;
+      s.y += step * 0.7;
+      showPoint(sparkCloud, i, s.x, s.y, s.z, 1, 0.84, 0.28, 1.45, (1 - s.age / 0.5) * Math.min(1, wakeK) * 0.92);
+    }
+    touchCloud(wakeCloud);
+    touchCloud(dropCloud);
+    touchCloud(smokeCloud);
+    touchCloud(sparkCloud);
+  }
+
   function update(st, level, time, dt) {
     if (!built) return;
     projCacheReady = false;
@@ -1121,6 +1500,7 @@ export function createView(canvas, core) {
       wSh.uniforms.uHorizon.value.copy(horizon);
       wSh.uniforms.uZenith.value.copy(sky.zenith);
       if (wSh.uniforms.uRipple) wSh.uniforms.uRipple.value = gfxState.tier === 'low' ? 0 : 1;
+      if (wSh.uniforms.uWakeGold) wSh.uniforms.uWakeGold.value = st.wakeK || 0;
       if (wSh.uniforms.uShallow) {
         wSh.uniforms.uShallow.value.set(mood.shallow[0], mood.shallow[1], mood.shallow[2]);
         wSh.uniforms.uDeep.value.set(mood.deep[0], mood.deep[1], mood.deep[2]);
@@ -1297,6 +1677,7 @@ export function createView(canvas, core) {
     if (sailMode) syncLoot(st, time, dt);
     syncFoam(st, time);
     syncHeist(st, time, dt);
+    syncGfxFx(st, time, dt);
     syncProjectionCache();
   }
 
@@ -1317,6 +1698,13 @@ export function createView(canvas, core) {
     foam.position.set(x, y, z);
     foam.rotation.y = boat.rotation.y;
     foam.visible = true;
+    const k = (st && st.wakeK) || 0;
+    foam.scale.setScalar((BOAT_SCALE / 1.22) * (1 + k * 0.5));
+    const kids = foam.children;
+    for (let i = 0; i < kids.length; i++) {
+      const m = kids[i].material;
+      if (m && m.color) m.color.setHex(k > 0.04 ? 0xffd15a : (i === 0 ? 0xffffff : 0xf7fbff));
+    }
   }
 
   function syncHeist(st, time, dt) {
@@ -1368,12 +1756,24 @@ export function createView(canvas, core) {
       const pulseK = pulse ? 0.55 + 0.45 * (view.echoPulse / 0.42) : 0;
       slot.boat.traverse((o) => {
         if (o.isSprite && o.material) {
-          const halo = (echo.sunk ? 0.2 : 0.85) * opacity;
-          o.material.opacity = pulse ? Math.min(1, halo + pulseK * 0.35) : halo;
-          o.renderOrder = faded ? -1 : 4;
+          const role = o.userData && o.userData.role;
+          let base = echo.sunk ? 0.2 : 0.85;
+          if (role === 'halo') base = echo.sunk ? 0.28 : 1;
+          else if (role === 'water') base = echo.sunk ? 0.1 : 0.58;
+          const halo = base * opacity;
+          const hot = pulse && role === 'halo';
+          o.material.opacity = hot ? Math.min(1, halo + pulseK * 0.4) : halo;
+          o.renderOrder = faded ? -1 : (role === 'water' ? 3 : 4);
           return;
         }
         if (!o.isMesh || !o.material) return;
+        if (o.userData && o.userData.role === 'rim') {
+          o.material.transparent = true;
+          o.material.opacity = (echo.sunk ? 0.16 : 0.92) * opacity;
+          o.material.depthWrite = false;
+          o.renderOrder = faded ? -1 : 2;
+          return;
+        }
         if (o.material.emissive) o.material.emissiveIntensity = (echo.sunk ? 0.08 : 0.72) * (faded ? 0.4 : 1);
         if (o.material.transparent !== faded) {
           o.material.transparent = faded;
@@ -1455,13 +1855,7 @@ export function createView(canvas, core) {
         flash.position.set(shot.x0, visualWaterY(shot.x0, shot.z0, time, st.L) + 0.85, shot.z0);
         flash.scale.setScalar(broad ? (4.2 + u * 6) : (1.4 + u * 6));
       }
-      splash.visible = !!shot.done;
-      if (shot.done) {
-        const k = Math.min(1, (shot.t - shot.dur) / 0.42);
-        splash.position.set(shot.x1, visualWaterY(shot.x1, shot.z1, time, st.L) + 0.08, shot.z1);
-        splash.scale.setScalar(0.6 + k * 2.4);
-        splash.material.opacity = 0.85 * (1 - k);
-      }
+      splash.visible = false;
     }
   }
 
@@ -2452,7 +2846,7 @@ function buildWater() {
   mat.polygonOffset = true;
   mat.polygonOffsetFactor = -1;
   mat.polygonOffsetUnits = -2;
-  mat.customProgramCacheKey = function () { return 'tk-water-gfx1'; };
+  mat.customProgramCacheKey = function () { return 'tk-water-gfx2'; };
   mat.onBeforeCompile = function (shader) {
     shader.uniforms.uTime = { value: 0 };
     shader.uniforms.uSunDir = { value: new THREE.Vector3(0.2, 0.8, 0.3) };
@@ -2476,6 +2870,7 @@ function buildWater() {
     shader.uniforms.uDeepNight = { value: new THREE.Vector3(0.12, 0.24, 0.42) };
     shader.uniforms.uFoam = { value: 1 };
     shader.uniforms.uRipple = { value: gfxState.tier === 'low' ? 0 : 1 };
+    shader.uniforms.uWakeGold = { value: 0 };
     shader.vertexShader = [
       'attribute float aDepth;',
       'attribute vec2 aVel;',
@@ -2543,6 +2938,7 @@ function buildWater() {
       'uniform vec3 uDeepNight;',
       'uniform float uFoam;',
       'uniform float uRipple;',
+      'uniform float uWakeGold;',
       'vec3 tkLin(vec3 c){ return pow(max(c, vec3(0.0)), vec3(2.2)); }',
       ''
     ].join('\n') + shader.fragmentShader;
@@ -2652,11 +3048,12 @@ function buildWater() {
         '    vec2 bp = vWPos.xz - uBoat;',
         '    float a = dot(bp, uBoatDir);',
         '    float c = abs(bp.x * uBoatDir.y - bp.y * uBoatDir.x);',
-        '    float reach = mix(8.0, 20.0, smoothstep(0.6, 14.0, uBoatSpeed));',
+        '    float reach = mix(8.0, 22.0, smoothstep(0.6, 14.0, uBoatSpeed));',
+        '    float wk = 1.0 + uWakeGold * 0.7;',
         '    if (a < -0.15 && a > -reach) {',
-        '      float widen = 0.16 + (-a) * 0.19;',
+        '      float widen = (0.16 + (-a) * 0.19) * wk;',
         '      float band = abs(c - widen);',
-        '      wake = smoothstep(0.28, 0.0, band);',
+        '      wake = smoothstep(0.28 * wk, 0.0, band);',
         '      wake *= smoothstep(0.0, -0.55, a) * smoothstep(-reach, -reach + 3.2, a);',
         '      float keel = smoothstep(0.55, 0.0, c) * smoothstep(-0.15, -1.1, a) * smoothstep(-reach, -reach * 0.45, a);',
         '      wake = max(wake, keel * 0.85);',
@@ -2665,6 +3062,7 @@ function buildWater() {
         '  }',
         '  float white = clamp((foam * mix(0.92, 1.16, uStarAmt) + streak * mix(0.8, 1.2, uStarAmt)) * uFoam + wake, 0.0, 1.0);',
         '  vec3 foamCol = mix(vec3(0.88, 0.94, 0.98), vec3(0.97, 0.98, 1.0), uStarAmt);',
+        '  foamCol = mix(foamCol, vec3(1.0, 0.78, 0.22), uWakeGold * smoothstep(0.05, 0.5, wake));',
         '  outgoingLight = mix(outgoingLight, foamCol, white);',
         '  float tkFar = smoothstep(42.0, 128.0, distance(vWPos.xz, uCamXZ));',
         '  outgoingLight = mix(outgoingLight, uHorizon, tkFar * 0.2 * (1.0 - white));',
@@ -3020,15 +3418,17 @@ function makeHeistKit(def, st, seat) {
     const boat = makeBoat('echo');
     tintEcho(boat);
     const halo = new THREE.Sprite(new THREE.SpriteMaterial({
-      map: glowTexture(255, 196, 80),
+      map: glowTexture(255, 228, 140),
       transparent: true,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
-      opacity: 0.85
+      opacity: 1
     }));
-    halo.position.set(0, 3.4, 0);
-    halo.scale.set(4.5, 4.5, 4.5);
+    halo.userData.role = 'halo';
+    halo.position.set(0, 3.5, 0);
+    halo.scale.set(7.4, 7.4, 7.4);
     boat.add(halo);
+    dressEcho(boat);
     const dots = makeDots();
     const bar = makeBar(0xf0d48a);
     boat.visible = false;
@@ -3114,15 +3514,25 @@ function puffSmoke(group, view, time) {
   let smoke = group.userData.smoke;
   if (!smoke) {
     smoke = new THREE.Group();
+    const lightMap = glowTexture(244, 246, 248);
+    const shadeMap = glowTexture(36, 42, 52);
     for (let i = 0; i < 4; i++) {
-      const s = new THREE.Sprite(new THREE.SpriteMaterial({
-        map: glowTexture(72, 70, 66),
+      const shade = new THREE.Sprite(new THREE.SpriteMaterial({
+        map: shadeMap,
         transparent: true,
         depthWrite: false,
         opacity: 0
       }));
-      s.userData.phase = i * 0.27;
-      smoke.add(s);
+      shade.userData.phase = i * 0.27;
+      const puff = new THREE.Sprite(new THREE.SpriteMaterial({
+        map: lightMap,
+        transparent: true,
+        depthWrite: false,
+        opacity: 0
+      }));
+      puff.userData.phase = i * 0.27;
+      smoke.add(shade);
+      smoke.add(puff);
     }
     group.add(smoke);
     group.userData.smoke = smoke;
@@ -3132,17 +3542,69 @@ function puffSmoke(group, view, time) {
   const low = max > 0 && hp / max < 0.35 && !(view && view.playerSink > 0.2);
   smoke.visible = !!low;
   if (!low) return;
-  const kids = smoke.children;
-  const cap = gfxState.tier === 'low' ? Math.max(1, Math.floor(kids.length / 2)) : kids.length;
-  for (let i = 0; i < kids.length; i++) {
-    const s = kids[i];
-    if (i >= cap) { s.visible = false; continue; }
-    s.visible = true;
-    const p = (time * 0.55 + s.userData.phase) % 1;
-    s.position.set((i - 1.5) * 0.22, 0.7 + p * 1.7, -0.15);
-    s.material.opacity = (1 - p) * 0.72;
-    s.scale.setScalar(0.9 + p * 1.8);
+  const pairs = gfxState.tier === 'low' ? 2 : 4;
+  for (let i = 0; i < 4; i++) {
+    const shade = smoke.children[i * 2];
+    const puff = smoke.children[i * 2 + 1];
+    if (i >= pairs) { shade.visible = false; puff.visible = false; continue; }
+    shade.visible = true;
+    puff.visible = true;
+    const p = (time * 0.42 + shade.userData.phase) % 1;
+    const y = 0.85 + p * 3.9;
+    const spread = (i - 1.5) * 0.62;
+    shade.position.set(spread * 1.15, y - 0.35, -0.05);
+    puff.position.set(spread, y, 0.05);
+    shade.material.opacity = (1 - p) * 0.55;
+    puff.material.opacity = (1 - p) * 0.92;
+    shade.scale.setScalar(2.8 + p * 3.6);
+    puff.scale.setScalar(2.1 + p * 3.3);
   }
+}
+
+function dressEcho(boat) {
+  const hull = boat.userData.hull;
+  if (hull && hull.geometry) {
+    const rim = new THREE.Mesh(hull.geometry, new THREE.MeshBasicMaterial({
+      color: 0xfff3c0,
+      side: THREE.BackSide,
+      transparent: true,
+      opacity: 0.92,
+      depthWrite: false,
+      toneMapped: false
+    }));
+    rim.scale.set(1.055, 1.03, 1.045);
+    rim.userData.role = 'rim';
+    rim.renderOrder = 2;
+    boat.add(rim);
+  }
+  const sail = boat.userData.sail;
+  if (sail && sail.geometry) {
+    const rim = new THREE.Mesh(sail.geometry, new THREE.MeshBasicMaterial({
+      color: 0xffe7a0,
+      side: THREE.DoubleSide,
+      transparent: true,
+      opacity: 0.9,
+      depthWrite: false,
+      toneMapped: false
+    }));
+    rim.scale.set(1.08, 1.06, 1.08);
+    rim.position.set(0, 0, -0.04);
+    rim.userData.role = 'rim';
+    rim.renderOrder = 2;
+    sail.add(rim);
+  }
+  const water = new THREE.Sprite(new THREE.SpriteMaterial({
+    map: glowTexture(255, 196, 80),
+    transparent: true,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    opacity: 0.58
+  }));
+  water.userData.role = 'water';
+  water.position.set(0, -0.55, 0);
+  water.scale.set(9.4, 9.4, 1);
+  water.renderOrder = 3;
+  boat.add(water);
 }
 
 function makeBoat(kind) {

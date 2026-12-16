@@ -1,6 +1,6 @@
 /* Tidekeeper sailing. sim.js holds the tide plane, scene.js draws the bay,
    sail.js drives the boat, the hold, and the yard. */
-import { createView } from './scene.js?v=tk-gfx1';
+import { createView } from './scene.js?v=tk-gfx2';
 
 const core = window.TKCore;
 const levels = window.TK_LEVELS;
@@ -345,6 +345,8 @@ function handleEvents(events) {
       audio.tide();
     } else if (ev.type === 'lastTide') {
       showToast('Last tide', 1.6);
+    } else if (ev.type === 'wakeBoost') {
+      audio.whoosh();
     }
   }
 }
@@ -1237,7 +1239,7 @@ function hudAudit() {
 }
 
 window.TK = {
-  version: 'tk-gfx1',
+  version: 'tk-gfx2',
   gfxTier: () => view.gfxTier(),
   gameMode: () => gameMode,
   startHeist: () => { startHeistMode(); return TK.heist(); },
@@ -1328,7 +1330,10 @@ window.TK = {
       x: it.x, z: it.z, beacon: !!it.beaconOn
     };
   },
-  boost: () => ({ t: run.boostT, cd: run.boostCd }),
+  // Wake boost. active while the +35% lane (including the 0.4s ease) is on.
+  // t is 1.6 inside a fresh Echo wake (1.2s hold + 0.4s ease banked), counts
+  // down after leaving, and the ease is the last 0.4s (speed scale 1+0.35*(t/0.4)).
+  boost: () => ({ active: !!(run && run.wakeOn), t: (run && run.wakeT) || 0 }),
   cues: () => audio.counts(),
   perDraft: () => run.perDraft,
   turn: () => turnRate(run.tiers.engine),
@@ -1767,7 +1772,7 @@ function makeAudio() {
       partial(freq * 2.01, when || 0, dur * 0.35, peak * 0.12, 'triangle');
     } catch (e) {}
   }
-  const counts = { tide: 0, wreck: 0, near: 0, chain: 0, cannon: 0, hit: 0, splash: 0 };
+  const counts = { tide: 0, wreck: 0, near: 0, chain: 0, cannon: 0, hit: 0, splash: 0, whoosh: 0 };
   function tone(freq, when, dur, peak, type) {
     unlock();
     if (!ac || muted) return;
@@ -1889,6 +1894,45 @@ function makeAudio() {
         o.start(t0); o.stop(t0 + 0.55); n.start(t0);
       } catch (e) {}
     },
-    counts() { return { tide: counts.tide, wreck: counts.wreck, near: counts.near, chain: counts.chain, cannon: counts.cannon, hit: counts.hit, splash: counts.splash }; }
+    whoosh() {
+      counts.whoosh++;
+      unlock();
+      if (!ac || muted) return;
+      try {
+        const t0 = ac.currentTime;
+        const o = ac.createOscillator();
+        const gn = ac.createGain();
+        const bp = ac.createBiquadFilter();
+        o.type = 'triangle';
+        o.frequency.setValueAtTime(180, t0);
+        o.frequency.exponentialRampToValueAtTime(820, t0 + 0.22);
+        bp.type = 'bandpass';
+        bp.frequency.setValueAtTime(240, t0);
+        bp.frequency.exponentialRampToValueAtTime(1600, t0 + 0.22);
+        bp.Q.value = 0.7;
+        gn.gain.setValueAtTime(0.0001, t0);
+        gn.gain.exponentialRampToValueAtTime(0.07, t0 + 0.045);
+        gn.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.28);
+        o.connect(bp);
+        bp.connect(gn);
+        gn.connect(master);
+        const len = (ac.sampleRate * 0.22) | 0;
+        const buf = ac.createBuffer(1, len, ac.sampleRate);
+        const d = buf.getChannelData(0);
+        for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / len);
+        const n = ac.createBufferSource();
+        n.buffer = buf;
+        const ng = ac.createGain();
+        ng.gain.setValueAtTime(0.0001, t0);
+        ng.gain.exponentialRampToValueAtTime(0.05, t0 + 0.04);
+        ng.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.24);
+        n.connect(ng);
+        ng.connect(bp);
+        o.start(t0);
+        o.stop(t0 + 0.32);
+        n.start(t0);
+      } catch (e) {}
+    },
+    counts() { return { tide: counts.tide, wreck: counts.wreck, near: counts.near, chain: counts.chain, cannon: counts.cannon, hit: counts.hit, splash: counts.splash, whoosh: counts.whoosh }; }
   };
 }
