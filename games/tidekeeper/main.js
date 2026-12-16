@@ -1,6 +1,6 @@
 /* Tidekeeper sailing. sim.js holds the tide plane, scene.js draws the bay,
    sail.js drives the boat, the hold, and the yard. */
-import { createView } from './scene.js?v=tk-gfx2';
+import { createView } from './scene.js?v=tk-gfx3';
 
 const core = window.TKCore;
 const levels = window.TK_LEVELS;
@@ -22,6 +22,7 @@ let cardOpen = false;
 let last = 0;
 let time = 0;
 let toastT = 0;
+let echoBannerT = 0;
 let chartSig = '';
 let paused = false;
 let surgeHeld = false;
@@ -278,6 +279,13 @@ function showToast(text, seconds) {
   $('toast').hidden = false;
   $('toast').textContent = text;
 }
+function showEchoBanner(text, seconds) {
+  echoBannerT = seconds == null ? 1.2 : seconds;
+  const el = $('echoBanner');
+  if (!el) return;
+  el.hidden = false;
+  el.textContent = text;
+}
 function handleEvents(events) {
   for (let i = 0; i < events.length; i++) {
     const ev = events[i];
@@ -340,7 +348,7 @@ function handleEvents(events) {
       openArmadaVictory(ev);
     } else if (ev.type === 'echoSpawn') {
       audio.echoSpawn();
-      showToast('Echo ' + ev.echoes, 1.2);
+      showEchoBanner('Echo ' + ev.echoes, 1.2);
     } else if (ev.type === 'tideLock') {
       audio.tide();
     } else if (ev.type === 'lastTide') {
@@ -519,6 +527,13 @@ function paintHud(dt) {
   if (toastT > 0) {
     toastT -= dt || 0;
     if (toastT <= 0) $('toast').hidden = true;
+  }
+  if (echoBannerT > 0) {
+    echoBannerT -= dt || 0;
+    if (echoBannerT <= 0) {
+      const banner = $('echoBanner');
+      if (banner) banner.hidden = true;
+    }
   }
 }
 
@@ -1206,7 +1221,7 @@ function hudLayoutCheck() {
   return { ok: !issues.length, issues: issues, mode: arm ? 'armada' : (run && run.heist ? 'heist' : 'other') };
 }
 function hudAudit() {
-  const ids = ['bayName', 'goldPill', 'holdPill', 'chainPill', 'markHud', 'tideBadge', 'loopBadge', 'hullHud', 'armadaHud', 'armadaLoop', 'mute', 'muteArmada', 'home', 'homeArmada', 'nextTide', 'redoTide', 'resetBay', 'surge', 'yard', 'hint', 'stuck', 'toast', 'again', 'close', 'reset', 'minimap'];
+  const ids = ['bayName', 'goldPill', 'holdPill', 'chainPill', 'markHud', 'tideBadge', 'loopBadge', 'hullHud', 'armadaHud', 'armadaLoop', 'mute', 'muteArmada', 'home', 'homeArmada', 'nextTide', 'redoTide', 'resetBay', 'surge', 'yard', 'hint', 'stuck', 'toast', 'echoBanner', 'again', 'close', 'reset', 'minimap'];
   const boxes = [];
   ids.forEach((id) => {
     const el = document.getElementById(id);
@@ -1239,7 +1254,7 @@ function hudAudit() {
 }
 
 window.TK = {
-  version: 'tk-gfx2',
+  version: 'tk-gfx3',
   gfxTier: () => view.gfxTier(),
   gameMode: () => gameMode,
   startHeist: () => { startHeistMode(); return TK.heist(); },

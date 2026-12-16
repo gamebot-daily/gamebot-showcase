@@ -6,7 +6,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="theme-color" content="#1a3c52">
-<meta name="tk-version" content="tk-gfx2">
+<meta name="tk-version" content="tk-gfx3">
 <title>Tidekeeper</title>
 <link rel="icon" href="data:,">
 <style>
@@ -164,7 +164,16 @@ body.heist #hint, body.heist #stuck {
 #toast {
   top: 42%; background: rgba(18, 24, 16, 0.72); color: #ffe7a8; font-weight: 700; letter-spacing: -0.02em;
 }
-#hint[hidden], #stuck[hidden], #toast[hidden] { display: none; }
+#echoBanner {
+  position: fixed; z-index: 5; left: 50%; transform: translateX(-50%);
+  top: calc(env(safe-area-inset-top) + 72px);
+  width: max-content; max-width: calc(100% - 28px); text-align: center;
+  border-radius: 999px; padding: 3px 12px; font-size: 13px; line-height: 1.15;
+  font-weight: 700; letter-spacing: -0.02em; color: #ffe7a8;
+  background: rgba(18, 24, 16, 0.72); border: 1px solid var(--line);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.18); pointer-events: none;
+}
+#hint[hidden], #stuck[hidden], #toast[hidden], #echoBanner[hidden] { display: none; }
 #yard {
   position: fixed; z-index: 5; left: 16px; bottom: calc(env(safe-area-inset-bottom) + 18px);
   transform: none; height: 48px; padding: 0 16px; border-radius: 999px;
@@ -477,6 +486,7 @@ body.armada #hudMain, body.armada #hudSub { display: none !important; }
 <div id="fx"></div>
 <div id="hurt"></div>
 <p id="toast" hidden></p>
+<p id="echoBanner" hidden>Echo 1</p>
 <div id="card" hidden>
   <div class="sheet" role="dialog" aria-label="Port yard">
     <header>
@@ -510,14 +520,14 @@ window.addEventListener('error', function (e) {
   b.textContent = 'The bay failed to start. ' + (e.message || '');
 });
 </script>
-<script src="sim.js?v=tk-gfx2"></script>
-<script src="levels.js?v=tk-gfx2"></script>
-<script src="sail.js?v=tk-gfx2"></script>
-<script src="loop.js?v=tk-gfx2"></script>
-<script src="armada.js?v=tk-gfx2"></script>
+<script src="sim.js?v=tk-gfx3"></script>
+<script src="levels.js?v=tk-gfx3"></script>
+<script src="sail.js?v=tk-gfx3"></script>
+<script src="loop.js?v=tk-gfx3"></script>
+<script src="armada.js?v=tk-gfx3"></script>
 <script type="importmap">
-{ "imports": { "three": "./vendor/three.module.min.js?v=tk-gfx2" } }
+{ "imports": { "three": "./vendor/three.module.min.js?v=tk-gfx3" } }
 </script>
-<script type="module" src="main.js?v=tk-gfx2"></script>
+<script type="module" src="main.js?v=tk-gfx3"></script>
 </body>
 </html>
