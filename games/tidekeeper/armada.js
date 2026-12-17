@@ -1,10 +1,12 @@
-/* Echo Armada (tk-armada5): 20s loops, each finished run becomes a golden Echo.
+/* Echo Armada (tk-armada6): 20s loops, each finished run becomes a golden Echo.
    Up to 8 Echoes replay together and fire port/starboard broadsides. Gunboats
-   that sink stay sunk across loops. Five gunboats spawn across three bay bands
-   on reachable water, at least one gunboat hull (6.04) apart. Band 1 hunts on
-   loop 1, bands 1–2 on loop 2, and every living gunboat from loop 3. A band 2
-   or 3 patrol wakes for the rest of the run if the player or a live Echo comes
-   within 40. Echo wakes younger than 2.5s are boost lanes for the player hull only. */
+   that sink stay sunk across loops. Level 1 spawns five gunboats; Level 2
+   (Iron Strait) spawns seven. Both use three depth bands on reachable water,
+   at least one gunboat hull (6.04) apart. Band 1 hunts on loop 1, bands 1–2
+   on loop 2, and every living gunboat from loop 3. Reload and hull come from
+   the chart (Level 1 stays 5.0/1.65/1.15 and 72 HP). A band 2 or 3 patrol
+   wakes for the rest of the run if the player or a live Echo comes within 40.
+   Echo wakes younger than 2.5s are boost lanes for the player hull only. */
 var TKArmada = (function () {
   var ECHO_HP = 78;
   var GUN_HP = 72;
@@ -424,13 +426,23 @@ var TKArmada = (function () {
     }
   }
 
-  function bandSpawnFloor(band) {
+  function bandRing(layout, band) {
+    var rings = layout && layout.bandRings;
+    if (!rings) return null;
+    return rings[(band || 1) - 1] || null;
+  }
+
+  function bandSpawnFloor(band, layout) {
+    var ring = bandRing(layout, band);
+    if (ring) return ring[0];
     if ((band || 1) >= 3) return 115;
     if (band === 2) return 70;
     return 40;
   }
 
-  function bandSpawnCeil(band) {
+  function bandSpawnCeil(band, layout) {
+    var ring = bandRing(layout, band);
+    if (ring) return ring[1];
     if ((band || 1) >= 3) return 160;
     if (band === 2) return 110;
     return 65;
@@ -457,9 +469,9 @@ var TKArmada = (function () {
     return best;
   }
 
-  function placeBandGun(run, tx, tz, band, placed) {
-    var floor = bandSpawnFloor(band);
-    var ceil = bandSpawnCeil(band);
+  function placeBandGun(run, tx, tz, band, placed, layout) {
+    var floor = bandSpawnFloor(band, layout);
+    var ceil = bandSpawnCeil(band, layout);
     var ang = Math.atan2(tx - run.port.x, tz - run.port.y);
     var pos = snapGunToWater(run, tx, tz, floor, ang);
     if (spotOk(run, pos.x, pos.z, floor, placed) && ringDist(run, pos.x, pos.z) <= ceil + 0.15) return pos;
@@ -483,14 +495,15 @@ var TKArmada = (function () {
       var band = p.band || (i === 0 ? 1 : (i < 3 ? 2 : 3));
       var tx = p.sx != null ? p.sx : p.x;
       var tz = p.sz != null ? p.sz : p.z;
-      var pos = placeBandGun(run, tx, tz, band, placed);
+      var pos = placeBandGun(run, tx, tz, band, placed, layout);
       placed.push(pos);
       var a = snapPatrolPoint(run, p.x, p.z);
       var b = snapPatrolPoint(run, p.x2, p.z2);
+      var hp = p.hp > 0 ? p.hp : GUN_HP;
       guns.push({
         x: pos.x, z: pos.z, spawnX: pos.x, spawnZ: pos.z, minRing: ring,
         band: band, woke: false,
-        hd: Math.PI, hp: GUN_HP, max: GUN_HP,
+        hd: Math.PI, hp: hp, max: hp,
         alive: true, cool: 0.35 + i * 0.14, sink: 0, ping: 0, target: null,
         route: { x: a.x, z: a.z, x2: b.x, z2: b.z, band: band }
       });
@@ -499,8 +512,11 @@ var TKArmada = (function () {
   }
 
   function makeState(layout, run) {
+    var guns = initGuns(layout, run);
     return {
       layout: layout,
+      level: layout && layout.levelNum === 2 ? 2 : 1,
+      gunTotal: guns.length,
       loop: 1,
       period: layout.period || 20,
       time: 0,
@@ -509,7 +525,7 @@ var TKArmada = (function () {
       echoes: [],
       live: [],
       shots: [],
-      guns: initGuns(layout, run),
+      guns: guns,
       won: false,
       playerHp: PLAYER_HP,
       playerMax: PLAYER_HP,
@@ -902,7 +918,13 @@ var TKArmada = (function () {
     return true;
   }
 
-  function gunCdForLoop(loop) {
+  function gunCdForLoop(loop, layout) {
+    var cd = layout && layout.gunCd;
+    if (cd && cd.length) {
+      if (loop <= 1) return cd[0];
+      if (loop === 2) return cd.length > 1 ? cd[1] : cd[0];
+      return cd.length > 2 ? cd[2] : cd[cd.length - 1];
+    }
     if (loop <= 1) return 5;
     if (loop === 2) return 1.65;
     return GUN_CD;
@@ -968,14 +990,14 @@ var TKArmada = (function () {
           g.z -= Math.cos(g.hd) * 3.4 * dt;
         }
         if (g.cool <= 0 && best < GUN_DIST && best > 2.5 && gunMayFire(run, a, target, g)) {
-          g.cool = gunCdForLoop(a.loop);
+          g.cool = gunCdForLoop(a.loop, a.layout);
           fireGun(run, gi, g, target);
         }
       } else {
         g.target = null;
         patrolGun(run, g, dt, hunting && !target ? 3.5 : 3.5, 0.9);
         if (!hunting && g.cool <= 0 && target && best < GUN_DIST && best > 2.5 && gunMayFire(run, a, target, g)) {
-          g.cool = gunCdForLoop(a.loop);
+          g.cool = gunCdForLoop(a.loop, a.layout);
           fireGun(run, gi, g, target);
         }
       }
@@ -1238,6 +1260,8 @@ var TKArmada = (function () {
     if (!a) return null;
     var mesh = run.gunMeshAudit ? run.gunMeshAudit() : null;
     return {
+      level: a.level === 2 ? 2 : 1,
+      gunTotal: a.gunTotal || a.guns.length,
       loop: a.loop,
       time: a.time,
       period: a.period,
