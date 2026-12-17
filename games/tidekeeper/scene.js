@@ -1,6 +1,7 @@
-/* Tidekeeper 3D bay (tk-armada6).
+/* Tidekeeper 3D bay (tk-armada7).
    The sim owns the tide plane. This view samples it into the terrain and the
    water, locks the hull to that surface, and follows the boat you steer.
+   Signal Beacon towers, pulse rings, and Boost Ram bursts are drawn from armada state.
    Props sit on the drawn terrain triangles, not the analytical height.
    As the sun drops toward the low end of the day, the key light warms and
    the horizon fog goes orange-gold. Deep water stays at least as bright.
@@ -1821,6 +1822,85 @@ export function createView(canvas, core) {
     }
   }
 
+  function syncBeaconKit(view, st, time) {
+    if (!heistKit || !heistKit.beacons) return;
+    const list = (view && view.beacons) || [];
+    for (let i = 0; i < heistKit.beacons.length; i++) {
+      const mesh = heistKit.beacons[i];
+      const bar = heistKit.beaconBars[i];
+      const b = list[i];
+      if (!b) {
+        mesh.visible = false;
+        if (bar) bar.visible = false;
+        continue;
+      }
+      const sink = b.alive ? 0 : Math.min(2.8, (b.sink || 0) * 0.7);
+      const y = visualWaterY(b.x, b.z, time, st.L) + 0.05 - sink;
+      const shrink = b.alive ? 1 : Math.max(0.22, 1 - sink * 0.32);
+      mesh.position.set(b.x, y, b.z);
+      mesh.scale.setScalar(shrink);
+      mesh.visible = b.alive || sink < 2.6;
+      const ud = mesh.userData;
+      if (ud.debris) ud.debris.visible = !b.alive && sink < 2.6;
+      if (ud.foam && ud.foam.material) {
+        ud.foam.visible = !b.alive && sink < 2.6;
+        ud.foam.material.opacity = !b.alive ? Math.max(0, 0.7 - sink * 0.22) : 0;
+      }
+      if (ud.lantern && ud.lantern.material) {
+        ud.lantern.material.emissiveIntensity = b.alive ? 1.15 + Math.sin(time * 3.2 + i) * 0.28 : 0.08;
+      }
+      if (ud.halo && ud.halo.material) {
+        ud.halo.material.opacity = b.alive ? 0.72 + Math.sin(time * 3.2 + i) * 0.12 : 0.12;
+      }
+      if (ud.pulse && ud.pulse.material) {
+        const p = b.pulseT || 0;
+        ud.pulse.visible = p > 0.02 && !!b.alive;
+        if (ud.pulse.visible) {
+          const age = Math.max(0, 1.6 - p);
+          ud.pulse.scale.set(1.4 + age * 8.5, 1.4 + age * 8.5, 1);
+          ud.pulse.material.opacity = Math.max(0, p / 1.6) * 0.78;
+          ud.pulse.material.color.setHex(i === 0 ? 0xff3048 : 0xff8a2a);
+        }
+      }
+      if (bar) {
+        bar.position.set(b.x, y + 5.1 * shrink, b.z);
+        bar.scale.x = Math.max(0.08, (b.hp / (b.max || 96)) * 1.8);
+        bar.material.color.setHex(b.hp < b.max * 0.5 ? 0xff5a4a : 0xffb35a);
+        bar.visible = !!b.alive;
+      }
+    }
+  }
+
+  function syncRamBursts(view, st, time) {
+    if (!heistKit || !heistKit.bursts) return;
+    const bursts = (view && view.bursts) || [];
+    const bits = heistKit.bursts.bits;
+    let n = 0;
+    for (let i = 0; i < bursts.length && n < bits.length; i++) {
+      const b = bursts[i];
+      const life = b.life || 0.55;
+      const u = Math.max(0, Math.min(1, (b.t || 0) / life));
+      const wood = b.kind !== 'spark';
+      const wy = visualWaterY(b.x, b.z, time, st.L);
+      for (let k = 0; k < 4 && n < bits.length; k++) {
+        const spr = bits[n++];
+        const ang = (b.spin || 0) + k * 1.57;
+        const rad = 0.35 + u * (2.1 + k * 0.4);
+        spr.position.set(
+          b.x + Math.sin(ang) * rad,
+          wy + 0.45 + u * 1.5 + (k % 2) * 0.35,
+          b.z + Math.cos(ang) * rad
+        );
+        spr.visible = true;
+        spr.material.color.setHex(wood ? (k % 2 ? 0xc47a3a : 0xf2d2a2) : (k % 2 ? 0xfff1c2 : 0xff8a3a));
+        spr.material.opacity = (1 - u) * 0.92;
+        const s = wood ? 0.7 + u * 1.7 : 0.95 + u * 2.3;
+        spr.scale.set(s, s, 1);
+      }
+    }
+    for (; n < bits.length; n++) bits[n].visible = false;
+  }
+
   function syncHeist(st, time, dt) {
     const view = st.heistView;
     if (!heistKit) return;
@@ -1968,6 +2048,8 @@ export function createView(canvas, core) {
         mesh.userData.hullMat.emissiveIntensity = view.flash > 0 ? 0.2 + view.flash * 5 : 0.16;
       }
     }
+    syncBeaconKit(view, st, time);
+    syncRamBursts(view, st, time);
     const shots = view.shots || [];
     for (let i = 0; i < heistKit.balls.length; i++) {
       const ball = heistKit.balls[i];
@@ -3518,6 +3600,104 @@ function tintGun(boat) {
   }
 }
 
+function makeBeaconMesh() {
+  const g = new THREE.Group();
+  const stone = std(0x8d93a0, 0.9);
+  const iron = std(0x2a2e34, 0.42, { metalness: 0.62 });
+  const base = solid(new THREE.CylinderGeometry(1.35, 1.7, 0.72, 6), stone);
+  base.position.y = 0.36;
+  const drum = solid(new THREE.CylinderGeometry(0.72, 0.95, 1.45, 6), stone);
+  drum.position.y = 1.35;
+  g.add(base, drum);
+  for (let i = 0; i < 4; i++) {
+    const post = solid(new THREE.BoxGeometry(0.12, 2.35, 0.12), iron);
+    const a = i * Math.PI / 2 + Math.PI / 4;
+    post.position.set(Math.cos(a) * 0.55, 2.55, Math.sin(a) * 0.55);
+    g.add(post);
+  }
+  const cap = solid(new THREE.BoxGeometry(0.95, 0.16, 0.95), iron);
+  cap.position.y = 3.78;
+  const lantern = solid(new THREE.BoxGeometry(0.62, 0.62, 0.62), new THREE.MeshStandardMaterial({
+    color: 0xff6a3a,
+    emissive: 0xff3a22,
+    emissiveIntensity: 1.25,
+    roughness: 0.32
+  }));
+  lantern.position.y = 4.2;
+  const halo = new THREE.Sprite(new THREE.SpriteMaterial({
+    map: glowTexture(255, 150, 70),
+    transparent: true,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    opacity: 0.8
+  }));
+  halo.position.y = 4.25;
+  halo.scale.set(3.2, 3.2, 1);
+  const waterHalo = new THREE.Mesh(
+    new THREE.RingGeometry(1.45, 2.15, 18),
+    new THREE.MeshBasicMaterial({
+      color: 0xff6a3a, transparent: true, opacity: 0.32, depthWrite: false,
+      side: THREE.DoubleSide, toneMapped: false
+    })
+  );
+  waterHalo.rotation.x = -Math.PI / 2;
+  waterHalo.position.y = 0.08;
+  const pulse = new THREE.Mesh(
+    new THREE.RingGeometry(0.82, 1.02, 28),
+    new THREE.MeshBasicMaterial({
+      color: 0xff3048, transparent: true, opacity: 0, depthWrite: false,
+      side: THREE.DoubleSide, blending: THREE.AdditiveBlending, toneMapped: false
+    })
+  );
+  pulse.rotation.x = -Math.PI / 2;
+  pulse.position.y = 0.14;
+  pulse.visible = false;
+  pulse.renderOrder = 4;
+  const foam = new THREE.Mesh(
+    new THREE.TorusGeometry(1.15, 0.16, 6, 14),
+    new THREE.MeshBasicMaterial({ color: 0xf4fbff, transparent: true, opacity: 0, depthWrite: false, toneMapped: false })
+  );
+  foam.rotation.x = Math.PI / 2;
+  foam.position.y = 0.12;
+  foam.visible = false;
+  const debris = new THREE.Group();
+  for (let i = 0; i < 3; i++) {
+    const chip = solid(new THREE.BoxGeometry(0.48, 0.12, 0.22), std(0x9a6a48, 0.8));
+    chip.position.set((i - 1) * 0.72, 0.1, (i - 1) * 0.28);
+    chip.rotation.y = i * 0.85;
+    debris.add(chip);
+  }
+  debris.visible = false;
+  g.add(cap, lantern, halo, waterHalo, pulse, foam, debris);
+  g.userData.lantern = lantern;
+  g.userData.halo = halo;
+  g.userData.waterHalo = waterHalo;
+  g.userData.pulse = pulse;
+  g.userData.foam = foam;
+  g.userData.debris = debris;
+  return g;
+}
+
+function makeRamBursts() {
+  const group = new THREE.Group();
+  const bits = [];
+  for (let i = 0; i < 16; i++) {
+    const spr = new THREE.Sprite(new THREE.SpriteMaterial({
+      map: glowTexture(255, 214, 150),
+      transparent: true,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      opacity: 0
+    }));
+    spr.visible = false;
+    spr.renderOrder = 6;
+    spr.frustumCulled = false;
+    group.add(spr);
+    bits.push(spr);
+  }
+  return { group: group, bits: bits };
+}
+
 function makeHeistKit(def, st, seat) {
   const group = new THREE.Group();
   const len = Math.max(2, def.gate.x1 - def.gate.x0);
@@ -3612,7 +3792,25 @@ function makeHeistKit(def, st, seat) {
     splashes.push(splash);
     flashes.push(flash);
   }
-  return { group, gate: { boom, glow }, crank, vault, echoes, guns, gunBars, gun: guns[0], gunBar: gunBars[0], balls, splashes, flashes };
+  const beacons = [];
+  const beaconBars = [];
+  const beaconSrc = def.beacons || [];
+  beaconSrc.forEach(() => {
+    const mesh = makeBeaconMesh();
+    const bar = makeBar(0xffb35a);
+    mesh.visible = false;
+    bar.visible = false;
+    group.add(mesh, bar);
+    beacons.push(mesh);
+    beaconBars.push(bar);
+  });
+  const bursts = def.ramUnlocked ? makeRamBursts() : null;
+  if (bursts) group.add(bursts.group);
+  return {
+    group, gate: { boom, glow }, crank, vault, echoes, guns, gunBars,
+    gun: guns[0], gunBar: gunBars[0], balls, splashes, flashes,
+    beacons, beaconBars, bursts
+  };
 }
 
 function kickCannons(group, shots, who) {

@@ -2,7 +2,8 @@
    Low rows are north. Water deeper than the tide reads as sea.
    Harbor Shallows fills the grid. The other three keep their original
    coasts in the northwest corner; the rest of those charts is high ground.
-   TK_ARMADA_LEVELS is separate: index 0 is Harbor Shallows, index 1 is Iron Strait. */
+   TK_ARMADA_LEVELS is separate: index 0 is Harbor Shallows, index 1 is Iron Strait,
+   index 2 is Beacon Shoals. */
 var TK_ARMADA_LEVELS;
 var TK_LEVELS=(function(){
 var C=45,R=55,N=C*R;
@@ -645,11 +646,128 @@ function ironStrait(){
   },M);
 }
 
+/* Beacon Shoals. Three stone shoals split a bright daytime bay into lanes
+   and two coves. South harbor and port match Harbor Shallows. Water in
+   every lane and cove stays at bed 1.52 so it reads deep and navigable.
+   Level 2's dark amber sun is not used here. */
+function beaconShoals(){
+  var M=emptyMap();
+  paint(M,1,43,4,48,1.52,0);
+  paint(M,0,44,0,3,12.7,0);
+  paint(M,0,0,0,54,12.6,0);
+  paint(M,44,44,0,54,12.55,0);
+  paint(M,0,44,49,54,12.45,0.04);
+  // South-west shoal, around c 13..18, r 28..33. c 17+ stays water so the
+  // west scout at (72, 126) sits in the lane beside the rock.
+  paint(M,13,16,28,32,12.45,0);
+  // South-east shoal, around c 28..33, r 27..32. c 28-29 stays water so the
+  // east scout at (118, 126) sits in the lane.
+  paint(M,30,33,27,31,12.45,0);
+  // North-center rock, around c 20..25, r 16..21. r 21 stays water so the
+  // center flanker spawn at (92, 92) is south of the stone.
+  paint(M,20,25,16,20,12.5,0);
+  paint(M,20,26,42,46,1.84,0,'harbor');
+  paint(M,21,25,41,41,1.7,0);
+  paint(M,22,25,53,54,1.15,0,'ocean');
+
+  return finish({
+    name:'Beacon Shoals',
+    title:'Beacon Shoals',
+    blurb:'A bright bay split by three shoals. Two signal beacons hold the coves.',
+    unlock:0,
+    mood:'day',
+    rockTint:[0.92,0.98,1.04],
+    islands:3,
+    goal:'Shatter the beacons and sink the gunboats',
+    hint:'Lay an Echo into a cove, then ride its wake and Boost Ram the signal beacon.',
+    armada:{
+      levelNum:3,
+      period:20,
+      maxEchoes:8,
+      ramUnlocked:true,
+      gunCd:[2.6,1.2,0.9],
+      bandRings:[[45,68],[75,115],[115,155]],
+      gate:{x0:0,x1:1,z:-900,half:1},
+      crank:{x:-800,z:-800,r:1},
+      vault:{x:-800,z:-800,r:1},
+      beacons:[
+        {x:34,z:96},
+        {x:146,z:96}
+      ],
+      patrol:{band:1,hp:72,x:70,z:134,x2:78,z2:114,sx:72,sz:126},
+      patrols:[
+        {band:1,hp:72,x:70,z:134,x2:78,z2:114,sx:72,sz:126},
+        {band:1,hp:72,x:120,z:134,x2:112,z2:114,sx:118,sz:126},
+        {band:2,hp:72,x:24,z:110,x2:28,z2:78,sx:26,sz:98},
+        {band:2,hp:72,x:88,z:102,x2:96,z2:78,sx:92,sz:92},
+        {band:2,hp:72,x:156,z:110,x2:152,z2:78,sx:154,sz:98},
+        {band:3,hp:96,x:44,z:58,x2:54,z2:40,sx:46,sz:50},
+        {band:3,hp:96,x:86,z:52,x2:102,z2:38,sx:94,sz:44},
+        {band:3,hp:96,x:142,z:58,x2:132,z2:40,sx:140,sz:50}
+      ]
+    },
+    base:5.85,Am:1.35,As:0,moon:0,sun:0.24,par:0,draft:1.08,
+    sail:true,tideMid:5.85,tideAmp:1.35,tidePeriod:52,tideLead:2,portRadius:6,
+    boats:[{c:23,r:44}],
+    marks:[
+      {kind:'light',c:4,r:51},
+      {kind:'cottage',c:16,r:51},
+      {kind:'cottage',c:36,r:50},
+      {kind:'staff',c:40,r:51},
+      {kind:'tree',c:14,r:30},
+      {kind:'tree',c:15,r:31},
+      {kind:'tree',c:31,r:29},
+      {kind:'tree',c:32,r:30},
+      {kind:'tree',c:22,r:18},
+      {kind:'tree',c:23,r:17}
+    ],
+    rocks:[
+      rockAt(14,29,1.15,0.72),
+      rockAt(15,31,1.25,0.8),
+      rockAt(13,30,1.05,0.66),
+      rockAt(31,28,1.2,0.76),
+      rockAt(32,30,1.2,0.78),
+      rockAt(33,29,1.05,0.64),
+      rockAt(21,17,1.15,0.74),
+      rockAt(23,18,1.3,0.82),
+      rockAt(24,19,1.1,0.7),
+      rockAt(22,19,1.0,0.62)
+    ],
+    visualRocks:[
+      visualAt(14,29,1.15,0.72,1.0),
+      visualAt(15,31,1.25,0.8,1.1),
+      visualAt(13,30,1.05,0.66,0.9),
+      visualAt(31,28,1.2,0.76,1.05),
+      visualAt(32,30,1.2,0.78,1.08),
+      visualAt(33,29,1.05,0.64,0.88),
+      visualAt(21,17,1.15,0.74,1.0),
+      visualAt(23,18,1.3,0.82,1.15),
+      visualAt(24,19,1.1,0.7,0.95),
+      visualAt(22,19,1.0,0.62,0.86)
+    ],
+    wrecks:[
+      {c:8,r:36,yaw:0.4,value:90},
+      {c:36,r:36,yaw:-0.5,value:110},
+      {c:23,r:12,yaw:0.2,value:120}
+    ],
+    crates:[
+      {c:23,r:40,value:18},
+      {c:10,r:38,value:22},
+      {c:36,r:38,value:26},
+      {c:8,r:34,value:30},
+      {c:23,r:28,value:34},
+      {c:38,r:34,value:40}
+    ]
+  },M);
+}
+
 var LEVELS=[lumen(),causeway(),atoll(),shoals()];
 LEVELS.forEach(function(lv,i){lv.index=i});
 var iron=ironStrait();
 iron.index=0;
-TK_ARMADA_LEVELS=[LEVELS[0],iron];
+var beaconChart=beaconShoals();
+beaconChart.index=0;
+TK_ARMADA_LEVELS=[LEVELS[0],iron,beaconChart];
 return LEVELS;
 })();
 

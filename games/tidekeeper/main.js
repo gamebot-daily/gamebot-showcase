@@ -1,6 +1,6 @@
 /* Tidekeeper sailing. sim.js holds the tide plane, scene.js draws the bay,
    sail.js drives the boat, the hold, and the yard. */
-import { createView } from './scene.js?v=tk-armada6';
+import { createView } from './scene.js?v=tk-armada7';
 
 const core = window.TKCore;
 const levels = window.TK_LEVELS;
@@ -46,7 +46,14 @@ function armadaLevels() {
   return window.TK_ARMADA_LEVELS || levels;
 }
 function currentArmadaLevel() {
-  return armadaChart && armadaChart.armada && armadaChart.armada.levelNum === 2 ? 2 : 1;
+  const n = armadaChart && armadaChart.armada && armadaChart.armada.levelNum;
+  if (n === 2 || n === 3) return n;
+  return 1;
+}
+function normalizeArmadaLevel(levelNum) {
+  const n = Number(levelNum);
+  if (n === 2 || n === 3) return n;
+  return 1;
 }
 function bayTitle() { const lv = level(); return lv.title || lv.name; }
 
@@ -277,10 +284,12 @@ function overlaysUp() {
   return !!(cardOpen || victoryOpen || (menu && !menu.hidden) || (vic && !vic.hidden));
 }
 const ARRIVAL_TOAST = { 'Flankers closing in': 1, 'Far gunboats incoming': 1 };
-function clearArrivalToasts() {
+const HEAL_TOAST = 'Beacon healed gunboats';
+function clearQueuedToasts(includeHeal) {
+  const drop = (text) => !!(ARRIVAL_TOAST[text] || (includeHeal && text === HEAL_TOAST));
   const next = [];
   for (let i = 0; i < toastQueue.length; i++) {
-    if (!ARRIVAL_TOAST[toastQueue[i].text]) next.push(toastQueue[i]);
+    if (!drop(toastQueue[i].text)) next.push(toastQueue[i]);
   }
   toastQueue = next;
   const lane = $('toastLane');
@@ -288,7 +297,7 @@ function clearArrivalToasts() {
     const lines = lane.querySelectorAll('.toast-line');
     for (let i = 0; i < lines.length; i++) {
       const el = lines[i];
-      if (!ARRIVAL_TOAST[(el.textContent || '').trim()]) continue;
+      if (!drop((el.textContent || '').trim())) continue;
       if (el.id === 'toast') {
         el.textContent = '';
         el.hidden = true;
@@ -299,8 +308,10 @@ function clearArrivalToasts() {
   }
   toastSig = '';
 }
+function clearArrivalToasts() { clearQueuedToasts(false); }
 function showToast(text, seconds) {
-  if (ARRIVAL_TOAST[text]) clearArrivalToasts();
+  if (text === HEAL_TOAST) clearQueuedToasts(true);
+  else if (ARRIVAL_TOAST[text]) clearArrivalToasts();
   const life = Math.min(1.7, seconds == null ? 1.6 : seconds);
   toastQueue.push({ text: text, t: life });
   if (toastQueue.length > 2) toastQueue.shift();
@@ -441,6 +452,12 @@ function handleEvents(events) {
       showToast('Last tide', 1.6);
     } else if (ev.type === 'wakeBoost') {
       audio.whoosh();
+    } else if (ev.type === 'beaconHeal') {
+      showToast(ev.text || HEAL_TOAST, 1.7);
+    } else if (ev.type === 'beaconSink') {
+      audio.boom();
+    } else if (ev.type === 'ram') {
+      audio.crunch();
     }
   }
 }
@@ -544,7 +561,17 @@ function paintArmadaHud() {
   for (let i = 0; i < guns.length; i++) if (guns[i].alive) alive++;
   const gunsEl = $('armadaGuns');
   const total = a.gunTotal || guns.length;
-  if (gunsEl) gunsEl.textContent = 'Gunboats ' + alive + '/' + total;
+  const beaconList = a.beacons || [];
+  const beaconTotal = a.beaconTotal != null ? a.beaconTotal : beaconList.length;
+  if (gunsEl) {
+    if (beaconTotal > 0) {
+      let bAlive = 0;
+      for (let i = 0; i < beaconList.length; i++) if (beaconList[i].alive) bAlive++;
+      gunsEl.textContent = 'B ' + bAlive + '/' + beaconTotal + ' · G ' + alive + '/' + total;
+    } else {
+      gunsEl.textContent = 'Gunboats ' + alive + '/' + total;
+    }
+  }
 }
 function paintMark() {
   const el = $('markHud');
@@ -756,6 +783,22 @@ function paintMinimap() {
   (lv.wrecks || []).forEach((w, i) => {
     dot('wreck' + i, (w.c + 0.5) * core.DX, (w.r + 0.5) * core.DX, '#e7d7b0', 3.4);
   });
+  const beacons = run.armada && run.armada.beacons ? run.armada.beacons : [];
+  for (let i = 0; i < beacons.length; i++) {
+    if (!beacons[i].alive) continue;
+    const bp = pt(beacons[i].x, beacons[i].z);
+    const s = 8;
+    ctx.save();
+    ctx.translate(bp[0], bp[1]);
+    ctx.rotate(Math.PI / 4);
+    ctx.fillStyle = i === 0 ? '#ff4a32' : '#ffb020';
+    ctx.fillRect(-s * 0.55, -s * 0.55, s * 1.1, s * 1.1);
+    ctx.lineWidth = 1.6;
+    ctx.strokeStyle = '#ffe2a8';
+    ctx.strokeRect(-s * 0.55, -s * 0.55, s * 1.1, s * 1.1);
+    ctx.restore();
+    marks.push({ id: 'beacon' + i, u: bp[0] / w, v: bp[1] / h });
+  }
   (lv.arches || []).forEach((a, i) => {
     dot('arch' + i, a.x, a.z, '#5c5954', 4.2);
   });
@@ -953,7 +996,11 @@ function openArmadaVictory(info) {
   const card = $('victory');
   if (card) card.hidden = false;
   const lvNum = currentArmadaLevel();
-  if (lvNum === 2) {
+  const star = $('victoryStar');
+  if (lvNum === 3) {
+    $('victoryKicker').textContent = 'Echo Armada · Level 3';
+    $('victoryHead').textContent = 'Shoals conquered';
+  } else if (lvNum === 2) {
     $('victoryKicker').textContent = 'Echo Armada · Level 2';
     $('victoryHead').textContent = 'Armada victorious';
   } else {
@@ -961,15 +1008,25 @@ function openArmadaVictory(info) {
     $('victoryHead').textContent = 'Bay cleared';
   }
   $('victoryTides').textContent = 'Loops: ' + info.loop + ' · Echoes: ' + info.echoes;
-  $('victoryStar').hidden = true;
+  if (star) {
+    if (lvNum === 2) {
+      star.hidden = false;
+      star.textContent = 'Unlocked: Boost Ramming';
+    } else {
+      star.hidden = true;
+    }
+  }
   const again = $('again');
   if (again) again.textContent = 'Play Again';
   const nextA = $('nextLevel');
   if (nextA) {
     nextA.hidden = false;
-    if (lvNum === 2) {
+    if (lvNum === 3) {
       nextA.textContent = 'Back to Level 1';
       nextA.dataset.level = '1';
+    } else if (lvNum === 2) {
+      nextA.textContent = 'Next Level: Beacon Shoals';
+      nextA.dataset.level = '3';
     } else {
       nextA.textContent = 'Next Level: Iron Strait';
       nextA.dataset.level = '2';
@@ -994,7 +1051,9 @@ function onPlayAgain() {
   closeVictory();
   if (run && run.armada && window.TKArmada) {
     TKArmada.reset(run);
-    if (currentArmadaLevel() === 2) showEchoBanner('Level 2 · Iron Strait', 2.2);
+    const againLevel = currentArmadaLevel();
+    if (againLevel === 2) showEchoBanner('Level 2 · Iron Strait', 2.2);
+    else if (againLevel === 3) showEchoBanner('Level 3 · Beacon Shoals', 2.2);
   } else if (run && run.heist) TKLoop.reset(run);
   disarmBay();
   setPlayChrome(true);
@@ -1004,7 +1063,8 @@ function onNextLevel() {
   audio.unlock();
   audio.tap();
   const btn = $('nextLevel');
-  const n = btn && Number(btn.dataset.level) === 1 ? 1 : 2;
+  const raw = btn && btn.dataset.level;
+  const n = raw === '1' || raw === '2' || raw === '3' ? Number(raw) : 2;
   startArmadaMode(n);
 }
 
@@ -1086,7 +1146,7 @@ function bootRun(saved, mode, armadaLevelNum) {
   gameMode = mode || 'heist';
   let lv;
   if (gameMode === 'armada') {
-    const n = armadaLevelNum == null ? currentArmadaLevel() : (Number(armadaLevelNum) === 2 ? 2 : 1);
+    const n = armadaLevelNum == null ? currentArmadaLevel() : normalizeArmadaLevel(armadaLevelNum);
     const charts = armadaLevels();
     lv = charts[n - 1] || charts[0] || levels[0];
     armadaChart = lv;
@@ -1136,13 +1196,14 @@ function startHeistMode() {
 }
 
 function startArmadaMode(levelNum) {
-  const n = Number(levelNum) === 2 ? 2 : 1;
+  const n = normalizeArmadaLevel(levelNum);
   const menu = $('modeMenu');
   if (menu) menu.hidden = true;
   closeVictory();
   bootRun(loadSave(), 'armada', n);
   setPlayChrome(true);
   if (n === 2) showEchoBanner('Level 2 · Iron Strait', 2.2);
+  else if (n === 3) showEchoBanner('Level 3 · Beacon Shoals', 2.2);
 }
 
 function frame(now) {
@@ -1214,9 +1275,11 @@ if (nextLevelBtn) nextLevelBtn.addEventListener('click', onNextLevel);
 const heistModeBtn = $('heistMode');
 const armadaModeBtn = $('armadaMode');
 const armadaL2ModeBtn = $('armadaL2ModeBtn');
+const armadaL3ModeBtn = $('armadaL3ModeBtn');
 if (heistModeBtn) heistModeBtn.addEventListener('click', () => { audio.unlock(); audio.tap(); startHeistMode(); });
 if (armadaModeBtn) armadaModeBtn.addEventListener('click', () => { audio.unlock(); audio.tap(); startArmadaMode(1); });
 if (armadaL2ModeBtn) armadaL2ModeBtn.addEventListener('click', () => { audio.unlock(); audio.tap(); startArmadaMode(2); });
+if (armadaL3ModeBtn) armadaL3ModeBtn.addEventListener('click', () => { audio.unlock(); audio.tap(); startArmadaMode(3); });
 $('card').addEventListener('pointerdown', (e) => { if (e.target.id === 'card') closeCard(); });
 function paintMute() {
   const muted = !!audio.muted;
@@ -1399,7 +1462,7 @@ function hudAudit() {
 }
 
 window.TK = {
-  version: 'tk-armada6',
+  version: 'tk-armada7',
   gfxTier: () => view.gfxTier(),
   gameMode: () => gameMode,
   startHeist: () => { startHeistMode(); return TK.heist(); },
@@ -1737,6 +1800,10 @@ window.TK = {
     };
   },
   ram: (which, index, seconds) => {
+    if (which == null) {
+      if (window.TKArmada && TKArmada.ramState) return TKArmada.ramState(run);
+      return { unlocked: false, shieldT: 0, cooldown: 0, hits: 0 };
+    }
     const sec = Math.max(0, +seconds || 0.5);
     if (!which || which === 'player') return TK.drive(sec, { throttle: 1, steer: 0 });
     const scale = which === 'gun' ? Sail.GUN_SCALE : Sail.BOAT_SCALE;
@@ -2018,6 +2085,35 @@ function makeAudio() {
     knock() {
       counts.hit++;
       tone(110, 0, 0.07, 0.03, 'triangle');
+    },
+    crunch() {
+      unlock();
+      if (!ac || muted) return;
+      try {
+        const t = ac.currentTime;
+        const o = ac.createOscillator();
+        const gn = ac.createGain();
+        o.type = 'triangle';
+        o.frequency.setValueAtTime(186, t);
+        o.frequency.exponentialRampToValueAtTime(52, t + 0.16);
+        gn.gain.setValueAtTime(0.0001, t);
+        gn.gain.exponentialRampToValueAtTime(0.11, t + 0.012);
+        gn.gain.exponentialRampToValueAtTime(0.0001, t + 0.2);
+        const n = ac.createBufferSource();
+        const len = (ac.sampleRate * 0.12) | 0;
+        const buf = ac.createBuffer(1, len, ac.sampleRate);
+        const d = buf.getChannelData(0);
+        for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / len);
+        n.buffer = buf;
+        const bp = ac.createBiquadFilter();
+        bp.type = 'bandpass';
+        bp.frequency.value = 240;
+        const ng = ac.createGain();
+        ng.gain.value = 0.18;
+        n.connect(bp); bp.connect(ng); ng.connect(master);
+        o.connect(gn); gn.connect(master);
+        o.start(t); o.stop(t + 0.22); n.start(t);
+      } catch (e) {}
     },
     echoSpawn() {
       bell(784, 0, 0.14, 0.06);

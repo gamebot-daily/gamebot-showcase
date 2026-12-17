@@ -1,12 +1,14 @@
-/* Echo Armada (tk-armada6): 20s loops, each finished run becomes a golden Echo.
+/* Echo Armada (tk-armada7): 20s loops, each finished run becomes a golden Echo.
    Up to 8 Echoes replay together and fire port/starboard broadsides. Gunboats
    that sink stay sunk across loops. Level 1 spawns five gunboats; Level 2
-   (Iron Strait) spawns seven. Both use three depth bands on reachable water,
-   at least one gunboat hull (6.04) apart. Band 1 hunts on loop 1, bands 1–2
-   on loop 2, and every living gunboat from loop 3. Reload and hull come from
-   the chart (Level 1 stays 5.0/1.65/1.15 and 72 HP). A band 2 or 3 patrol
-   wakes for the rest of the run if the player or a live Echo comes within 40.
-   Echo wakes younger than 2.5s are boost lanes for the player hull only. */
+   (Iron Strait) spawns seven; Level 3 (Beacon Shoals) spawns eight. All use
+   three depth bands on reachable water, at least one gunboat hull (6.04) apart.
+   Band 1 hunts on loop 1, bands 1–2 on loop 2, and every living gunboat from
+   loop 3. Reload and hull come from the chart (Level 1 stays 5.0/1.65/1.15
+   and 72 HP). A band 2 or 3 patrol wakes for the rest of the run if the player
+   or a live Echo comes within 40. Echo wakes younger than 2.5s are boost lanes
+   for the player hull only. Level 3 unlocks Boost Ramming while that lane is
+   active, and two Signal Beacons that heal living gunboats on each new loop. */
 var TKArmada = (function () {
   var ECHO_HP = 78;
   var GUN_HP = 72;
@@ -35,6 +37,16 @@ var TKArmada = (function () {
   var WAKE_EASE = 0.4;
   var WAKE_BANK = WAKE_HOLD + WAKE_EASE;
   var WAKE_REACH = 1.5;
+  var BEACON_HP = 96;
+  var BEACON_BROAD = 12;
+  var BEACON_HEAL = 24;
+  var RAM_DMG = 48;
+  var RAM_GUN_R = 4.2;
+  var RAM_BEACON_R = 4.8;
+  var RAM_COOL = 0.8;
+  var RAM_KNOCK = 5.5;
+  var RAM_NUDGE = 1.5;
+  var RAM_COLLIDE_R = 4.0;
 
   function hypot(x, y) { return Math.sqrt(x * x + y * y); }
   function clamp(v, a, b) { return v < a ? a : v > b ? b : v; }
@@ -511,12 +523,50 @@ var TKArmada = (function () {
     return guns;
   }
 
+  function initBeacons(layout, run) {
+    var src = layout && layout.beacons;
+    if (!src || !src.length) return [];
+    var list = [];
+    for (var i = 0; i < src.length; i++) {
+      var b = src[i];
+      var ang = Math.atan2(b.x - run.port.x, b.z - run.port.y);
+      var pos = snapGunToWater(run, b.x, b.z, 40, ang);
+      var hp = b.hp > 0 ? b.hp : BEACON_HP;
+      list.push({
+        x: pos.x, z: pos.z, hp: hp, max: hp, alive: true, pulseT: 0, sink: 0
+      });
+    }
+    return list;
+  }
+
+  function beaconsAlive(a) {
+    var n = 0;
+    var list = a && a.beacons;
+    if (!list) return 0;
+    for (var i = 0; i < list.length; i++) if (list[i].alive) n++;
+    return n;
+  }
+
+  function maybeWin(run) {
+    var a = run.armada;
+    if (!a || a.won) return;
+    if (gunsAlive(a) !== 0) return;
+    if (beaconsAlive(a) !== 0) return;
+    a.won = true;
+    run.events.push({ type: 'armadaVictory', loop: a.loop, echoes: a.echoes.length });
+  }
+
   function makeState(layout, run) {
     var guns = initGuns(layout, run);
+    var beacons = initBeacons(layout, run);
+    var levelNum = layout && layout.levelNum | 0;
+    if (levelNum < 1) levelNum = 1;
     return {
       layout: layout,
-      level: layout && layout.levelNum === 2 ? 2 : 1,
+      level: levelNum,
       gunTotal: guns.length,
+      beacons: beacons,
+      beaconTotal: beacons.length,
       loop: 1,
       period: layout.period || 20,
       time: 0,
@@ -526,6 +576,11 @@ var TKArmada = (function () {
       live: [],
       shots: [],
       guns: guns,
+      ramUnlocked: !!(layout && layout.ramUnlocked),
+      ramCooldown: 0,
+      ramShieldT: 0,
+      ramHits: 0,
+      bursts: [],
       won: false,
       playerHp: PLAYER_HP,
       playerMax: PLAYER_HP,
@@ -710,6 +765,15 @@ var TKArmada = (function () {
       }),
       guns: a.guns.map(gunView),
       gun: gunView(a.guns[0]),
+      beacons: (a.beacons || []).map(function (b) {
+        return {
+          x: b.x, z: b.z, hp: b.hp, max: b.max, alive: !!b.alive,
+          pulseT: b.pulseT || 0, sink: b.sink || 0
+        };
+      }),
+      bursts: (a.bursts || []).map(function (b) {
+        return { x: b.x, z: b.z, t: b.t || 0, life: b.life || 0.55, kind: b.kind || 'wood', spin: b.spin || 0 };
+      }),
       shots: a.shots.map(function (s) {
         return {
           x0: s.x0, z0: s.z0, x1: s.x1, z1: s.z1, t: s.t, dur: s.dur,
@@ -798,6 +862,7 @@ var TKArmada = (function () {
 
   function hurt(run, target, dmg) {
     var a = run.armada;
+    if (target === 'player' && a.ramShieldT > 0) return;
     a.flash = 0.18;
     if (target === 'player') {
       a.playerFlash = 0.2;
@@ -825,10 +890,22 @@ var TKArmada = (function () {
         g.alive = false;
         g.sink = 0;
         run.events.push({ type: 'sink', who: 'gun' + gi });
-        if (gunsAlive(a) === 0 && !a.won) {
-          a.won = true;
-          run.events.push({ type: 'armadaVictory', loop: a.loop, echoes: a.echoes.length });
-        }
+        maybeWin(run);
+      }
+      return;
+    }
+    if (target && target.indexOf('beacon') === 0) {
+      var bi = +target.slice(6);
+      var beacon = a.beacons && a.beacons[bi];
+      if (!beacon || !beacon.alive) return;
+      beacon.hp -= dmg;
+      run.events.push({ type: 'hullHit', who: target, dmg: dmg, hp: Math.max(0, beacon.hp) });
+      if (beacon.hp <= 0) {
+        beacon.hp = 0;
+        beacon.alive = false;
+        beacon.sink = 0;
+        run.events.push({ type: 'beaconSink', who: target });
+        maybeWin(run);
       }
       return;
     }
@@ -1021,21 +1098,31 @@ var TKArmada = (function () {
     separateLivingGuns(run, dt);
   }
 
-  function bestGunOnSide(run, ship, sideSign) {
+  function considerBroadside(best, ship, sideSign, x, z, id, dmg) {
+    var rel = sideOf(ship.x, ship.z, ship.hd, x, z);
+    if (!rel || rel.dist >= BROAD_DIST || rel.dist <= 2.2 || rel.beam >= 0.72) return best;
+    var onSide = rel.rel > 0 ? 1 : -1;
+    if (onSide !== sideSign) return best;
+    if (best && rel.dist >= best.dist) return best;
+    return { id: id, x: x, z: z, dist: rel.dist, dmg: dmg };
+  }
+
+  function bestBroadsideTarget(run, ship, sideSign) {
     var a = run.armada;
     var best = null;
-    var bd = 1e9;
-    var id = null;
-    for (var i = 0; i < a.guns.length; i++) {
+    var i;
+    for (i = 0; i < a.guns.length; i++) {
       var g = a.guns[i];
       if (!g.alive) continue;
-      var rel = sideOf(ship.x, ship.z, ship.hd, g.x, g.z);
-      if (!rel || rel.dist >= BROAD_DIST || rel.dist <= 2.2 || rel.beam >= 0.72) continue;
-      var onSide = rel.rel > 0 ? 1 : -1;
-      if (onSide !== sideSign) continue;
-      if (rel.dist < bd) { bd = rel.dist; best = g; id = 'gun' + i; }
+      best = considerBroadside(best, ship, sideSign, g.x, g.z, 'gun' + i, BROAD_DMG);
     }
-    return best ? { gun: best, id: id, dist: bd } : null;
+    var beacons = a.beacons || [];
+    for (i = 0; i < beacons.length; i++) {
+      var b = beacons[i];
+      if (!b.alive) continue;
+      best = considerBroadside(best, ship, sideSign, b.x, b.z, 'beacon' + i, BEACON_BROAD);
+    }
+    return best;
   }
 
   function broadsides(run, dt) {
@@ -1061,10 +1148,10 @@ var TKArmada = (function () {
       for (var si = 0; si < sides.length; si++) {
         var side = sides[si];
         if (side.cool > 0) continue;
-        var near = bestGunOnSide(run, ship, side.sign);
+        var near = bestBroadsideTarget(run, ship, side.sign);
         if (!near) continue;
         side.set(BROAD_CD);
-        fire(run, ship.id, ship.x, ship.z, ship.hd, near.id, near.gun.x, near.gun.z, BROAD_DMG, side.sign, BROAD_REACH);
+        fire(run, ship.id, ship.x, ship.z, ship.hd, near.id, near.x, near.z, near.dmg, side.sign, BROAD_REACH);
       }
     }
   }
@@ -1126,6 +1213,180 @@ var TKArmada = (function () {
     }
   }
 
+  function pushBurst(a, x, z, kind) {
+    if (!a.bursts) a.bursts = [];
+    a.bursts.push({
+      x: x, z: z, t: 0, life: 0.55, kind: kind || 'wood', spin: (a.ramHits || 0) * 0.7
+    });
+    if (a.bursts.length > 8) a.bursts.shift();
+  }
+
+  function knockGunBack(run, g, px, pz) {
+    var dx = g.x - px;
+    var dz = g.z - pz;
+    var dist = hypot(dx, dz);
+    if (dist < 1e-3) { dx = 1; dz = 0; dist = 1; }
+    var nx = dx / dist;
+    var nz = dz / dist;
+    var bestX = g.x;
+    var bestZ = g.z;
+    var maxX = (window.TKCore ? TKCore.C * TKCore.DX : 180) - 4;
+    var maxZ = (window.TKCore ? TKCore.R * TKCore.DX : 220) - 4;
+    for (var s = 0.5; s <= RAM_KNOCK + 1e-6; s += 0.5) {
+      var x = clamp(g.x + nx * s, 4, maxX);
+      var z = clamp(g.z + nz * s, 4, maxZ);
+      if (!gunOnWater(run, x, z, g.hd)) break;
+      if (!isPlayerReachable(run, x, z)) break;
+      if (inSafeZone(run, x, z)) break;
+      bestX = x;
+      bestZ = z;
+    }
+    g.x = bestX;
+    g.z = bestZ;
+  }
+
+  function nudgePlayerFrom(run, bx, bz) {
+    var b = run.st.boats[0];
+    var dx = b.x - bx;
+    var dz = b.y - bz;
+    var dist = hypot(dx, dz);
+    if (dist < 1e-3) { dx = 0; dz = 1; dist = 1; }
+    var nx = dx / dist;
+    var nz = dz / dist;
+    var tries = [RAM_NUDGE, 1.0, 0.6];
+    for (var i = 0; i < tries.length; i++) {
+      var x = b.x + nx * tries[i];
+      var z = b.y + nz * tries[i];
+      if (!playerFloatable(run, x, z, b.hd)) continue;
+      b.x = x;
+      b.y = z;
+      break;
+    }
+    var into = b.vx * -nx + b.vy * -nz;
+    if (into > 0) {
+      b.vx += nx * into;
+      b.vy += nz * into;
+    }
+  }
+
+  function armRam(run, a) {
+    a.ramCooldown = RAM_COOL;
+    a.ramShieldT = RAM_COOL;
+    a.ramHits = (a.ramHits || 0) + 1;
+  }
+
+  function boostRam(run) {
+    var a = run.armada;
+    if (!a || !a.ramUnlocked || a.playerSinking) return;
+    if (!(run.wakeT > 0) || a.ramCooldown > 0) return;
+    var b = run.st.boats[0];
+    if (!b) return;
+    var best = null;
+    var bestD = 1e9;
+    var i;
+    for (i = 0; i < a.guns.length; i++) {
+      var g = a.guns[i];
+      if (!g.alive) continue;
+      var d = hypot(g.x - b.x, g.z - b.y);
+      if (d <= RAM_GUN_R && d < bestD) {
+        bestD = d;
+        best = { kind: 'gun', i: i, d: d };
+      }
+    }
+    var beacons = a.beacons || [];
+    for (i = 0; i < beacons.length; i++) {
+      var beacon = beacons[i];
+      if (!beacon.alive) continue;
+      var db = hypot(beacon.x - b.x, beacon.z - b.y);
+      if (db <= RAM_BEACON_R && db < bestD) {
+        bestD = db;
+        best = { kind: 'beacon', i: i, d: db };
+      }
+    }
+    if (!best) return;
+    if (best.kind === 'gun') {
+      var gun = a.guns[best.i];
+      hurt(run, 'gun' + best.i, RAM_DMG);
+      knockGunBack(run, gun, b.x, b.y);
+      armRam(run, a);
+      pushBurst(a, (b.x + gun.x) * 0.5, (b.y + gun.z) * 0.5, 'wood');
+      run.events.push({ type: 'ram', kind: 'gun', x: gun.x, z: gun.z });
+      return;
+    }
+    var target = beacons[best.i];
+    hurt(run, 'beacon' + best.i, RAM_DMG);
+    nudgePlayerFrom(run, target.x, target.z);
+    armRam(run, a);
+    pushBurst(a, target.x, target.z, 'spark');
+    run.events.push({ type: 'ram', kind: 'beacon', x: target.x, z: target.z });
+  }
+
+  function gunCollision(run) {
+    var a = run.armada;
+    if (!a || !a.ramUnlocked || a.playerSinking || a.ramShieldT > 0) return;
+    var b = run.st.boats[0];
+    if (!b || inSafeZone(run, b.x, b.y)) return;
+    for (var i = 0; i < a.guns.length; i++) {
+      var g = a.guns[i];
+      if (!g.alive || g.touchCd > 0) continue;
+      if (hypot(g.x - b.x, g.z - b.y) > RAM_COLLIDE_R) continue;
+      g.touchCd = 0.7;
+      hurt(run, 'player', GUN_DMG);
+      if (a.playerSinking || a.ramShieldT > 0) return;
+    }
+  }
+
+  function tickArmadaAmbient(run, dt) {
+    var a = run.armada;
+    if (!a) return;
+    if (a.ramShieldT > 0) a.ramShieldT = Math.max(0, a.ramShieldT - dt);
+    if (a.ramCooldown > 0) a.ramCooldown = Math.max(0, a.ramCooldown - dt);
+    var guns = a.guns || [];
+    for (var gi = 0; gi < guns.length; gi++) {
+      if (guns[gi].touchCd > 0) guns[gi].touchCd = Math.max(0, guns[gi].touchCd - dt);
+    }
+    var beacons = a.beacons || [];
+    for (var i = 0; i < beacons.length; i++) {
+      var beacon = beacons[i];
+      if (beacon.pulseT > 0) beacon.pulseT = Math.max(0, beacon.pulseT - dt);
+      if (!beacon.alive) beacon.sink += dt;
+    }
+    var bursts = a.bursts || [];
+    for (var j = bursts.length - 1; j >= 0; j--) {
+      bursts[j].t += dt;
+      if (bursts[j].t >= bursts[j].life) bursts.splice(j, 1);
+    }
+  }
+
+  function beaconLoopHeal(run) {
+    var a = run.armada;
+    var beacons = a.beacons || [];
+    if (!beacons.length || a.loop < 2) return;
+    var living = 0;
+    var i;
+    for (i = 0; i < beacons.length; i++) {
+      if (!beacons[i].alive) continue;
+      living++;
+      beacons[i].pulseT = 1.6;
+    }
+    if (!living) return;
+    var healed = 0;
+    var guns = a.guns || [];
+    for (i = 0; i < guns.length; i++) {
+      var g = guns[i];
+      if (!g.alive) continue;
+      var before = g.hp;
+      var next = before + BEACON_HEAL * living;
+      if (next > g.max) next = g.max;
+      if (next < 0) next = 0;
+      g.hp = next;
+      if (next > before + 1e-6) healed++;
+    }
+    if (healed > 0) {
+      run.events.push({ type: 'beaconHeal', text: 'Beacon healed gunboats', healed: healed });
+    }
+  }
+
   function endLoop(run) {
     var a = run.armada;
     if (!a || a.won) return { ok: false, reason: 'won' };
@@ -1147,6 +1408,7 @@ var TKArmada = (function () {
     noteWaveArrival(run);
     resetLoopCombat(run);
     returnToPort(run);
+    beaconLoopHeal(run);
     writeView(run);
     return { ok: true, loop: a.loop, echoes: a.echoes.length };
   }
@@ -1174,6 +1436,7 @@ var TKArmada = (function () {
   function post(run, dt) {
     if (!run || !run.armada || !(dt > 0)) return;
     var a = run.armada;
+    tickArmadaAmbient(run, dt);
     if (a.won) { writeView(run); return; }
     a.time += dt;
     if (a.flash > 0) a.flash -= dt;
@@ -1183,6 +1446,8 @@ var TKArmada = (function () {
     moveEchoes(run);
     layEchoWakes(run);
     moveGuns(run, dt);
+    boostRam(run);
+    gunCollision(run);
     broadsides(run, dt);
     stepShots(run, dt);
     if (a.playerSinking) {
@@ -1260,8 +1525,17 @@ var TKArmada = (function () {
     if (!a) return null;
     var mesh = run.gunMeshAudit ? run.gunMeshAudit() : null;
     return {
-      level: a.level === 2 ? 2 : 1,
+      level: a.level || 1,
       gunTotal: a.gunTotal || a.guns.length,
+      beacons: (a.beacons || []).map(function (b, i) {
+        return { i: i, x: b.x, z: b.z, hp: b.hp, max: b.max, alive: !!b.alive, pulseT: b.pulseT || 0 };
+      }),
+      beaconsAlive: beaconsAlive(a),
+      beaconsTotal: a.beaconTotal || 0,
+      ramUnlocked: !!a.ramUnlocked,
+      ramHits: a.ramHits || 0,
+      ramShieldT: a.ramShieldT || 0,
+      ramCooldown: a.ramCooldown || 0,
       loop: a.loop,
       time: a.time,
       period: a.period,
@@ -1292,6 +1566,15 @@ var TKArmada = (function () {
     reset: reset,
     sinkGun: sinkGun,
     snapshot: snapshot,
+    ramState: function (run) {
+      var a = run && run.armada;
+      return {
+        unlocked: !!(a && a.ramUnlocked),
+        shieldT: a && a.ramShieldT > 0 ? a.ramShieldT : 0,
+        cooldown: a && a.ramCooldown > 0 ? a.ramCooldown : 0,
+        hits: a && a.ramHits ? a.ramHits : 0
+      };
+    },
     gunOnWater: gunOnWater,
     gunSpawnAudit: gunSpawnAudit,
     playerReachMeta: playerReachMeta,
