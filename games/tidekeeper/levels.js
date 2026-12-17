@@ -1,7 +1,9 @@
 /* Four sailing charts. The grid is 45 by 55 cells, 4 units each (180 by 220).
    Low rows are north. Water deeper than the tide reads as sea.
    Harbor Shallows fills the grid. The other three keep their original
-   coasts in the northwest corner; the rest of those charts is high ground. */
+   coasts in the northwest corner; the rest of those charts is high ground.
+   TK_ARMADA_LEVELS is separate: index 0 is Harbor Shallows, index 1 is Iron Strait. */
+var TK_ARMADA_LEVELS;
 var TK_LEVELS=(function(){
 var C=45,R=55,N=C*R;
 
@@ -528,8 +530,126 @@ function shoals(){
   },M);
 }
 
+/* Iron Strait. Twin stone islands split a golden bay into three deep
+   north-south channels. South harbor and port match Harbor Shallows. */
+function ironStrait(){
+  var M=emptyMap();
+  paint(M,1,43,4,48,1.52,0);
+  paint(M,0,44,0,3,12.7,0);
+  paint(M,0,0,0,54,12.6,0);
+  paint(M,44,44,0,54,12.55,0);
+  paint(M,0,44,49,54,12.45,0.04);
+  // West island, around c 12..18, r 20..30. c 18 stays water so the
+  // west mouth patrol (74, 114) sits in the channel beside the rock.
+  paint(M,12,17,20,29,12.65,0);
+  // East island, around c 27..33, r 19..29. r 28+ stays water so the
+  // east mouth patrol (116, 114) is in the strait, not on the stone.
+  paint(M,27,33,19,27,12.65,0);
+  paint(M,20,26,42,46,1.84,0,'harbor');
+  paint(M,21,25,41,41,1.7,0);
+  paint(M,22,25,53,54,1.15,0,'ocean');
+
+  return finish({
+    name:'Iron Strait',
+    title:'Iron Strait',
+    blurb:'A golden strait split by two stone islands. Seven gunboats hold the channels.',
+    unlock:0,
+    mood:'golden',
+    sunLo:0.72,sunHi:0.86,
+    rockTint:[1.10,0.95,0.78],
+    islands:2,
+    goal:'Sink the strait gunboats',
+    hint:'Ride the center strait on your Echo wake. Use the islands for cover when the heavies push south.',
+    armada:{
+      levelNum:2,
+      period:20,
+      maxEchoes:8,
+      gunCd:[3.2,1.35,1.0],
+      bandRings:[[45,68],[75,115],[115,155]],
+      gate:{x0:0,x1:1,z:-900,half:1},
+      crank:{x:-800,z:-800,r:1},
+      vault:{x:-800,z:-800,r:1},
+      patrol:{band:1,hp:72,x:68,z:134,x2:74,z2:114,sx:68,sz:128},
+      patrols:[
+        {band:1,hp:72,x:68,z:134,x2:74,z2:114,sx:68,sz:128},
+        {band:1,hp:72,x:122,z:134,x2:116,z2:114,sx:122,sz:128},
+        {band:2,hp:72,x:26,z:108,x2:30,z2:76,sx:28,sz:98},
+        {band:2,hp:72,x:88,z:100,x2:92,z2:72,sx:90,sz:88},
+        {band:2,hp:72,x:154,z:108,x2:150,z2:76,sx:152,sz:98},
+        {band:3,hp:96,x:56,z:56,x2:64,z2:38,sx:58,sz:48},
+        {band:3,hp:96,x:130,z:56,x2:122,z2:38,sx:128,sz:48}
+      ]
+    },
+    base:5.85,Am:1.35,As:0,moon:0,sun:0.72,par:0,draft:1.08,
+    sail:true,tideMid:5.85,tideAmp:1.35,tidePeriod:52,tideLead:2,portRadius:6,
+    boats:[{c:23,r:44}],
+    marks:[
+      {kind:'light',c:4,r:51},
+      {kind:'cottage',c:16,r:51},
+      {kind:'cottage',c:36,r:50},
+      {kind:'staff',c:40,r:51},
+      {kind:'tree',c:14,r:24},
+      {kind:'tree',c:15,r:26},
+      {kind:'tree',c:13,r:22},
+      {kind:'tree',c:31,r:23},
+      {kind:'tree',c:32,r:25}
+    ],
+    rocks:[
+      rockAt(13,23,1.15,0.75),
+      rockAt(15,24,1.3,0.85),
+      rockAt(14,26,1.1,0.7),
+      rockAt(16,22,1.2,0.78),
+      rockAt(13,27,1.05,0.66),
+      rockAt(30,22,1.2,0.78),
+      rockAt(32,24,1.25,0.8),
+      rockAt(31,26,1.1,0.7),
+      rockAt(33,21,1.0,0.64),
+      rockAt(30,25,0.95,0.6)
+    ],
+    visualRocks:[
+      visualAt(13,23,1.15,0.75,1.0),
+      visualAt(15,24,1.3,0.85,1.15),
+      visualAt(14,26,1.1,0.7,0.95),
+      visualAt(16,22,1.2,0.78,1.05),
+      visualAt(13,27,1.05,0.66,0.9),
+      visualAt(30,22,1.2,0.78,1.05),
+      visualAt(32,24,1.25,0.8,1.1),
+      visualAt(31,26,1.1,0.7,0.95),
+      visualAt(33,21,1.0,0.64,0.88),
+      visualAt(30,25,0.95,0.6,0.84)
+    ],
+    cairns:[
+      {x:wx(12),z:wz(22),s:1.1,rot:0.4},
+      {x:wx(16),z:wz(27),s:1.05,rot:1.2},
+      {x:wx(30),z:wz(21),s:1.15,rot:0.8},
+      {x:wx(32),z:wz(26),s:1.0,rot:2.0}
+    ],
+    wrecks:[
+      {c:4,r:16,yaw:0.5,value:90},
+      {c:23,r:14,yaw:-0.35,value:110},
+      {c:38,r:16,yaw:0.7,value:120}
+    ],
+    crates:[
+      {c:23,r:40,value:18},
+      {c:8,r:38,value:22},
+      {c:36,r:38,value:26},
+      {c:6,r:34,value:30},
+      {c:22,r:34,value:34},
+      {c:38,r:34,value:40},
+      {c:8,r:18,value:44},
+      {c:23,r:12,value:48},
+      {c:40,r:12,value:52},
+      {c:10,r:8,value:55},
+      {c:34,r:8,value:60}
+    ]
+  },M);
+}
+
 var LEVELS=[lumen(),causeway(),atoll(),shoals()];
 LEVELS.forEach(function(lv,i){lv.index=i});
+var iron=ironStrait();
+iron.index=0;
+TK_ARMADA_LEVELS=[LEVELS[0],iron];
 return LEVELS;
 })();
 
@@ -538,4 +658,5 @@ var TK_SOLUTIONS=[];
 if(typeof module!=='undefined'){
   module.exports=TK_LEVELS;
   module.exports.solutions=TK_SOLUTIONS;
+  module.exports.armadaLevels=TK_ARMADA_LEVELS;
 }

@@ -6,7 +6,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="theme-color" content="#1a3c52">
-<meta name="tk-version" content="tk-armada5">
+<meta name="tk-version" content="tk-armada6">
 <title>Tidekeeper</title>
 <link rel="icon" href="data:,">
 <style>
@@ -338,12 +338,24 @@ body.heist #yard { bottom: calc(env(safe-area-inset-bottom) + 76px); }
 #victory {
   position: fixed; inset: 0; z-index: 9;
   display: flex; align-items: center; justify-content: center;
-  padding: 18px; background: rgba(6, 12, 18, 0.5);
+  overflow: auto;
+  padding:
+    max(18px, env(safe-area-inset-top))
+    max(18px, env(safe-area-inset-right))
+    max(18px, env(safe-area-inset-bottom))
+    max(18px, env(safe-area-inset-left));
+  background: rgba(6, 12, 18, 0.5);
 }
 #modeMenu {
   position: fixed; inset: 0; z-index: 10;
   display: flex; align-items: center; justify-content: center;
-  padding: 18px; background: rgba(6, 12, 18, 0.55);
+  overflow: auto;
+  padding:
+    max(18px, env(safe-area-inset-top))
+    max(18px, env(safe-area-inset-right))
+    max(18px, env(safe-area-inset-bottom))
+    max(18px, env(safe-area-inset-left));
+  background: rgba(6, 12, 18, 0.55);
 }
 #modeMenu[hidden] { display: none; }
 #modeMenu .sheet { width: min(380px, 100%); text-align: center; padding: 22px 18px 16px; }
@@ -351,11 +363,11 @@ body.heist #yard { bottom: calc(env(safe-area-inset-bottom) + 76px); }
 #modeMenu p { font-size: 14px; color: var(--muted); margin-bottom: 14px; line-height: 1.4; }
 .modeBtns { display: flex; flex-direction: column; gap: 10px; }
 .modeBtn {
-  width: 100%; min-height: 48px; border-radius: 999px; font-size: 15px; font-weight: 720;
+  width: 100%; min-height: 48px; height: 48px; flex: 0 0 auto; border-radius: 999px; font-size: 15px; font-weight: 720;
   border: 1px solid var(--line); cursor: pointer; color: var(--ink); background: rgba(255,255,255,0.08);
 }
 #heistMode { background: rgba(232, 255, 244, 0.94); color: #173028; border-color: transparent; }
-#armadaMode { background: rgba(255, 232, 170, 0.92); color: #3a2808; border-color: transparent; }
+#armadaMode, #armadaL2ModeBtn { background: rgba(255, 232, 170, 0.92); color: #3a2808; border-color: transparent; }
 #loopCount {
   flex: 0 0 auto; min-width: 44px; height: 28px; display: flex; align-items: center; justify-content: center;
   font-size: 13px; font-weight: 720; font-variant-numeric: tabular-nums; padding: 0 8px;
@@ -407,9 +419,17 @@ body.armada #hudMain, body.armada #hudSub { display: none !important; }
 #victory h2 { font-size: 28px; letter-spacing: -0.03em; margin: 6px 0 8px; font-weight: 720; }
 #victoryTides { font-size: 16px; margin-bottom: 4px; }
 #victoryStar { font-size: 18px; font-weight: 750; color: #f0d48a; margin-bottom: 16px; }
-#again {
+#nextLevel, #again {
   width: 100%; height: 48px; min-height: 48px; border-radius: 999px;
-  background: rgba(232, 255, 244, 0.95); color: #173028; border-color: transparent; font-size: 15px;
+  font-size: 15px; font-weight: 720;
+}
+#nextLevel {
+  margin: 0 0 8px;
+  background: rgba(255, 232, 170, 0.95); color: #3a2808; border-color: transparent;
+}
+#nextLevel[hidden] { display: none; }
+#again {
+  background: rgba(232, 255, 244, 0.95); color: #173028; border-color: transparent;
 }
 </style>
 </head>
@@ -424,6 +444,7 @@ body.armada #hudMain, body.armada #hudSub { display: none !important; }
     <div class="modeBtns">
       <button id="heistMode" class="modeBtn" type="button">Heist</button>
       <button id="armadaMode" class="modeBtn" type="button">Armada</button>
+      <button id="armadaL2ModeBtn" class="modeBtn" type="button">Armada · Level 2</button>
     </div>
   </div>
 </div>
@@ -536,6 +557,7 @@ body.armada #hudMain, body.armada #hudSub { display: none !important; }
     <h2 id="victoryHead">The chain is yours</h2>
     <p id="victoryTides">Tides Used: 2</p>
     <p id="victoryStar">Gold Star</p>
+    <button id="nextLevel" type="button" hidden>Next Level: Iron Strait</button>
     <button id="again" type="button">Play Again</button>
   </div>
 </div>
@@ -546,14 +568,14 @@ window.addEventListener('error', function (e) {
   b.textContent = 'The bay failed to start. ' + (e.message || '');
 });
 </script>
-<script src="sim.js?v=tk-armada5"></script>
-<script src="levels.js?v=tk-armada5"></script>
-<script src="sail.js?v=tk-armada5"></script>
-<script src="loop.js?v=tk-armada5"></script>
-<script src="armada.js?v=tk-armada5"></script>
+<script src="sim.js?v=tk-armada6"></script>
+<script src="levels.js?v=tk-armada6"></script>
+<script src="sail.js?v=tk-armada6"></script>
+<script src="loop.js?v=tk-armada6"></script>
+<script src="armada.js?v=tk-armada6"></script>
 <script type="importmap">
-{ "imports": { "three": "./vendor/three.module.min.js?v=tk-armada5" } }
+{ "imports": { "three": "./vendor/three.module.min.js?v=tk-armada6" } }
 </script>
-<script type="module" src="main.js?v=tk-armada5"></script>
+<script type="module" src="main.js?v=tk-armada6"></script>
 </body>
 </html>

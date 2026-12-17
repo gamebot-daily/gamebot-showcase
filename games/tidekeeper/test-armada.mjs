@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Headless check for Echo Armada (tk-armada5).
+ * Headless check for Echo Armada (tk-armada6).
  * Run: npm run test:armada  (from games/tidekeeper)
  */
 import { createServer } from 'node:http';
@@ -13,7 +13,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.join(__dirname, '../..');
 const GAME = __dirname;
 const PORT = 8765 + (Math.random() * 400 | 0);
-const GAME_VER = 'tk-armada5';
+const GAME_VER = 'tk-armada6';
 const GAME_URL = (port) => `http://127.0.0.1:${port}/games/tidekeeper/game.html?v=${GAME_VER}`;
 const VIEWPORTS = [
   { w: 390, h: 844, name: '390x844' },
@@ -450,6 +450,89 @@ async function assertArmadaHud(page, viewportName) {
   }
 }
 
+/** Level 2 Iron Strait: 7 reachable guns, 3 bands, pair gap, waves 2/5/7. */
+async function assertIronStrait(page) {
+  const res = await page.evaluate(() => {
+    TK.startArmada(2);
+    const a = TK.armada();
+    const lv = TK.level();
+    const port = TK.run().port;
+    const guns = a.guns || [];
+    const bannerEl = document.getElementById('echoBanner');
+    const bannerText = bannerEl ? bannerEl.textContent : '';
+    const bannerHidden = bannerEl ? !!bannerEl.hidden : true;
+    const dist = (g) => Math.hypot(g.x - port.x, g.z - port.y);
+    let minPair = Infinity;
+    for (let i = 0; i < guns.length; i++) {
+      for (let j = i + 1; j < guns.length; j++) {
+        const d = Math.hypot(guns[i].x - guns[j].x, guns[i].z - guns[j].z);
+        if (d < minPair) minPair = d;
+      }
+    }
+    const bands = { 1: 0, 2: 0, 3: 0 };
+    const rangeBad = [];
+    let nearPort = 0;
+    guns.forEach((g) => {
+      const d = dist(g);
+      bands[g.band] = (bands[g.band] || 0) + 1;
+      if (d < 40) nearPort++;
+      let ok = false;
+      if (g.band === 1) ok = d >= 40 && d <= 72;
+      else if (g.band === 2) ok = d >= 72 && d <= 118;
+      else if (g.band === 3) ok = d >= 115 && d <= 160;
+      if (!ok) rangeBad.push({ band: g.band, d: Math.round(d * 10) / 10, x: g.x, z: g.z });
+    });
+    const audit = TK.armadaGunSpawnAudit() || [];
+    const unreachable = audit.filter((g) => !g.onWater || !g.reachable || !(g.distPort >= 40));
+    const hunters = [a.hunters];
+    TK.forceLoopEnd();
+    hunters.push(TK.armada().hunters);
+    TK.forceLoopEnd();
+    hunters.push(TK.armada().hunters);
+    return {
+      level: a.level,
+      gunTotal: a.gunTotal,
+      echoes: a.echoes,
+      mood: lv && lv.mood,
+      title: lv && (lv.title || lv.name),
+      guns: guns.length,
+      bands: bands,
+      minPair: minPair,
+      nearPort: nearPort,
+      rangeBad: rangeBad,
+      unreachable: unreachable,
+      hunters: hunters,
+      heavy: guns.filter((g) => g.band === 3).map((g) => g.hp),
+      light: guns.filter((g) => g.band < 3).map((g) => g.hp),
+      banner: bannerText,
+      bannerHidden: bannerHidden
+    };
+  });
+  if (res.level !== 2 || res.gunTotal !== 7 || res.guns !== 7 || res.echoes !== 0) {
+    throw new Error(`Iron Strait start: ${JSON.stringify({ level: res.level, gunTotal: res.gunTotal, guns: res.guns, echoes: res.echoes, title: res.title })}`);
+  }
+  if (res.mood !== 'golden' || res.title !== 'Iron Strait') {
+    throw new Error(`Iron Strait chart: mood=${res.mood} title=${res.title}`);
+  }
+  if (res.bands[1] !== 2 || res.bands[2] !== 3 || res.bands[3] !== 2) {
+    throw new Error(`Iron Strait bands ${JSON.stringify(res.bands)}`);
+  }
+  if (!(res.minPair >= 6.04)) throw new Error(`Iron Strait min pair ${res.minPair}`);
+  if (res.nearPort || res.unreachable.length || res.rangeBad.length) {
+    throw new Error(`Iron Strait placement near=${res.nearPort} bad=${JSON.stringify(res.rangeBad)} unreachable=${JSON.stringify(res.unreachable)}`);
+  }
+  if (res.hunters[0] !== 2 || res.hunters[1] !== 5 || res.hunters[2] !== 7) {
+    throw new Error(`Iron Strait hunters ${JSON.stringify(res.hunters)}`);
+  }
+  if (res.heavy.length !== 2 || res.heavy.some((hp) => hp !== 96) || res.light.some((hp) => hp !== 72)) {
+    throw new Error(`Iron Strait hp heavy=${JSON.stringify(res.heavy)} light=${JSON.stringify(res.light)}`);
+  }
+  if (res.banner !== 'Level 2 · Iron Strait' || res.bannerHidden) {
+    throw new Error(`Iron Strait banner hidden=${res.bannerHidden} text=${res.banner}`);
+  }
+  return { level: res.level, gunTotal: res.gunTotal, hunters: res.hunters, minPair: res.minPair };
+}
+
 async function main() {
   const consoleErrors = [];
   const server = await serve();
@@ -545,6 +628,8 @@ async function main() {
     if (after.echoes !== 3) throw new Error(`expected echoes==3, got ${after.echoes}`);
     if (after.gun0Alive) throw new Error('sunk gunboat revived after loop reset');
 
+    const ironStrait = await assertIronStrait(page);
+
     await page.evaluate(() => TK.startHeist());
     const heist = await page.evaluate(() => TK.heist());
     if (!heist || heist.tide !== 1) throw new Error('Heist did not start at tide 1');
@@ -564,6 +649,7 @@ async function main() {
       cameraStability: cameraStability,
       reproHullPercent: 100000,
       heistTide: heist.tide,
+      ironStrait: ironStrait,
       consoleErrors: 0
     }));
   } finally {
