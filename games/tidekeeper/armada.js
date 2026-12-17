@@ -1,8 +1,10 @@
-/* Echo Armada (tk-gfx4): 20s loops, each finished run becomes a golden Echo.
+/* Echo Armada (tk-armada5): 20s loops, each finished run becomes a golden Echo.
    Up to 8 Echoes replay together and fire port/starboard broadsides. Gunboats
-   that sink stay sunk across loops. Spawns stay at least one gunboat hull
-   (6.04) apart on reachable water, and living gunboats soft-separate.
-   Echo wakes younger than 2.5s are boost lanes for the player hull only. */
+   that sink stay sunk across loops. Five gunboats spawn across three bay bands
+   on reachable water, at least one gunboat hull (6.04) apart. Band 1 hunts on
+   loop 1, bands 1–2 on loop 2, and every living gunboat from loop 3. A band 2
+   or 3 patrol wakes for the rest of the run if the player or a live Echo comes
+   within 40. Echo wakes younger than 2.5s are boost lanes for the player hull only. */
 var TKArmada = (function () {
   var ECHO_HP = 78;
   var GUN_HP = 72;
@@ -20,6 +22,7 @@ var TKArmada = (function () {
   var SAMPLE_DT = 0.12;
   var SAFE_ZONE_R = 20;
   var LOOP_GRACE = 5;
+  var BAND_WAKE_R = 40;
   var HULL_LEN_DEFAULT = 5.695;
   var REACH_GRID = 2;
   var GUN_SEP = 6.04;
@@ -230,6 +233,27 @@ var TKArmada = (function () {
     return distPort(run, x, z);
   }
 
+  function nearestReachableGun(run, x, z, minRing) {
+    var R = getReachable(run);
+    if (!R || !R.cells) return null;
+    var hd = Math.PI;
+    var best = null;
+    var bestD = 1e9;
+    var keys = Object.keys(R.cells);
+    for (var i = 0; i < keys.length; i++) {
+      var c = R.cells[keys[i]];
+      if (ringDist(run, c.x, c.z) < minRing - 0.15) continue;
+      if (!gunOnWater(run, c.x, c.z, hd)) continue;
+      var d = hypot(c.x - x, c.z - z);
+      var tie = best && Math.abs(d - bestD) <= 1e-6 && (c.x < best.x - 1e-6 || (Math.abs(c.x - best.x) <= 1e-6 && c.z < best.z));
+      if (d < bestD - 1e-6 || tie) {
+        bestD = d;
+        best = { x: c.x, z: c.z };
+      }
+    }
+    return best;
+  }
+
   function snapGunToWater(run, x, z, minRing, preferAng) {
     var cx = run.port.x;
     var cz = run.port.y;
@@ -237,6 +261,25 @@ var TKArmada = (function () {
     if (gunOnWater(run, x, z, hd) && isPlayerReachable(run, x, z) && ringDist(run, x, z) >= minRing - 0.15) {
       return { x: x, z: z };
     }
+    var local = null;
+    var localD = 1e9;
+    for (var ox = -18; ox <= 18; ox += 1) {
+      for (var oz = -18; oz <= 18; oz += 1) {
+        var lx = x + ox;
+        var lz = z + oz;
+        if (ringDist(run, lx, lz) < minRing - 0.15) continue;
+        if (!gunOnWater(run, lx, lz, hd) || !isPlayerReachable(run, lx, lz)) continue;
+        var ld = hypot(ox, oz);
+        var ltie = local && Math.abs(ld - localD) <= 1e-6 && (lx < local.x - 1e-6 || (Math.abs(lx - local.x) <= 1e-6 && lz < local.z));
+        if (ld < localD - 1e-6 || ltie) {
+          localD = ld;
+          local = { x: lx, z: lz };
+        }
+      }
+    }
+    if (local) return local;
+    var near = nearestReachableGun(run, x, z, minRing);
+    if (near) return near;
     var best = null;
     var bestCost = 1e9;
     var ang0 = preferAng != null ? preferAng : Math.atan2(x - cx, z - cz);
@@ -310,15 +353,6 @@ var TKArmada = (function () {
     }
   }
 
-  function gunDraft(run) {
-    return run && run.draft > 0 ? run.draft : 1.08;
-  }
-
-  function depthAtGun(run, x, z) {
-    if (!window.TKCore || !TKCore.depthAt) return gunDraft(run);
-    return TKCore.depthAt(run.st, x, z);
-  }
-
   function farFromPlaced(x, z, placed) {
     for (var i = 0; i < placed.length; i++) {
       if (hypot(x - placed[i].x, z - placed[i].z) < GUN_SEP) return false;
@@ -333,62 +367,6 @@ var TKArmada = (function () {
     if (!isPlayerReachable(run, x, z)) return false;
     if (!farFromPlaced(x, z, placed)) return false;
     return true;
-  }
-
-  function eachSpawnCandidate(run, minRing, ang, fn) {
-    var cx = run.port.x;
-    var cz = run.port.y;
-    var ang0 = ang != null ? ang : 0;
-    for (var da = 0; da <= Math.PI + 1e-6; da += 0.11) {
-      for (var side = 0; side < 2; side++) {
-        if (da === 0 && side === 1) continue;
-        var a = da === 0 ? ang0 : ang0 + (side ? 1 : -1) * da;
-        for (var dr = 0; dr <= 48; dr += 1) {
-          fn(cx + Math.sin(a) * (minRing + dr), cz + Math.cos(a) * (minRing + dr));
-        }
-      }
-    }
-    var R = getReachable(run);
-    if (!R || !R.cells) return;
-    var keys = Object.keys(R.cells);
-    keys.sort();
-    for (var i = 0; i < keys.length; i++) {
-      var c = R.cells[keys[i]];
-      fn(c.x, c.z);
-    }
-  }
-
-  function searchGunSpot(run, snap, minRing, ang, placed, mode) {
-    var draft = gunDraft(run);
-    var best = null;
-    var bestCost = 1e9;
-    eachSpawnCandidate(run, minRing, ang, function (x, z) {
-      if (!spotOk(run, x, z, minRing, placed)) return;
-      var dep = depthAtGun(run, x, z);
-      if (mode === 'deep' && dep < draft) return;
-      var travel = hypot(x - snap.x, z - snap.z);
-      var cost = travel;
-      if (mode === 'prefer' && dep < draft) cost += 36;
-      if (mode === 'deepest') cost = -dep * 100 + travel * 0.02;
-      var better = !best || cost < bestCost - 1e-4;
-      var tie = best && Math.abs(cost - bestCost) <= 1e-4 && (x < best.x - 1e-4 || (Math.abs(x - best.x) <= 1e-4 && z < best.z - 1e-4));
-      if (better || tie) {
-        bestCost = cost;
-        best = { x: x, z: z };
-      }
-    });
-    return best;
-  }
-
-  function spaceGunSpawn(run, snap, minRing, ang, placed, index) {
-    var draft = gunDraft(run);
-    var dep0 = depthAtGun(run, snap.x, snap.z);
-    var ok = spotOk(run, snap.x, snap.z, minRing, placed);
-    if (ok && (index !== 2 || dep0 >= draft)) return { x: snap.x, z: snap.z };
-    var best = searchGunSpot(run, snap, minRing, ang, placed, index === 2 ? 'deep' : 'prefer');
-    if (!best && index === 2) best = searchGunSpot(run, snap, minRing, ang, placed, 'deepest');
-    if (best) return best;
-    return { x: snap.x, z: snap.z };
   }
 
   function nudgeGun(run, g, dx, dz) {
@@ -446,35 +424,75 @@ var TKArmada = (function () {
     }
   }
 
-  function gunSpawnAngle(i, n) {
-    var exit = Math.PI;
-    var wedge = 0.58;
-    var arc = Math.PI * 2 - wedge * 2;
-    if (n <= 1) return exit + wedge + arc * 0.5;
-    return exit + wedge + (arc * i) / (n - 1);
+  function bandSpawnFloor(band) {
+    if ((band || 1) >= 3) return 115;
+    if (band === 2) return 70;
+    return 40;
+  }
+
+  function bandSpawnCeil(band) {
+    if ((band || 1) >= 3) return 160;
+    if (band === 2) return 110;
+    return 65;
+  }
+
+  function pickSpacedWater(run, tx, tz, floor, ceil, placed) {
+    var R = getReachable(run);
+    if (!R || !R.cells) return null;
+    var best = null;
+    var bestD = 1e9;
+    var keys = Object.keys(R.cells);
+    for (var i = 0; i < keys.length; i++) {
+      var c = R.cells[keys[i]];
+      var ring = ringDist(run, c.x, c.z);
+      if (ceil != null && ring > ceil + 0.15) continue;
+      if (!spotOk(run, c.x, c.z, floor, placed)) continue;
+      var d = hypot(c.x - tx, c.z - tz);
+      var tie = best && Math.abs(d - bestD) <= 1e-6 && (c.x < best.x - 1e-6 || (Math.abs(c.x - best.x) <= 1e-6 && c.z < best.z));
+      if (d < bestD - 1e-6 || tie) {
+        bestD = d;
+        best = { x: c.x, z: c.z };
+      }
+    }
+    return best;
+  }
+
+  function placeBandGun(run, tx, tz, band, placed) {
+    var floor = bandSpawnFloor(band);
+    var ceil = bandSpawnCeil(band);
+    var ang = Math.atan2(tx - run.port.x, tz - run.port.y);
+    var pos = snapGunToWater(run, tx, tz, floor, ang);
+    if (spotOk(run, pos.x, pos.z, floor, placed) && ringDist(run, pos.x, pos.z) <= ceil + 0.15) return pos;
+    var inBand = pickSpacedWater(run, tx, tz, floor, ceil, placed);
+    if (inBand) return inBand;
+    return pickSpacedWater(run, tx, tz, floor, null, placed) || pos;
+  }
+
+  function snapPatrolPoint(run, x, z) {
+    var ang = Math.atan2(x - run.port.x, z - run.port.y);
+    return snapGunToWater(run, x, z, 40, ang);
   }
 
   function initGuns(layout, run) {
     var routes = routesOf(layout);
-    var margin = spawnMargin();
-    var ring = SAFE_ZONE_R + margin;
-    var cx = run.port.x;
-    var cz = run.port.y;
+    var ring = SAFE_ZONE_R + spawnMargin();
     var placed = [];
     var guns = [];
     for (var i = 0; i < routes.length; i++) {
       var p = routes[i];
-      var ang = gunSpawnAngle(i, routes.length);
-      var x = cx + Math.sin(ang) * ring;
-      var z = cz + Math.cos(ang) * ring;
-      var pos = pushOutsideSafe(run, x, z, 0);
-      pos = snapGunToWater(run, pos.x, pos.z, ring, ang);
-      pos = spaceGunSpawn(run, pos, ring, ang, placed, i);
+      var band = p.band || (i === 0 ? 1 : (i < 3 ? 2 : 3));
+      var tx = p.sx != null ? p.sx : p.x;
+      var tz = p.sz != null ? p.sz : p.z;
+      var pos = placeBandGun(run, tx, tz, band, placed);
       placed.push(pos);
+      var a = snapPatrolPoint(run, p.x, p.z);
+      var b = snapPatrolPoint(run, p.x2, p.z2);
       guns.push({
         x: pos.x, z: pos.z, spawnX: pos.x, spawnZ: pos.z, minRing: ring,
+        band: band, woke: false,
         hd: Math.PI, hp: GUN_HP, max: GUN_HP,
-        alive: true, cool: 0.35 + i * 0.14, sink: 0, ping: 0, target: null, route: p
+        alive: true, cool: 0.35 + i * 0.14, sink: 0, ping: 0, target: null,
+        route: { x: a.x, z: a.z, x2: b.x, z2: b.z, band: band }
       });
     }
     return guns;
@@ -830,28 +848,51 @@ var TKArmada = (function () {
     TKSail.nudge(run, body, dt, window.TKCore, scale);
   }
 
-  function hunterSet(run) {
+  function bandHunts(band, loop) {
+    var b = band || 1;
+    if (b <= 1) return true;
+    if (b === 2) return loop >= 2;
+    return loop >= 3;
+  }
+
+  function wakePatrollers(run) {
     var a = run.armada;
-    var alive = [];
-    for (var gi = 0; gi < a.guns.length; gi++) {
-      if (a.guns[gi].alive) alive.push(gi);
-    }
-    var need = Math.min(alive.length, a.loop + 1);
     var list = living(run);
-    var scored = alive.map(function (gi) {
+    for (var gi = 0; gi < a.guns.length; gi++) {
       var g = a.guns[gi];
-      var best = 1e9;
+      if (!g.alive || g.woke) continue;
+      if ((g.band || 1) < 2) continue;
+      if (bandHunts(g.band, a.loop)) continue;
       for (var i = 0; i < list.length; i++) {
-        if (inSafeZone(run, list[i].x, list[i].z)) continue;
-        var d = hypot(list[i].x - g.x, list[i].z - g.z);
-        if (d < best) best = d;
+        if (hypot(list[i].x - g.x, list[i].z - g.z) <= BAND_WAKE_R) {
+          g.woke = true;
+          break;
+        }
       }
-      return { gi: gi, d: best };
-    });
-    scored.sort(function (x, y) { return x.d - y.d; });
+    }
+  }
+
+  function hunterSet(run) {
+    wakePatrollers(run);
+    var a = run.armada;
     var set = {};
-    for (var j = 0; j < need && j < scored.length; j++) set[scored[j].gi] = true;
+    for (var gi = 0; gi < a.guns.length; gi++) {
+      var g = a.guns[gi];
+      if (!g.alive) continue;
+      if (g.woke || bandHunts(g.band, a.loop)) set[gi] = true;
+    }
     return set;
+  }
+
+  function hunterCount(a) {
+    if (!a || !a.guns) return 0;
+    var n = 0;
+    for (var i = 0; i < a.guns.length; i++) {
+      var g = a.guns[i];
+      if (!g.alive) continue;
+      if (g.woke || bandHunts(g.band, a.loop)) n++;
+    }
+    return n;
   }
 
   function gunMayFire(run, a, target, g) {
@@ -882,10 +923,10 @@ var TKArmada = (function () {
   }
 
   function patrolGun(run, g, dt, speed, steerRate) {
-    var p = g.route;
-    var sx = g.spawnX != null ? g.spawnX : p.x;
-    var sz = g.spawnZ != null ? g.spawnZ : p.z;
-    var goal = g.ping ? { x: sx, z: sz } : { x: p.x2, z: p.z2 };
+    var p = g.route || {};
+    var goal = g.ping
+      ? { x: p.x != null ? p.x : g.spawnX, z: p.z != null ? p.z : g.spawnZ }
+      : { x: p.x2 != null ? p.x2 : g.spawnX, z: p.z2 != null ? p.z2 : g.spawnZ };
     var patrolPad = g.minRing != null ? g.minRing - SAFE_ZONE_R : spawnMargin();
     goal = pushOutsideSafe(run, goal.x, goal.z, patrolPad);
     var dx = goal.x - g.x;
@@ -1044,6 +1085,25 @@ var TKArmada = (function () {
     writeView(run);
   }
 
+  function noteWaveArrival(run) {
+    var a = run.armada;
+    var band = 0;
+    var text = '';
+    if (a.loop === 2) {
+      band = 2;
+      text = 'Flankers closing in';
+    } else if (a.loop === 3) {
+      band = 3;
+      text = 'Far gunboats incoming';
+    } else return;
+    for (var i = 0; i < a.guns.length; i++) {
+      if (a.guns[i].alive && a.guns[i].band === band) {
+        run.events.push({ type: 'waveArrival', band: band, text: text, pulse: 2 });
+        return;
+      }
+    }
+  }
+
   function endLoop(run) {
     var a = run.armada;
     if (!a || a.won) return { ok: false, reason: 'won' };
@@ -1062,6 +1122,7 @@ var TKArmada = (function () {
     a.time = 0;
     a.spawnFlash = 0.42;
     run.events.push({ type: 'echoSpawn', loop: a.loop, echoes: a.echoes.length });
+    noteWaveArrival(run);
     resetLoopCombat(run);
     returnToPort(run);
     writeView(run);
@@ -1185,11 +1246,11 @@ var TKArmada = (function () {
       gunsAlive: gunsAlive(a),
       gunMeshesVisible: mesh ? mesh.gunMeshesVisible : null,
       gunMeshes: mesh ? mesh.guns : null,
-      hunters: a._hunters != null ? a._hunters : Math.min(gunsAlive(a), a.loop + 1),
+      hunters: hunterCount(a),
       graceRemaining: Math.max(0, LOOP_GRACE - a.time),
       safeZoneRadius: SAFE_ZONE_R,
       guns: a.guns.map(function (g, i) {
-        return { i: i, x: g.x, z: g.z, hp: g.hp, alive: !!g.alive, sink: g.sink || 0 };
+        return { i: i, x: g.x, z: g.z, hp: g.hp, alive: !!g.alive, sink: g.sink || 0, band: g.band || 1, woke: !!g.woke };
       }),
       won: !!a.won,
       playerHp: a.playerHp,
