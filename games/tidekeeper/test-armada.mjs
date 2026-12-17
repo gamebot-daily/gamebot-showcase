@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Headless check for Echo Armada (tk-gfx4).
+ * Headless check for Echo Armada (tk-armada5).
  * Run: npm run test:armada  (from games/tidekeeper)
  */
 import { createServer } from 'node:http';
@@ -13,7 +13,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.join(__dirname, '../..');
 const GAME = __dirname;
 const PORT = 8765 + (Math.random() * 400 | 0);
-const GAME_VER = 'tk-gfx4';
+const GAME_VER = 'tk-armada5';
 const GAME_URL = (port) => `http://127.0.0.1:${port}/games/tidekeeper/game.html?v=${GAME_VER}`;
 const VIEWPORTS = [
   { w: 390, h: 844, name: '390x844' },
@@ -196,28 +196,49 @@ async function assertGunSpawnOnWater(page) {
 
 async function assertSafeZoneAndHooks(page) {
   const res = await page.evaluate(() => {
-    const a = TK.armada();
-    const p = TK.run().port;
-    const hullSpan = TK.hullLength('player');
-    const hull = hullSpan && hullSpan.length ? hullSpan.length : 5.695;
-    const margin = hull * 2;
-    const gunsOk = a.guns.every((g) => {
-      const d = Math.hypot(g.x - p.x, g.z - p.y);
-      return d >= a.safeZoneRadius + margin - 0.6;
-    });
-    return {
-      gunsOk,
-      safeZoneRadius: a.safeZoneRadius,
-      hunters: a.hunters,
-      graceRemaining: a.graceRemaining,
-      hull
+    const port = TK.run().port;
+    const dist = (g) => Math.hypot(g.x - port.x, g.z - port.y);
+    const read = () => {
+      const a = TK.armada();
+      let minDist = Infinity;
+      for (let i = 0; i < a.guns.length; i++) {
+        const d = dist(a.guns[i]);
+        if (d < minDist) minDist = d;
+      }
+      return {
+        loop: a.loop,
+        hunters: a.hunters,
+        alive: a.gunsAlive,
+        minDist: minDist,
+        safeZoneRadius: a.safeZoneRadius
+      };
     };
+    const loops = [read()];
+    TK.forceLoopEnd();
+    loops.push(read());
+    TK.forceLoopEnd();
+    loops.push(read());
+    TK.forceLoopEnd();
+    loops.push(read());
+    TK.resetArmada();
+    return { loops: loops, safeZoneRadius: TK.armada().safeZoneRadius };
   });
-  if (!res.gunsOk) {
-    throw new Error(`gunboats must spawn outside safe zone + 2 hull lengths (r=${res.safeZoneRadius} hull=${res.hull})`);
+  const caps = [1, 3, 5, 5];
+  if (res.safeZoneRadius !== 20) {
+    throw new Error(`safe zone ${res.safeZoneRadius}`);
   }
-  if (res.safeZoneRadius !== 20 || res.hunters !== 2) {
-    throw new Error(`armada hooks mismatch: ${JSON.stringify(res)}`);
+  for (let i = 0; i < caps.length; i++) {
+    const row = res.loops[i];
+    const want = Math.min(row.alive, caps[i]);
+    if (row.loop !== i + 1) {
+      throw new Error(`expected loop ${i + 1}, got ${JSON.stringify(row)}`);
+    }
+    if (row.hunters !== want) {
+      throw new Error(`loop ${row.loop} hunters ${row.hunters} !== ${want} (alive ${row.alive})`);
+    }
+    if (!(row.minDist >= 40)) {
+      throw new Error(`gunboat spawn ${row.minDist} is within 40 of port`);
+    }
   }
 }
 

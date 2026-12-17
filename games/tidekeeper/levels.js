@@ -126,8 +126,9 @@ function paintHome(M){
 
 /* Big Harbor. Port sits in the south, the crank buoy is mid-bay, and the
    sea-chain plus vault close the far north. Three islands and a west cove
-   split the water into routes. A straight line near x=94 stays between the
-   two gunboat patrols; the side channels pass closer to them. */
+   split the water into routes. Heist patrols keep the side channels.
+   Armada gunboats hold three depth bands north of port: a near scout,
+   east and west flankers, and two far-bay raiders. */
 function lumen(){
   var M=emptyMap();
   paint(M,4,41,3,46,1.62,0);
@@ -189,13 +190,13 @@ function lumen(){
       gate:{x0:0,x1:1,z:-900,half:1},
       crank:{x:-800,z:-800,r:1},
       vault:{x:-800,z:-800,r:1},
-      patrol:{x:96,z:148,x2:102,z2:132},
+      patrol:{band:1,x:94,z:132,x2:94,z2:114,sx:94,sz:126},
       patrols:[
-        {x:88,z:152,x2:90,z2:138},
-        {x:104,z:150,x2:108,z2:136},
-        {x:96,z:142,x2:98,z2:128},
-        {x:112,z:158,x2:116,z2:144},
-        {x:80,z:146,x2:84,z2:134}
+        {band:1,x:94,z:132,x2:94,z2:114,sx:94,sz:126},
+        {band:2,x:46,z:112,x2:50,z2:82,sx:46,sz:106},
+        {band:2,x:146,z:118,x2:142,z2:84,sx:146,sz:112},
+        {band:3,x:68,z:66,x2:64,z2:44,sx:68,sz:58},
+        {band:3,x:122,z:64,x2:126,z2:42,sx:122,sz:56}
       ]
     },
     base:5.85,Am:1.35,As:0,moon:0,sun:0.24,par:0,draft:1.08,

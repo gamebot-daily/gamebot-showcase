@@ -1,6 +1,6 @@
 /* Tidekeeper sailing. sim.js holds the tide plane, scene.js draws the bay,
    sail.js drives the boat, the hold, and the yard. */
-import { createView } from './scene.js?v=tk-gfx4';
+import { createView } from './scene.js?v=tk-armada5';
 
 const core = window.TKCore;
 const levels = window.TK_LEVELS;
@@ -24,6 +24,7 @@ let time = 0;
 let echoBannerT = 0;
 let toastQueue = [];
 let toastSig = '';
+let wavePulse = null;
 let chartSig = '';
 let paused = false;
 let surgeHeld = false;
@@ -396,6 +397,9 @@ function handleEvents(events) {
     } else if (ev.type === 'echoSpawn') {
       audio.echoSpawn();
       showEchoBanner('Echo ' + ev.echoes, 1.2);
+    } else if (ev.type === 'waveArrival') {
+      if (ev.text) showToast(ev.text, ev.pulse || 1.6);
+      if (ev.band) wavePulse = { band: ev.band, until: performance.now() + (ev.pulse || 2) * 1000 };
     } else if (ev.type === 'tideLock') {
       audio.tide();
     } else if (ev.type === 'lastTide') {
@@ -699,8 +703,18 @@ function paintMinimap() {
   }
   const combat = run.heist || run.armada;
   const guns = combat && combat.guns ? combat.guns : [];
+  const pulseBand = wavePulse && performance.now() < wavePulse.until ? wavePulse.band : 0;
   for (let i = 0; i < guns.length; i++) {
     dot('gun' + i, guns[i].x, guns[i].z, guns[i].alive ? '#ff6d5c' : '#9aa', 5);
+    if (pulseBand && guns[i].alive && guns[i].band === pulseBand) {
+      const gp = pt(guns[i].x, guns[i].z);
+      const k = (performance.now() % 700) / 700;
+      ctx.beginPath();
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = 'rgba(255, 90, 74,' + (0.9 - k * 0.75) + ')';
+      ctx.arc(gp[0], gp[1], 6 + k * 10, 0, Math.PI * 2);
+      ctx.stroke();
+    }
   }
   const lv = level();
   (lv.wrecks || []).forEach((w, i) => {
@@ -1303,7 +1317,7 @@ function hudAudit() {
 }
 
 window.TK = {
-  version: 'tk-gfx4',
+  version: 'tk-armada5',
   gfxTier: () => view.gfxTier(),
   gameMode: () => gameMode,
   startHeist: () => { startHeistMode(); return TK.heist(); },
