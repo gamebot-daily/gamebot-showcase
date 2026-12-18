@@ -1,6 +1,6 @@
 /* Tidekeeper sailing. sim.js holds the tide plane, scene.js draws the bay,
    sail.js drives the boat, the hold, and the yard. */
-import { createView } from './scene.js?v=tk-armada7';
+import { createView } from './scene.js?v=tk-armada8';
 
 const core = window.TKCore;
 const levels = window.TK_LEVELS;
@@ -37,6 +37,26 @@ let victoryOpen = false;
 let gameMode = '';
 let armadaVictory = false;
 let armadaChart = null;
+let causewayOpen = null;
+const ARMADA_HEADS = {
+  1: 'Bay cleared',
+  2: 'Armada victorious',
+  3: 'Shoals conquered',
+  4: 'Causeway broken'
+};
+const ARMADA_NEXT = {
+  1: 'Iron Strait',
+  2: 'Beacon Shoals',
+  3: 'Tidewall Causeway'
+};
+const ARMADA_BANNERS = {
+  2: 'Level 2 · Iron Strait',
+  3: 'Level 3 · Beacon Shoals',
+  4: 'Level 4 · Tidewall Causeway'
+};
+/* Center of the Tidewall span (cell c 22, r 24). Bed 5.45. */
+const CAUSEWAY_X = 90;
+const CAUSEWAY_Z = 98;
 
 function level() {
   if (armadaChart && gameMode === 'armada') return armadaChart;
@@ -47,13 +67,18 @@ function armadaLevels() {
 }
 function currentArmadaLevel() {
   const n = armadaChart && armadaChart.armada && armadaChart.armada.levelNum;
-  if (n === 2 || n === 3) return n;
+  const max = armadaLevels().length || 1;
+  if (n >= 1 && n <= max) return n | 0;
   return 1;
 }
 function normalizeArmadaLevel(levelNum) {
   const n = Number(levelNum);
-  if (n === 2 || n === 3) return n;
+  const max = armadaLevels().length || 1;
+  if (n >= 1 && n <= max) return n | 0;
   return 1;
+}
+function armadaBanner(levelNum) {
+  return ARMADA_BANNERS[levelNum] || '';
 }
 function bayTitle() { const lv = level(); return lv.title || lv.name; }
 
@@ -309,6 +334,18 @@ function clearQueuedToasts(includeHeal) {
   toastSig = '';
 }
 function clearArrivalToasts() { clearQueuedToasts(false); }
+function clearToasts() {
+  toastQueue = [];
+  toastSig = '';
+  const lane = $('toastLane');
+  if (!lane) return;
+  const extras = lane.querySelectorAll('.toast-extra');
+  for (let i = 0; i < extras.length; i++) extras[i].remove();
+  const primary = $('toast');
+  if (!primary) return;
+  primary.textContent = '';
+  primary.hidden = true;
+}
 function showToast(text, seconds) {
   if (text === HEAL_TOAST) clearQueuedToasts(true);
   else if (ARRIVAL_TOAST[text]) clearArrivalToasts();
@@ -564,14 +601,37 @@ function paintArmadaHud() {
   const beaconList = a.beacons || [];
   const beaconTotal = a.beaconTotal != null ? a.beaconTotal : beaconList.length;
   if (gunsEl) {
+    let text;
     if (beaconTotal > 0) {
       let bAlive = 0;
       for (let i = 0; i < beaconList.length; i++) if (beaconList[i].alive) bAlive++;
-      gunsEl.textContent = 'B ' + bAlive + '/' + beaconTotal + ' · G ' + alive + '/' + total;
+      text = 'B ' + bAlive + '/' + beaconTotal + ' · G ' + alive + '/' + total;
     } else {
-      gunsEl.textContent = 'Gunboats ' + alive + '/' + total;
+      text = 'Gunboats ' + alive + '/' + total;
     }
+    const lv = level();
+    if (lv && lv.armada && lv.armada.tidal) {
+      text += ' · ' + (run.st.phase || 'Low');
+    }
+    gunsEl.textContent = text;
+    gunsEl.classList.toggle('tidal', !!(lv && lv.armada && lv.armada.tidal));
   }
+}
+function tickCauseway() {
+  const lv = level();
+  const tidal = !!(run && run.armada && lv && lv.armada && lv.armada.tidal && run.st);
+  if (!tidal) {
+    causewayOpen = null;
+    return;
+  }
+  const open = core.depthAt(run.st, CAUSEWAY_X, CAUSEWAY_Z) > (lv.draft || 1.08);
+  if (causewayOpen == null) {
+    causewayOpen = open;
+    return;
+  }
+  if (open === causewayOpen) return;
+  causewayOpen = open;
+  showToast(open ? 'Causeway open!' : 'Causeway closing', 1.5);
 }
 function paintMark() {
   const el = $('markHud');
@@ -621,6 +681,7 @@ function paintHud(dt) {
   setCombatHudMode();
   if (run.armada) {
     paintArmadaHud();
+    tickCauseway();
   } else {
     paintChain();
     paintMark();
@@ -997,16 +1058,8 @@ function openArmadaVictory(info) {
   if (card) card.hidden = false;
   const lvNum = currentArmadaLevel();
   const star = $('victoryStar');
-  if (lvNum === 3) {
-    $('victoryKicker').textContent = 'Echo Armada · Level 3';
-    $('victoryHead').textContent = 'Shoals conquered';
-  } else if (lvNum === 2) {
-    $('victoryKicker').textContent = 'Echo Armada · Level 2';
-    $('victoryHead').textContent = 'Armada victorious';
-  } else {
-    $('victoryKicker').textContent = 'Echo Armada · Level 1';
-    $('victoryHead').textContent = 'Bay cleared';
-  }
+  $('victoryKicker').textContent = 'Echo Armada · Level ' + lvNum;
+  $('victoryHead').textContent = ARMADA_HEADS[lvNum] || ARMADA_HEADS[1];
   $('victoryTides').textContent = 'Loops: ' + info.loop + ' · Echoes: ' + info.echoes;
   if (star) {
     if (lvNum === 2) {
@@ -1021,15 +1074,14 @@ function openArmadaVictory(info) {
   const nextA = $('nextLevel');
   if (nextA) {
     nextA.hidden = false;
-    if (lvNum === 3) {
+    const max = armadaLevels().length || 1;
+    if (lvNum >= max) {
       nextA.textContent = 'Back to Level 1';
       nextA.dataset.level = '1';
-    } else if (lvNum === 2) {
-      nextA.textContent = 'Next Level: Beacon Shoals';
-      nextA.dataset.level = '3';
     } else {
-      nextA.textContent = 'Next Level: Iron Strait';
-      nextA.dataset.level = '2';
+      const nextName = ARMADA_NEXT[lvNum] || ('Level ' + (lvNum + 1));
+      nextA.textContent = 'Next Level: ' + nextName;
+      nextA.dataset.level = String(lvNum + 1);
     }
   }
   setPlayChrome(false);
@@ -1051,9 +1103,8 @@ function onPlayAgain() {
   closeVictory();
   if (run && run.armada && window.TKArmada) {
     TKArmada.reset(run);
-    const againLevel = currentArmadaLevel();
-    if (againLevel === 2) showEchoBanner('Level 2 · Iron Strait', 2.2);
-    else if (againLevel === 3) showEchoBanner('Level 3 · Beacon Shoals', 2.2);
+    const againBanner = armadaBanner(currentArmadaLevel());
+    if (againBanner) showEchoBanner(againBanner, 2.2);
   } else if (run && run.heist) TKLoop.reset(run);
   disarmBay();
   setPlayChrome(true);
@@ -1064,8 +1115,7 @@ function onNextLevel() {
   audio.tap();
   const btn = $('nextLevel');
   const raw = btn && btn.dataset.level;
-  const n = raw === '1' || raw === '2' || raw === '3' ? Number(raw) : 2;
-  startArmadaMode(n);
+  startArmadaMode(normalizeArmadaLevel(raw));
 }
 
 function hideHint() {
@@ -1155,6 +1205,12 @@ function bootRun(saved, mode, armadaLevelNum) {
     const bay = Sail.bayIndex(saved);
     lv = levels[bay] || levels[0];
   }
+  causewayOpen = null;
+  clearToasts();
+  if (gameMode === 'armada') {
+    saved = Object.assign({}, saved);
+    delete saved.tideT;
+  }
   run = Sail.create(lv, core, saved);
   shownGold = run.gold;
   chartSig = '';
@@ -1202,8 +1258,8 @@ function startArmadaMode(levelNum) {
   closeVictory();
   bootRun(loadSave(), 'armada', n);
   setPlayChrome(true);
-  if (n === 2) showEchoBanner('Level 2 · Iron Strait', 2.2);
-  else if (n === 3) showEchoBanner('Level 3 · Beacon Shoals', 2.2);
+  const startBanner = armadaBanner(n);
+  if (startBanner) showEchoBanner(startBanner, 2.2);
 }
 
 function frame(now) {
@@ -1276,10 +1332,12 @@ const heistModeBtn = $('heistMode');
 const armadaModeBtn = $('armadaMode');
 const armadaL2ModeBtn = $('armadaL2ModeBtn');
 const armadaL3ModeBtn = $('armadaL3ModeBtn');
+const armadaL4ModeBtn = $('armadaL4ModeBtn');
 if (heistModeBtn) heistModeBtn.addEventListener('click', () => { audio.unlock(); audio.tap(); startHeistMode(); });
 if (armadaModeBtn) armadaModeBtn.addEventListener('click', () => { audio.unlock(); audio.tap(); startArmadaMode(1); });
 if (armadaL2ModeBtn) armadaL2ModeBtn.addEventListener('click', () => { audio.unlock(); audio.tap(); startArmadaMode(2); });
 if (armadaL3ModeBtn) armadaL3ModeBtn.addEventListener('click', () => { audio.unlock(); audio.tap(); startArmadaMode(3); });
+if (armadaL4ModeBtn) armadaL4ModeBtn.addEventListener('click', () => { audio.unlock(); audio.tap(); startArmadaMode(4); });
 $('card').addEventListener('pointerdown', (e) => { if (e.target.id === 'card') closeCard(); });
 function paintMute() {
   const muted = !!audio.muted;
@@ -1462,7 +1520,7 @@ function hudAudit() {
 }
 
 window.TK = {
-  version: 'tk-armada7',
+  version: 'tk-armada8',
   gfxTier: () => view.gfxTier(),
   gameMode: () => gameMode,
   startHeist: () => { startHeistMode(); return TK.heist(); },

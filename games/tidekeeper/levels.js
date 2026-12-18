@@ -3,7 +3,7 @@
    Harbor Shallows fills the grid. The other three keep their original
    coasts in the northwest corner; the rest of those charts is high ground.
    TK_ARMADA_LEVELS is separate: index 0 is Harbor Shallows, index 1 is Iron Strait,
-   index 2 is Beacon Shoals. */
+   index 2 is Beacon Shoals, index 3 is Tidewall Causeway. */
 var TK_ARMADA_LEVELS;
 var TK_LEVELS=(function(){
 var C=45,R=55,N=C*R;
@@ -761,13 +761,130 @@ function beaconShoals(){
   },M);
 }
 
+/* Tidewall Causeway. Twin stone bastions flank a sunken center span.
+   Bed 5.45 is dry at low water and passable once L clears draft
+   (L - 5.45 > 1.08). Shallow bars cap the north coves; the outer
+   channels stay deep so a boat can flank them at low tide. */
+function tidewallCauseway(){
+  var M=emptyMap();
+  paint(M,1,43,4,48,1.52,0);
+  paint(M,0,44,0,3,12.7,0);
+  paint(M,0,0,0,54,12.6,0);
+  paint(M,44,44,0,54,12.55,0);
+  paint(M,0,44,49,54,12.45,0.04);
+  paint(M,11,17,22,27,12.55,0);
+  paint(M,27,33,22,27,12.55,0);
+  paint(M,18,26,23,26,5.45,0);
+  paint(M,7,10,13,15,5.45,0);
+  paint(M,34,37,13,15,5.45,0);
+  paint(M,20,26,42,46,1.84,0,'harbor');
+  paint(M,21,25,41,41,1.7,0);
+  paint(M,22,25,53,54,1.15,0,'ocean');
+
+  return finish({
+    name:'Tidewall Causeway',
+    title:'Tidewall Causeway',
+    blurb:'A tidal causeway splits the bay. High water opens the center shortcut every second loop.',
+    unlock:0,
+    mood:'overcast',
+    sunLo:0.42,
+    sunHi:0.54,
+    rockTint:[0.78,0.83,0.88],
+    islands:2,
+    goal:'Ride the high tide, shatter the beacons, and sink the fleet',
+    hint:'High tide floods the center causeway. Flank the outer channels at low water, then Boost Ram straight through when the water rises.',
+    road:{x0:72,x1:108,z0:92,z1:108},
+    armada:{
+      levelNum:4,
+      tidal:true,
+      period:20,
+      maxEchoes:8,
+      ramUnlocked:true,
+      gunCd:[2.3,1.15,0.85],
+      bandRings:[[45,68],[75,115],[115,155]],
+      gate:{x0:0,x1:1,z:-900,half:1},
+      crank:{x:-800,z:-800,r:1},
+      vault:{x:-800,z:-800,r:1},
+      beacons:[
+        {x:32,z:70},
+        {x:148,z:70}
+      ],
+      patrol:{band:1,hp:72,x:68,z:134,x2:78,z2:118,sx:70,sz:128},
+      patrols:[
+        {band:1,hp:72,x:68,z:134,x2:78,z2:118,sx:70,sz:128},
+        {band:1,hp:72,x:120,z:134,x2:110,z2:118,sx:118,sz:128},
+        {band:2,hp:72,x:24,z:116,x2:26,z2:84,sx:24,sz:104},
+        {band:2,hp:72,x:88,z:124,x2:96,z2:114,sx:92,sz:118},
+        {band:2,hp:72,x:156,z:116,x2:154,z2:84,sx:156,sz:104},
+        {band:3,hp:96,x:48,z:52,x2:58,z2:38,sx:50,sz:46},
+        {band:3,hp:96,x:86,z:68,x2:102,z2:50,sx:94,sz:60},
+        {band:3,hp:96,x:132,z:52,x2:122,z2:38,sx:130,sz:46},
+        {band:3,hp:96,x:90,z:36,x2:98,z2:30,sx:94,sz:34}
+      ]
+    },
+    /* Tide phase is sin(2πt/40 - π/2), low at t=0. Passable while L>6.53,
+       absolute t mod 40 in (13.11, 26.89). tideLead 30 parks that window
+       inside every even 20s loop, local 3.11s–16.89s, instead of splitting
+       it across the loop boundary the way tideLead 0 or 2 does. */
+    base:5.85,Am:1.45,As:0,moon:0,sun:0.46,par:0,draft:1.08,
+    sail:true,tideMid:5.85,tideAmp:1.45,tidePeriod:40,tideLead:30,portRadius:6,
+    boats:[{c:23,r:44}],
+    marks:[
+      {kind:'light',c:4,r:51},
+      {kind:'cottage',c:16,r:51},
+      {kind:'cottage',c:36,r:50},
+      {kind:'staff',c:40,r:51},
+      {kind:'tree',c:13,r:24},
+      {kind:'tree',c:15,r:25},
+      {kind:'tree',c:29,r:24},
+      {kind:'tree',c:31,r:25}
+    ],
+    rocks:[
+      rockAt(12,23,1.25,0.82),
+      rockAt(16,25,1.2,0.78),
+      rockAt(14,26,1.15,0.74),
+      rockAt(28,23,1.25,0.82),
+      rockAt(32,25,1.2,0.78),
+      rockAt(30,26,1.15,0.74)
+    ],
+    visualRocks:[
+      visualAt(12,23,1.25,0.82,1.08),
+      visualAt(16,25,1.2,0.78,1.02),
+      visualAt(14,26,1.15,0.74,0.96),
+      visualAt(28,23,1.25,0.82,1.08),
+      visualAt(32,25,1.2,0.78,1.02),
+      visualAt(30,26,1.15,0.74,0.96)
+    ],
+    cairns:[
+      {x:wx(17),z:wz(23),s:1.15,rot:0.4},
+      {x:wx(27),z:wz(23),s:1.15,rot:1.1},
+      {x:wx(17),z:wz(26),s:1.1,rot:2.0},
+      {x:wx(27),z:wz(26),s:1.1,rot:0.8}
+    ],
+    wrecks:[
+      {c:6,r:34,yaw:0.4,value:90},
+      {c:38,r:34,yaw:-0.5,value:110},
+      {c:23,r:14,yaw:0.25,value:120}
+    ],
+    crates:[
+      {c:23,r:40,value:18},
+      {c:10,r:36,value:22},
+      {c:34,r:36,value:26},
+      {c:6,r:26,value:30},
+      {c:38,r:26,value:34}
+    ]
+  },M);
+}
+
 var LEVELS=[lumen(),causeway(),atoll(),shoals()];
 LEVELS.forEach(function(lv,i){lv.index=i});
 var iron=ironStrait();
 iron.index=0;
 var beaconChart=beaconShoals();
 beaconChart.index=0;
-TK_ARMADA_LEVELS=[LEVELS[0],iron,beaconChart];
+var tidewallChart=tidewallCauseway();
+tidewallChart.index=0;
+TK_ARMADA_LEVELS=[LEVELS[0],iron,beaconChart,tidewallChart];
 return LEVELS;
 })();
 

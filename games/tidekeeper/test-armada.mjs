@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Headless check for Echo Armada (tk-armada7).
+ * Headless check for Echo Armada (tk-armada8).
  * Run: npm run test:armada  (from games/tidekeeper)
  */
 import { createServer } from 'node:http';
@@ -13,7 +13,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.join(__dirname, '../..');
 const GAME = __dirname;
 const PORT = 8765 + (Math.random() * 400 | 0);
-const GAME_VER = 'tk-armada7';
+const GAME_VER = 'tk-armada8';
 const GAME_URL = (port) => `http://127.0.0.1:${port}/games/tidekeeper/game.html?v=${GAME_VER}`;
 const VIEWPORTS = [
   { w: 390, h: 844, name: '390x844' },
@@ -119,9 +119,11 @@ async function assertLoop1UnderFireSurvival(page) {
     if (distPort() <= sz() + 0.5) {
       return { ok: false, underFire: false, reason: 'never_left_safe_zone', dist: distPort() };
     }
-    for (let t = 0; t < 12 && !underFire && TK.armada().time < 11.5; t++) {
+    // Band 1 sits outside cannon range at the safe-zone edge. Keep way on
+    // until a shot or t=11.5 so the 9s hold still fits in the 20s loop.
+    for (let t = 0; t < 40 && !underFire && TK.armada().time < 11.5; t++) {
       const n = TK.run().events.length;
-      TK.drive(0.1, { throttle: 0, steer: 0 });
+      TK.drive(0.1, { throttle: 1, steer: 0 });
       noteGunFire(n);
     }
     const holdStart = TK.armada().time;
@@ -644,6 +646,184 @@ async function assertBeaconShoals(page) {
   return { level: res.level, gunTotal: res.gunTotal, hunters: res.hunters, minPair: res.minPair, beacons: res.beacons };
 }
 
+/** Level 4 button is on screen, at least 44px tall, and not clipped. */
+async function assertLevel4ModeButton(page, vp) {
+  const buttons = await page.locator('.modeBtn').evaluateAll((els) => els.map((el) => {
+    const r = el.getBoundingClientRect();
+    return { id: el.id, text: (el.textContent || '').trim(), x: r.x, y: r.y, w: r.width, h: r.height };
+  }));
+  const l4 = buttons.find((b) => b.id === 'armadaL4ModeBtn');
+  if (!l4 || l4.text !== 'Armada · Level 4') {
+    throw new Error(`Level 4 mode button missing at ${vp.name}: ${JSON.stringify(buttons)}`);
+  }
+  if (l4.h < 43.5) throw new Error(`Level 4 button height ${l4.h} at ${vp.name}`);
+  if (l4.y < -1 || l4.x < -1 || l4.y + l4.h > vp.h + 1 || l4.x + l4.w > vp.w + 1) {
+    throw new Error(`Level 4 button clipped at ${vp.name}: ${JSON.stringify(l4)} vp=${vp.w}x${vp.h}`);
+  }
+  for (let i = 0; i < buttons.length; i++) {
+    const b = buttons[i];
+    if (b.h < 43.5) throw new Error(`${b.id} height ${b.h} at ${vp.name}`);
+    for (let j = i + 1; j < buttons.length; j++) {
+      const c = buttons[j];
+      const ix = Math.min(b.x + b.w, c.x + c.w) - Math.max(b.x, c.x);
+      const iy = Math.min(b.y + b.h, c.y + c.h) - Math.max(b.y, c.y);
+      if (ix > 1 && iy > 1) throw new Error(`mode buttons overlap ${b.id}:${c.id} at ${vp.name}`);
+    }
+  }
+}
+
+/**
+ * Level 4 Tidewall Causeway: 9 gunboats, 2 beacons, causeway bed 5.45
+ * dry at low tide and passable at high tide, phase from run.st.phase,
+ * and the open window inside every even 20s loop.
+ */
+async function assertTidewall(page) {
+  const res = await page.evaluate(() => {
+    TK.startArmada(1);
+    const l1Guns = document.getElementById('armadaGuns').textContent;
+    TK.startArmada(4);
+    const a = TK.armada();
+    const lv = TK.level();
+    const C = lv.cols || 45;
+    const bedAt = (c, r) => lv.bed[r * C + c];
+    const bannerEl = document.getElementById('echoBanner');
+    const banner = bannerEl ? bannerEl.textContent : '';
+    const bannerHidden = bannerEl ? !!bannerEl.hidden : true;
+    const lead = lv.tideLead;
+    const draft = lv.draft;
+    const x = 90;
+    const z = 98;
+    const spans = [];
+    let span = null;
+    const toasts = [];
+    let prevToast = '';
+    let low = null;
+    let high = null;
+    let rising = null;
+    for (let e = 0; e <= 80.001; e += 0.25) {
+      TK.warp(lead + e);
+      const st = TK.run().st;
+      const depth = TK.depth(x, z);
+      const pass = depth > draft;
+      if (pass && !span) span = { a: e, b: e };
+      else if (pass && span) span.b = e;
+      else if (!pass && span) { spans.push(span); span = null; }
+      const toastEl = document.getElementById('toast');
+      const toast = toastEl && !toastEl.hidden ? toastEl.textContent : '';
+      if ((toast === 'Causeway open!' || toast === 'Causeway closing') && toast !== prevToast) toasts.push(toast);
+      prevToast = toast;
+      const gunsText = document.getElementById('armadaGuns').textContent;
+      if (Math.abs(st.t - 40) < 0.05) low = { depth: depth, phase: st.phase, L: st.L, guns: gunsText, tideLabel: st.tideLabel };
+      if (Math.abs(st.t - 60) < 0.05) high = { depth: depth, phase: st.phase, L: st.L, guns: gunsText };
+      if (Math.abs(st.t - 52) < 0.05) rising = { phase: st.phase, guns: gunsText };
+    }
+    if (span) spans.push(span);
+    return {
+      l1Guns: l1Guns,
+      level: a.level,
+      gunTotal: a.gunTotal,
+      guns: (a.guns || []).length,
+      beacons: (a.beacons || []).length,
+      beaconsAlive: a.beaconsAlive,
+      title: lv.title || lv.name,
+      tidal: !!(lv.armada && lv.armada.tidal),
+      tideLead: lead,
+      bed: bedAt(22, 24),
+      bastion: bedAt(14, 24),
+      banner: banner,
+      bannerHidden: bannerHidden,
+      spans: spans.map((s) => ({
+        a: Math.round(s.a * 100) / 100,
+        b: Math.round(s.b * 100) / 100,
+        loopA: Math.floor(s.a / 20) + 1,
+        loopB: Math.floor((s.b - 1e-6) / 20) + 1,
+        localA: Math.round((s.a % 20) * 100) / 100,
+        localB: Math.round((s.b % 20) * 100) / 100
+      })),
+      toasts: toasts,
+      low: low,
+      high: high,
+      rising: rising
+    };
+  });
+  if (res.l1Guns !== 'Gunboats 5/5') throw new Error(`Level 1 guns label changed: ${res.l1Guns}`);
+  if (res.level !== 4 || res.title !== 'Tidewall Causeway' || !res.tidal) {
+    throw new Error(`Tidewall chart: ${JSON.stringify({ level: res.level, title: res.title, tidal: res.tidal })}`);
+  }
+  if (res.gunTotal !== 9 || res.guns !== 9 || res.beacons !== 2 || res.beaconsAlive !== 2) {
+    throw new Error(`Tidewall fleet: guns ${res.guns}/${res.gunTotal} beacons ${res.beaconsAlive}/${res.beacons}`);
+  }
+  if (Math.abs(res.bed - 5.45) > 1e-6) throw new Error(`causeway bed ${res.bed}`);
+  if (!(res.bastion > 12)) throw new Error(`bastion bed ${res.bastion}`);
+  if (res.tideLead !== 30) throw new Error(`tideLead ${res.tideLead}`);
+  if (res.banner !== 'Level 4 · Tidewall Causeway' || res.bannerHidden) {
+    throw new Error(`Tidewall banner hidden=${res.bannerHidden} text=${res.banner}`);
+  }
+  if (!res.low || res.low.phase !== 'Low' || res.low.depth > 0.05 || res.low.tideLabel != null) {
+    throw new Error(`low tide: ${JSON.stringify(res.low)}`);
+  }
+  if (!res.low.guns.endsWith(' · ' + res.low.phase) || res.low.guns.indexOf('G 9/9') < 0) {
+    throw new Error(`low HUD: ${res.low.guns}`);
+  }
+  if (!res.high || res.high.phase !== 'High' || !(res.high.depth > 1.08) || !(res.high.L > 6.53)) {
+    throw new Error(`high tide: ${JSON.stringify(res.high)}`);
+  }
+  if (!res.high.guns.endsWith(' · ' + res.high.phase)) throw new Error(`high HUD: ${res.high.guns}`);
+  if (!res.rising || res.rising.phase !== 'Rising' || !res.rising.guns.endsWith(' · Rising')) {
+    throw new Error(`rising HUD: ${JSON.stringify(res.rising)}`);
+  }
+  if (res.spans.length < 2) throw new Error(`expected an open window every second loop, got ${JSON.stringify(res.spans)}`);
+  res.spans.forEach((s) => {
+    if (s.loopA !== s.loopB || s.loopA % 2 !== 0) {
+      throw new Error(`high tide split across loops: ${JSON.stringify(s)}`);
+    }
+    if (s.localA < 1 || s.localB > 19) {
+      throw new Error(`high tide too close to a loop boundary: ${JSON.stringify(s)}`);
+    }
+  });
+  const wantToasts = ['Causeway open!', 'Causeway closing', 'Causeway open!', 'Causeway closing'];
+  if (res.toasts.join('|') !== wantToasts.join('|')) {
+    throw new Error(`causeway toasts ${JSON.stringify(res.toasts)}`);
+  }
+  for (const vp of VIEWPORTS) {
+    await page.setViewportSize({ width: vp.w, height: vp.h });
+    await page.evaluate(() => TK.startArmada(4));
+    const layout = await page.evaluate(() => {
+      const check = TK.hudLayoutCheck();
+      const hud = document.getElementById('armadaHud');
+      const guns = document.getElementById('armadaGuns');
+      const phase = TK.run().st.phase;
+      const hr = hud.getBoundingClientRect();
+      const gr = guns.getBoundingClientRect();
+      const lh = parseFloat(getComputedStyle(guns).lineHeight) || gr.height;
+      return {
+        ok: check.ok,
+        issues: check.issues,
+        hudH: hr.height,
+        guns: guns.textContent,
+        phase: phase,
+        gunsH: gr.height,
+        line: lh
+      };
+    });
+    if (!layout.ok) throw new Error(`Tidewall HUD ${vp.name}: ${layout.issues.join(', ')}`);
+    if (layout.hudH > 45) throw new Error(`Tidewall HUD height ${layout.hudH} at ${vp.name}`);
+    if (layout.gunsH > layout.line + 1.5) throw new Error(`Tidewall guns wrapped at ${vp.name}`);
+    if (!layout.guns.endsWith(' · ' + layout.phase) || layout.guns.indexOf('B 2/2') < 0 || layout.guns.indexOf('G 9/9') < 0) {
+      throw new Error(`Tidewall guns ${vp.name}: ${layout.guns} phase ${layout.phase}`);
+    }
+  }
+  return {
+    level: res.level,
+    guns: res.guns,
+    beacons: res.beacons,
+    tideLead: res.tideLead,
+    spans: res.spans,
+    lowDepth: res.low.depth,
+    highDepth: res.high.depth
+  };
+}
+
 async function main() {
   const consoleErrors = [];
   const server = await serve();
@@ -674,6 +854,7 @@ async function main() {
         timeout: 60000
       });
       await page.waitForFunction(() => window.TK && typeof TK.startArmada === 'function', { timeout: 60000 });
+      await assertLevel4ModeButton(page, vp);
       await page.click('#armadaMode');
       await page.waitForFunction(() => window.TK.armada() && TK.armada().loop === 1, { timeout: 30000 });
       if (vp.name === '390x844') {
@@ -741,6 +922,7 @@ async function main() {
 
     const ironStrait = await assertIronStrait(page);
     const beaconShoals = await assertBeaconShoals(page);
+    const tidewall = await assertTidewall(page);
 
     await page.evaluate(() => TK.startHeist());
     const heist = await page.evaluate(() => TK.heist());
@@ -763,6 +945,7 @@ async function main() {
       heistTide: heist.tide,
       ironStrait: ironStrait,
       beaconShoals: beaconShoals,
+      tidewall: tidewall,
       consoleErrors: 0
     }));
   } finally {
