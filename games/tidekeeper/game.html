@@ -6,7 +6,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="theme-color" content="#1a3c52">
-<meta name="tk-version" content="tk-armada10">
+<meta name="tk-version" content="tk-armada11">
 <title>Tidekeeper</title>
 <link rel="icon" href="data:,">
 <style>
@@ -362,15 +362,16 @@ body.heist #yard { bottom: calc(env(safe-area-inset-bottom) + 76px); }
 #modeMenu h2 { font-size: 24px; letter-spacing: -0.03em; margin: 4px 0 8px; font-weight: 720; }
 #modeMenu p { font-size: 14px; color: var(--muted); margin-bottom: 14px; line-height: 1.4; }
 .modeBtns { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
-.modeBtns #heistMode { grid-column: 1 / -1; }
 .modeBtn {
   width: 100%; min-height: 48px; height: 48px; flex: 0 0 auto; border-radius: 999px; font-size: 15px; font-weight: 720;
   border: 1px solid var(--line); cursor: pointer; color: var(--ink); background: rgba(255,255,255,0.08);
 }
 #heistMode { background: rgba(232, 255, 244, 0.94); color: #173028; border-color: transparent; }
+#endlessModeBtn { background: rgba(150,226,255,0.94); color: #06283a; border-color: transparent; }
 #armadaMode, #armadaL2ModeBtn, #armadaL3ModeBtn, #armadaL4ModeBtn, #armadaL5ModeBtn, #armadaL6ModeBtn, #armadaL7ModeBtn, #armadaL8ModeBtn { background: rgba(255, 232, 170, 0.92); color: #3a2808; border-color: transparent; }
-/* Nine mode buttons fit portrait and landscape phones. Tap targets stay at least 44px. */
+/* Ten mode buttons fit portrait and landscape phones. Tap targets stay at least 44px. */
 @media (max-height: 460px) {
+  #heistMode, #endlessModeBtn { grid-column: span 2; }
   #modeMenu {
     padding:
       max(8px, env(safe-area-inset-top))
@@ -434,6 +435,7 @@ body.armada #hudMain, body.armada #hudSub { display: none !important; }
 }
 /* Tide phase rides on the gun line. Keep it one row on a 360px phone. */
 #armadaGuns.tidal { font-size: clamp(11px, 2.05vw, 12px); letter-spacing: -0.05em; }
+#armadaGuns.endless { font-size: clamp(11px, 2.05vw, 12px); letter-spacing: -0.05em; }
 @media (max-width: 400px) {
   #armadaHud { gap: 3px; }
   #armadaCount { padding: 0 2px; }
@@ -460,6 +462,7 @@ body.armada #hudMain, body.armada #hudSub { display: none !important; }
 #again {
   background: rgba(232, 255, 244, 0.95); color: #173028; border-color: transparent;
 }
+#victory.endlessOver .sheet { display: flex; flex-direction: column; }
 </style>
 </head>
 <body>
@@ -472,6 +475,7 @@ body.armada #hudMain, body.armada #hudSub { display: none !important; }
     <p>Sea-Chain Heist or Echo Armada — same bay, different fight.</p>
     <div class="modeBtns">
       <button id="heistMode" class="modeBtn" type="button">Heist</button>
+      <button id="endlessModeBtn" class="modeBtn" type="button">Endless</button>
       <button id="armadaMode" class="modeBtn" type="button">Armada</button>
       <button id="armadaL2ModeBtn" class="modeBtn" type="button">Armada · Level 2</button>
       <button id="armadaL3ModeBtn" class="modeBtn" type="button">Armada · Level 3</button>
@@ -603,14 +607,14 @@ window.addEventListener('error', function (e) {
   b.textContent = 'The bay failed to start. ' + (e.message || '');
 });
 </script>
-<script src="sim.js?v=tk-armada10"></script>
-<script src="levels.js?v=tk-armada10"></script>
-<script src="sail.js?v=tk-armada10"></script>
-<script src="loop.js?v=tk-armada10"></script>
-<script src="armada.js?v=tk-armada10"></script>
+<script src="sim.js?v=tk-armada11"></script>
+<script src="levels.js?v=tk-armada11"></script>
+<script src="sail.js?v=tk-armada11"></script>
+<script src="loop.js?v=tk-armada11"></script>
+<script src="armada.js?v=tk-armada11"></script>
 <script type="importmap">
-{ "imports": { "three": "./vendor/three.module.min.js?v=tk-armada10" } }
+{ "imports": { "three": "./vendor/three.module.min.js?v=tk-armada11" } }
 </script>
-<script type="module" src="main.js?v=tk-armada10"></script>
+<script type="module" src="main.js?v=tk-armada11"></script>
 </body>
 </html>

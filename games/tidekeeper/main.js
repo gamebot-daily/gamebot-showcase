@@ -1,6 +1,6 @@
 /* Tidekeeper sailing. sim.js holds the tide plane, scene.js draws the bay,
    sail.js drives the boat, the hold, and the yard. */
-import { createView } from './scene.js?v=tk-armada10';
+import { createView } from './scene.js?v=tk-armada11';
 
 const core = window.TKCore;
 const levels = window.TK_LEVELS;
@@ -36,6 +36,8 @@ let bayTimer = 0;
 let victoryOpen = false;
 let gameMode = '';
 let armadaVictory = false;
+let endlessVictory = false;
+const ENDLESS_BEST_KEY = 'tk_endless_best';
 let armadaChart = null;
 let causewayOpen = null;
 const ARMADA_HEADS = {
@@ -71,7 +73,7 @@ const CAUSEWAY_X = 90;
 const CAUSEWAY_Z = 98;
 
 function level() {
-  if (armadaChart && gameMode === 'armada') return armadaChart;
+  if (armadaChart && (gameMode === 'armada' || gameMode === 'endless')) return armadaChart;
   return levels[(run && run.bay) | 0] || levels[0];
 }
 function armadaLevels() {
@@ -332,7 +334,20 @@ const PRIORITY_TOAST = {
 };
 const HEAL_TOAST = 'Beacon healed gunboats';
 function toastPriority(text) {
-  return !!(PRIORITY_TOAST[text] || ARRIVAL_TOAST[text]);
+  return !!(PRIORITY_TOAST[text] || ARRIVAL_TOAST[text] || /^Wave \d+!$/.test(text));
+}
+function loadEndlessBestScore() {
+  try {
+    const raw = localStorage.getItem(ENDLESS_BEST_KEY);
+    if (raw) return (JSON.parse(raw).score | 0) || 0;
+  } catch (e) {}
+  return 0;
+}
+function refreshEndlessModeLabel() {
+  const btn = $('endlessModeBtn');
+  if (!btn) return;
+  const best = loadEndlessBestScore();
+  btn.textContent = best > 0 ? ('Endless · ' + best.toLocaleString()) : 'Endless';
 }
 function clearQueuedToasts(includeHeal) {
   const drop = (text) => !!(ARRIVAL_TOAST[text] || (includeHeal && text === HEAL_TOAST));
@@ -521,6 +536,13 @@ function handleEvents(events) {
       openVictory(ev);
     } else if (ev.type === 'armadaVictory') {
       openArmadaVictory(ev);
+    } else if (ev.type === 'waveClear') {
+      const wtext = 'Wave ' + ev.wave + '!';
+      showToast(wtext, 1.6);
+      showEchoBanner('Wave ' + ev.wave, 1.6);
+      audio.win();
+    } else if (ev.type === 'endlessOver') {
+      openEndlessOver(ev);
     } else if (ev.type === 'echoSpawn') {
       audio.echoSpawn();
       showEchoBanner('Echo ' + ev.echoes, 1.2);
@@ -635,33 +657,63 @@ function paintArmadaHud() {
   if (countEl) countEl.textContent = Math.ceil(left) + 's';
   const loopEl = $('armadaLoop');
   const n = a.echoes.length;
+  const endless = !!(a.endless || (a.layout && a.layout.endless));
   if (loopEl) {
-    loopEl.textContent = 'Loop ' + a.loop + ' · ' + n + (n === 1 ? ' Echo' : ' Echoes');
-    loopEl.title = loopEl.textContent;
+    if (endless) {
+      loopEl.textContent = 'Echoes ' + n;
+      loopEl.title = 'Loop ' + a.loop + ' · ' + n + (n === 1 ? ' Echo' : ' Echoes');
+    } else {
+      loopEl.textContent = 'Loop ' + a.loop + ' · ' + n + (n === 1 ? ' Echo' : ' Echoes');
+      loopEl.title = loopEl.textContent;
+    }
   }
   paintHullBar($('armadaHullHud'), 'armadaHullFill', 'armadaHullRead', a);
   const guns = a.guns || [];
   let alive = 0;
-  for (let i = 0; i < guns.length; i++) if (guns[i].alive) alive++;
   const gunsEl = $('armadaGuns');
-  const total = a.gunTotal || guns.length;
   const beaconList = a.beacons || [];
-  const beaconTotal = a.beaconTotal != null ? a.beaconTotal : beaconList.length;
   if (gunsEl) {
     let text;
-    if (beaconTotal > 0) {
+    if (endless) {
+      const wave = a.wave || 1;
+      const score = (a.score | 0).toLocaleString();
+      const gunTotal = a.waveGunTotal || 0;
+      const beaconTotal = a.waveBeaconTotal || 0;
+      for (let i = 0; i < guns.length; i++) {
+        if (guns[i].inactive || !guns[i].alive) continue;
+        alive++;
+      }
       let bAlive = 0;
-      for (let i = 0; i < beaconList.length; i++) if (beaconList[i].alive) bAlive++;
-      text = 'B ' + bAlive + '/' + beaconTotal + ' · G ' + alive + '/' + total;
+      for (let i = 0; i < beaconList.length; i++) {
+        if (beaconList[i].inactive || !beaconList[i].alive) continue;
+        bAlive++;
+      }
+      if (alive === 0 && beaconTotal > 0 && bAlive > 0) {
+        text = 'W' + wave + ' · ' + score + ' · B ' + bAlive + '/' + beaconTotal;
+      } else {
+        text = 'W' + wave + ' · ' + score + ' · G ' + alive + '/' + gunTotal;
+      }
+      gunsEl.classList.add('endless');
+      gunsEl.classList.remove('tidal');
     } else {
-      text = 'Gunboats ' + alive + '/' + total;
-    }
-    const lv = level();
-    if (lv && lv.armada && lv.armada.tidal) {
-      text += ' · ' + (run.st.phase || 'Low');
+      const total = a.gunTotal || guns.length;
+      for (let i = 0; i < guns.length; i++) if (guns[i].alive) alive++;
+      const beaconTotal = a.beaconTotal != null ? a.beaconTotal : beaconList.length;
+      if (beaconTotal > 0) {
+        let bAlive = 0;
+        for (let i = 0; i < beaconList.length; i++) if (beaconList[i].alive) bAlive++;
+        text = 'B ' + bAlive + '/' + beaconTotal + ' · G ' + alive + '/' + total;
+      } else {
+        text = 'Gunboats ' + alive + '/' + total;
+      }
+      const lv = level();
+      if (lv && lv.armada && lv.armada.tidal) {
+        text += ' · ' + (run.st.phase || 'Low');
+      }
+      gunsEl.classList.remove('endless');
+      gunsEl.classList.toggle('tidal', !!(lv && lv.armada && lv.armada.tidal));
     }
     gunsEl.textContent = text;
-    gunsEl.classList.toggle('tidal', !!(lv && lv.armada && lv.armada.tidal));
   }
 }
 function tickCauseway() {
@@ -1082,7 +1134,23 @@ function onResetBay() {
   showToast('Bay reset', 1.2);
   refreshView();
 }
+function restoreVictoryButtons() {
+  const again = $('again');
+  const nextA = $('nextLevel');
+  const card = $('victory');
+  if (card) card.classList.remove('endlessOver');
+  if (again) {
+    again.textContent = 'Play Again';
+    again.style.order = '';
+  }
+  if (nextA) {
+    nextA.style.order = '';
+    nextA.hidden = true;
+  }
+}
 function openVictory(info) {
+  endlessVictory = false;
+  restoreVictoryButtons();
   armadaVictory = false;
   victoryOpen = true;
   const card = $('victory');
@@ -1102,6 +1170,8 @@ function openVictory(info) {
   audio.win();
 }
 function openArmadaVictory(info) {
+  endlessVictory = false;
+  restoreVictoryButtons();
   armadaVictory = true;
   victoryOpen = true;
   const card = $('victory');
@@ -1140,9 +1210,51 @@ function openArmadaVictory(info) {
   placeNotices();
   audio.win();
 }
+function openEndlessOver(ev) {
+  endlessVictory = true;
+  armadaVictory = false;
+  victoryOpen = true;
+  const card = $('victory');
+  if (card) {
+    card.hidden = false;
+    card.classList.add('endlessOver');
+  }
+  $('victoryKicker').textContent = 'Endless · High Score';
+  $('victoryHead').textContent = 'Run over';
+  const tides = $('victoryTides');
+  if (tides) {
+    tides.innerHTML =
+      'Score: ' + (ev.score | 0).toLocaleString() + '<br>' +
+      'Best: ' + (ev.bestScore | 0).toLocaleString() + '<br>' +
+      'Wave reached: ' + (ev.wave | 0) + ' · Best wave: ' + (ev.bestWave | 0);
+  }
+  const star = $('victoryStar');
+  if (star) {
+    star.hidden = !ev.newBest;
+    star.textContent = 'New Best!';
+  }
+  const again = $('again');
+  if (again) {
+    again.textContent = 'Play Again';
+    again.style.order = '1';
+  }
+  const nextA = $('nextLevel');
+  if (nextA) {
+    nextA.hidden = false;
+    nextA.textContent = 'Port';
+    nextA.style.order = '2';
+    nextA.removeAttribute('data-level');
+  }
+  setPlayChrome(false);
+  const bar = $('loopBar');
+  if (bar) bar.hidden = true;
+  placeNotices();
+}
 function closeVictory() {
   victoryOpen = false;
   armadaVictory = false;
+  endlessVictory = false;
+  restoreVictoryButtons();
   const card = $('victory');
   if (card) card.hidden = true;
   placeNotices();
@@ -1150,7 +1262,12 @@ function closeVictory() {
 function onPlayAgain() {
   audio.unlock();
   audio.tap();
+  const wasEndless = endlessVictory;
   closeVictory();
+  if (wasEndless) {
+    startEndlessMode();
+    return;
+  }
   if (run && run.armada && window.TKArmada) {
     TKArmada.reset(run);
     const againBanner = armadaBanner(currentArmadaLevel());
@@ -1163,6 +1280,14 @@ function onPlayAgain() {
 function onNextLevel() {
   audio.unlock();
   audio.tap();
+  if (endlessVictory) {
+    closeVictory();
+    disarmBay();
+    setPlayChrome(false);
+    showModeMenu();
+    refreshEndlessModeLabel();
+    return;
+  }
   const btn = $('nextLevel');
   const raw = btn && btn.dataset.level;
   startArmadaMode(normalizeArmadaLevel(raw));
@@ -1214,6 +1339,12 @@ function applyModeHint(mode) {
   const lv = level();
   const coarse = window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
   const phone = coarse || window.innerWidth < 900;
+  if (mode === 'endless') {
+    $('hint').textContent = phone
+      ? 'Drag to sail. Clear gunboats and beacons to advance waves. Beat your high score.'
+      : 'WASD to sail. Clear every gunboat and beacon to advance waves and chase a high score.';
+    return;
+  }
   if (mode === 'armada') {
     $('hint').textContent = phone
       ? 'Drag to sail. Every 20s your route becomes a golden Echo. Sink all gunboats.'
@@ -1245,7 +1376,10 @@ function bootRun(saved, mode, armadaLevelNum) {
   saved = saved || {};
   gameMode = mode || 'heist';
   let lv;
-  if (gameMode === 'armada') {
+  if (gameMode === 'endless') {
+    lv = window.TK_ENDLESS_LEVEL || levels[0];
+    armadaChart = lv;
+  } else if (gameMode === 'armada') {
     const n = armadaLevelNum == null ? currentArmadaLevel() : normalizeArmadaLevel(armadaLevelNum);
     const charts = armadaLevels();
     lv = charts[n - 1] || charts[0] || levels[0];
@@ -1257,7 +1391,7 @@ function bootRun(saved, mode, armadaLevelNum) {
   }
   causewayOpen = null;
   clearToasts();
-  if (gameMode === 'armada') {
+  if (gameMode === 'armada' || gameMode === 'endless') {
     saved = Object.assign({}, saved);
     delete saved.tideT;
   }
@@ -1266,9 +1400,11 @@ function bootRun(saved, mode, armadaLevelNum) {
   chartSig = '';
   victoryOpen = false;
   armadaVictory = false;
+  endlessVictory = false;
+  restoreVictoryButtons();
   run.heist = null;
   run.armada = null;
-  if (gameMode === 'armada' && window.TKArmada && lv.armada) {
+  if ((gameMode === 'armada' || gameMode === 'endless') && window.TKArmada && lv.armada) {
     TKArmada.attach(run, lv);
     wireArmadaView(run);
   } else if (window.TKLoop) {
@@ -1310,6 +1446,15 @@ function startArmadaMode(levelNum) {
   setPlayChrome(true);
   const startBanner = armadaBanner(n);
   if (startBanner) showEchoBanner(startBanner, 2.2);
+}
+
+function startEndlessMode() {
+  const menu = $('modeMenu');
+  if (menu) menu.hidden = true;
+  closeVictory();
+  bootRun(loadSave(), 'endless');
+  setPlayChrome(true);
+  showEchoBanner('Endless Reef', 2.2);
 }
 
 function frame(now) {
@@ -1396,6 +1541,9 @@ if (armadaL5ModeBtn) armadaL5ModeBtn.addEventListener('click', () => { audio.unl
 if (armadaL6ModeBtn) armadaL6ModeBtn.addEventListener('click', () => { audio.unlock(); audio.tap(); startArmadaMode(6); });
 if (armadaL7ModeBtn) armadaL7ModeBtn.addEventListener('click', () => { audio.unlock(); audio.tap(); startArmadaMode(7); });
 if (armadaL8ModeBtn) armadaL8ModeBtn.addEventListener('click', () => { audio.unlock(); audio.tap(); startArmadaMode(8); });
+const endlessModeBtn = $('endlessModeBtn');
+if (endlessModeBtn) endlessModeBtn.addEventListener('click', () => { audio.unlock(); audio.tap(); startEndlessMode(); });
+refreshEndlessModeLabel();
 $('card').addEventListener('pointerdown', (e) => { if (e.target.id === 'card') closeCard(); });
 function paintMute() {
   const muted = !!audio.muted;
@@ -1578,11 +1726,16 @@ function hudAudit() {
 }
 
 window.TK = {
-  version: 'tk-armada10',
+  version: 'tk-armada11',
   gfxTier: () => view.gfxTier(),
   gameMode: () => gameMode,
   startHeist: () => { startHeistMode(); return TK.heist(); },
   startArmada: (levelNum) => { startArmadaMode(levelNum); return TK.armada(); },
+  startEndless: () => { startEndlessMode(); return TK.armada(); },
+  endlessClearWave: () => {
+    if (!window.TKArmada || !run || !run.armada) return { ok: false };
+    return TKArmada.endlessClearWave(run);
+  },
   armada: () => (window.TKArmada ? TKArmada.snapshot(run) : null),
   forceLoopEnd: () => {
     if (!window.TKArmada || !run.armada) return { ok: false };
@@ -2035,7 +2188,13 @@ window.TK = {
     return {
       mode: gameMode,
       level: snap && snap.level,
-      guns: guns
+      guns: guns,
+      endless: snap && snap.endless,
+      wave: snap && snap.wave,
+      score: snap && snap.score,
+      bestScore: snap && snap.bestScore,
+      bestWave: snap && snap.bestWave,
+      over: snap && snap.over
     };
   }
 };

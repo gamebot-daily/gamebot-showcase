@@ -5,6 +5,8 @@
    TK_ARMADA_LEVELS is separate: index 0 is Harbor Shallows, index 1 is Iron Strait,
    index 2 is Beacon Shoals, index 3 is Tidewall Causeway. */
 var TK_ARMADA_LEVELS;
+var TK_ENDLESS_LEVEL;
+var TK_ENDLESS_WAVES;
 var TK_LEVELS=(function(){
 var C=45,R=55,N=C*R;
 
@@ -1215,7 +1217,96 @@ var lanternChart=lanternLabyrinth();
 lanternChart.index=0;
 var dreadChart=dreadnoughtReach();
 dreadChart.index=0;
+
+function endlessArena(){
+  var M=emptyMap();
+  paint(M,1,43,4,48,1.52,0);
+  paint(M,0,44,0,3,12.7,0);
+  paint(M,0,0,0,54,12.6,0);
+  paint(M,44,44,0,54,12.55,0);
+  paint(M,0,44,49,54,12.45,0.04);
+  paint(M,7,13,9,15,12.55,0);
+  paint(M,31,37,9,15,12.55,0);
+  paint(M,7,13,28,34,12.55,0);
+  paint(M,31,37,28,34,12.55,0);
+  paint(M,20,26,42,46,1.84,0,'harbor');
+  paint(M,21,25,41,41,1.7,0);
+  paint(M,22,25,53,54,1.15,0,'ocean');
+
+  return finish({
+    name:'Endless Reef',
+    title:'Endless Reef',
+    blurb:'A dusk ring reef with four wide passes. Waves keep coming until your hull gives out.',
+    unlock:0,
+    mood:'dusk',
+    sunLo:0.90,sunHi:0.96,
+    beam:true,
+    rockTint:[0.82,0.86,0.94],
+    islands:4,
+    goal:'Survive the waves and beat your best score',
+    hint:'Clear every gunboat and beacon to start the next wave. Ride Echo wakes and Boost Ram Ironclads to crack their armor.',
+    armada:{
+      endless:true,
+      levelNum:0,
+      period:20,
+      maxEchoes:10,
+      ramUnlocked:true,
+      gunCd:[2.4,1.3,1.0],
+      bandRings:[[45,68],[75,115],[115,155]],
+      gate:{x0:0,x1:1,z:-900,half:1},
+      crank:{x:-800,z:-800,r:1},
+      vault:{x:-800,z:-800,r:1},
+      beacons:[{x:26,z:86,slot:0},{x:154,z:86,slot:1},{x:90,z:84,slot:2}],
+      patrol:{band:1,hp:72,x:66,z:132,x2:78,z2:122,sx:70,sz:128},
+      patrols:[
+        {band:1,hp:72,x:66,z:132,x2:78,z2:122,sx:70,sz:128},
+        {band:1,hp:72,x:114,z:132,x2:102,z2:122,sx:110,sz:128},
+        {band:1,hp:72,x:90,z:124,x2:90,z2:114,sx:90,sz:120},
+        {band:2,hp:72,x:22,z:136,x2:22,z2:116,sx:22,sz:126},
+        {band:2,hp:72,x:158,z:136,x2:158,z2:116,sx:158,sz:126},
+        {band:2,hp:72,x:80,z:100,x2:100,z2:100,sx:90,sz:100},
+        {band:3,hp:72,x:12,z:84,x2:12,z2:62,sx:12,sz:72},
+        {band:3,hp:72,x:168,z:84,x2:168,z2:62,sx:168,sz:72},
+        {band:3,hp:108,armored:true,x:50,z:30,x2:66,z2:30,sx:58,sz:30},
+        {band:3,hp:108,armored:true,x:130,z:30,x2:114,z2:30,sx:122,sz:30},
+        {band:3,hp:108,armored:true,x:80,z:22,x2:80,z2:36,sx:80,sz:28},
+        {band:3,hp:108,armored:true,x:100,z:22,x2:100,z2:36,sx:100,sz:28}
+      ]
+    },
+    base:5.85,Am:1.35,As:0,moon:0,sun:0.92,par:0,draft:1.08,
+    sail:true,tideMid:5.85,tideAmp:1.35,tidePeriod:52,tideLead:2,portRadius:6,
+    boats:[{c:23,r:44}],
+    marks:[
+      {kind:'light',c:10,r:11},{kind:'cottage',c:16,r:51},{kind:'cottage',c:36,r:50},
+      {kind:'staff',c:40,r:51},{kind:'tree',c:34,r:12},{kind:'tree',c:9,r:31},{kind:'tree',c:35,r:31}
+    ],
+    rocks:[
+      rockAt(8,12,1.2,0.78),rockAt(12,13,1.15,0.75),rockAt(32,13,1.15,0.75),rockAt(36,12,1.2,0.78),
+      rockAt(8,30,1.2,0.78),rockAt(12,32,1.15,0.75),rockAt(32,32,1.15,0.75),rockAt(36,30,1.2,0.78)
+    ],
+    visualRocks:[
+      visualAt(8,12,1.2,0.78,1.02),visualAt(12,13,1.15,0.75,0.98),visualAt(32,13,1.15,0.75,0.98),visualAt(36,12,1.2,0.78,1.02),
+      visualAt(8,30,1.2,0.78,1.02),visualAt(12,32,1.15,0.75,0.98),visualAt(32,32,1.15,0.75,0.98),visualAt(36,30,1.2,0.78,1.02)
+    ],
+    wrecks:[{c:4,r:40,yaw:0.4,value:90},{c:40,r:40,yaw:-0.5,value:110},{c:22,r:6,yaw:0.25,value:120}],
+    crates:[{c:23,r:40,value:18},{c:4,r:20,value:22},{c:40,r:20,value:26}]
+  },M);
+}
+
+var ENDLESS_WAVES=[
+  {guns:5, iron:[2],        slots:[0,1,2,3,4],                 beacons:[2],     cd:2.4},
+  {guns:6, iron:[2,5],      slots:[0,1,2,3,4,5],               beacons:[0],     cd:2.2},
+  {guns:7, iron:[2,5,6],    slots:[0,1,2,3,4,5,6],             beacons:[0,1],   cd:2.0},
+  {guns:9, iron:[4,5,6,7],  slots:[0,1,2,3,4,5,6,7,8],         beacons:[0,1],   cd:1.8},
+  {guns:10,iron:[5,6,7,8,9],slots:[0,1,2,3,4,5,6,7,8,9],       beacons:[0,1,2], cd:1.6},
+  {guns:12,iron:[5,6,7,8,9,10,11],slots:[0,1,2,3,4,5,6,7,8,9,10,11], beacons:[0,1,2], cd:1.45},
+  {guns:12,iron:[4,5,6,7,8,9,10], slots:[0,1,2,3,4,5,6,7,8,9,10,11], beacons:[0,1,2], cd:1.3}
+];
+
 TK_ARMADA_LEVELS=[LEVELS[0],iron,beaconChart,tidewallChart,ironcladChart,twinChart,lanternChart,dreadChart];
+TK_ENDLESS_LEVEL=endlessArena();
+TK_ENDLESS_LEVEL.index=0;
+TK_ENDLESS_WAVES=ENDLESS_WAVES;
 return LEVELS;
 })();
 
@@ -1225,4 +1316,6 @@ if(typeof module!=='undefined'){
   module.exports=TK_LEVELS;
   module.exports.solutions=TK_SOLUTIONS;
   module.exports.armadaLevels=TK_ARMADA_LEVELS;
+  module.exports.endlessLevel=TK_ENDLESS_LEVEL;
+  module.exports.endlessWaves=TK_ENDLESS_WAVES;
 }
