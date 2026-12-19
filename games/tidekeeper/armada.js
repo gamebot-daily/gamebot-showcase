@@ -632,7 +632,20 @@ var TKArmada = (function () {
     b.sink = 99;
   }
 
+  function clearEndlessShots(a) {
+    var shots = a.shots || [];
+    for (var si = 0; si < shots.length; si++) {
+      shots[si].done = true;
+      shots[si].hit = false;
+      shots[si].alive = false;
+      shots[si].active = false;
+      shots[si].t = 0;
+    }
+    a.shots.length = 0;
+  }
+
   function applyEndlessWave(run, a, wave) {
+    clearEndlessShots(a);
     var row = endlessWaveRow(wave);
     a.waveCd = row.cd;
     var i;
@@ -671,6 +684,7 @@ var TKArmada = (function () {
       beacon.sink = 0;
       beacon.pulseT = 0;
     }
+    a.waveGuard = 0.35;
     writeView(run);
   }
 
@@ -734,7 +748,8 @@ var TKArmada = (function () {
       spawnFlash: 0,
       playerDown: 0,
       playerSinking: false,
-      wakes: makeWakePool()
+      wakes: makeWakePool(),
+      waveGuard: 0
     };
   }
 
@@ -783,7 +798,8 @@ var TKArmada = (function () {
       spawnFlash: 0,
       playerDown: 0,
       playerSinking: false,
-      wakes: makeWakePool()
+      wakes: makeWakePool(),
+      waveGuard: 0
     };
   }
 
@@ -1050,7 +1066,8 @@ var TKArmada = (function () {
     a.shotN = (a.shotN || 0) + 1;
     a.shots.push({
       x0: m.x, z0: m.z, x1: tx, z1: tz, t: 0, dur: 0.52,
-      dmg: dmg, who: who, target: targetId, done: false, hit: false, side: m.side, n: a.shotN
+      dmg: dmg, who: who, target: targetId, done: false, hit: false, side: m.side, n: a.shotN,
+      wave: a.endless ? a.wave : 0, active: true
     });
     run.events.push({ type: 'cannon', who: who, x: m.x, z: m.z, tx: tx, tz: tz });
   }
@@ -1081,7 +1098,8 @@ var TKArmada = (function () {
     if (target && target.indexOf('gun') === 0) {
       var gi = target === 'gun' ? 0 : +target.slice(3);
       var g = a.guns[gi];
-      if (!g || !g.alive) return;
+      if (a.endless && a.waveGuard > 0) return;
+      if (!g || !g.alive || g.inactive) return;
       g.hp -= dmg;
       run.events.push({ type: 'hullHit', who: 'gun' + gi, dmg: dmg, hp: Math.max(0, g.hp) });
       if (g.hp <= 0) {
@@ -1102,7 +1120,8 @@ var TKArmada = (function () {
     if (target && target.indexOf('beacon') === 0) {
       var bi = +target.slice(6);
       var beacon = a.beacons && a.beacons[bi];
-      if (!beacon || !beacon.alive) return;
+      if (a.endless && a.waveGuard > 0) return;
+      if (!beacon || !beacon.alive || beacon.inactive) return;
       beacon.hp -= dmg;
       run.events.push({ type: 'hullHit', who: target, dmg: dmg, hp: Math.max(0, beacon.hp) });
       if (beacon.hp <= 0) {
@@ -1369,14 +1388,33 @@ var TKArmada = (function () {
   }
 
   function stepShots(run, dt) {
-    var shots = run.armada.shots;
+    var a = run.armada;
+    var shots = a.shots;
+    var frameWave = a.endless ? a.wave : 0;
     for (var i = shots.length - 1; i >= 0; i--) {
       var s = shots[i];
+      if (s.active === false) {
+        shots.splice(i, 1);
+        continue;
+      }
       s.t += dt;
       if (!s.done && s.t >= s.dur) {
         s.done = true;
-        s.hit = true;
-        hurt(run, s.target, s.dmg);
+        var stale = a.endless && (
+          a.waveGuard > 0 ||
+          (s.wave != null && s.wave !== a.wave) ||
+          (frameWave !== a.wave)
+        );
+        if (stale) {
+          s.hit = false;
+          s.active = false;
+        } else {
+          s.hit = true;
+          hurt(run, s.target, s.dmg);
+          if (a.endless && a.wave !== frameWave) {
+            frameWave = a.wave;
+          }
+        }
       }
       if (s.t > s.dur + 0.48) shots.splice(i, 1);
     }
@@ -1578,6 +1616,7 @@ var TKArmada = (function () {
     if (!a) return;
     if (a.ramShieldT > 0) a.ramShieldT = Math.max(0, a.ramShieldT - dt);
     if (a.ramCooldown > 0) a.ramCooldown = Math.max(0, a.ramCooldown - dt);
+    if (a.waveGuard > 0) a.waveGuard = Math.max(0, a.waveGuard - dt);
     var guns = a.guns || [];
     for (var gi = 0; gi < guns.length; gi++) {
       if (guns[gi].touchCd > 0) guns[gi].touchCd = Math.max(0, guns[gi].touchCd - dt);
@@ -1760,17 +1799,20 @@ var TKArmada = (function () {
   function endlessClearWave(run) {
     var a = run && run.armada;
     if (!a || !a.endless || a.over) return { ok: false, reason: 'off' };
+    var startWave = a.wave;
     var i;
     for (i = 0; i < a.guns.length; i++) {
+      if (a.wave !== startWave) break;
       var g = a.guns[i];
       if (!g.inactive && g.alive) hurt(run, 'gun' + i, g.hp);
     }
     var beacons = a.beacons || [];
     for (i = 0; i < beacons.length; i++) {
+      if (a.wave !== startWave) break;
       if (!beacons[i].inactive && beacons[i].alive) hurt(run, 'beacon' + i, beacons[i].hp);
     }
     writeView(run);
-    return { ok: true, score: a.score, wave: a.wave };
+    return { ok: true, score: a.score, wave: a.wave, startWave: startWave };
   }
 
   function sinkGun(run, index) {
