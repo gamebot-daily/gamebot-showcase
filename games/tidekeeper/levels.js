@@ -876,6 +876,85 @@ function tidewallCauseway(){
   },M);
 }
 
+function ironcladAtoll(){
+  var M=emptyMap();
+  paint(M,1,43,4,48,1.52,0);
+  paint(M,0,44,0,3,12.7,0);
+  paint(M,0,0,0,54,12.6,0);
+  paint(M,44,44,0,54,12.55,0);
+  paint(M,0,44,49,54,12.45,0.04);
+  paint(M,12,18,27,30,12.55,0);
+  paint(M,26,32,27,30,12.55,0);
+  paint(M,12,15,12,18,12.55,0);
+  paint(M,29,32,12,18,12.55,0);
+  paint(M,16,28,11,13,12.55,0);
+  paint(M,20,26,42,46,1.84,0,'harbor');
+  paint(M,21,25,41,41,1.7,0);
+  paint(M,22,25,53,54,1.15,0,'ocean');
+
+  return finish({
+    name:'Ironclad Atoll',
+    title:'Ironclad Atoll',
+    blurb:'A dusk ring reef guarded by Plated Ironclads. Boost Ram to crack their armor for your Echoes.',
+    unlock:0,
+    mood:'dusk',
+    sunLo:0.90,sunHi:0.96,
+    beam:true,
+    rockTint:[0.82,0.86,0.94],
+    islands:4,
+    goal:'Crack the ironclads, shatter the beacons, and clear the atoll',
+    hint:'Plated Ironclads shrug off broadsides. Ride an Echo wake and Boost Ram them to crack their armor, then let your Echoes shred them.',
+    armada:{
+      levelNum:5,
+      period:20,
+      maxEchoes:8,
+      ramUnlocked:true,
+      gunCd:[2.2,1.1,0.82],
+      bandRings:[[45,68],[75,115],[115,155]],
+      gate:{x0:0,x1:1,z:-900,half:1},
+      crank:{x:-800,z:-800,r:1},
+      vault:{x:-800,z:-800,r:1},
+      beacons:[{x:32,z:86},{x:148,z:86}],
+      patrol:{band:1,hp:72,x:70,z:134,x2:82,z2:122,sx:72,sz:128},
+      patrols:[
+        {band:1,hp:72,x:70,z:134,x2:82,z2:122,sx:72,sz:128},
+        {band:1,hp:72,x:118,z:134,x2:106,z2:122,sx:116,sz:128},
+        {band:2,hp:72,x:24,z:112,x2:28,z2:78,sx:26,sz:100},
+        {band:2,hp:72,x:86,z:94,x2:98,z2:74,sx:92,sz:86},
+        {band:2,hp:72,x:156,z:112,x2:152,z2:78,sx:154,sz:100},
+        {band:3,hp:108,armored:true,x:74,z:72,x2:86,z2:62,sx:78,sz:68},
+        {band:3,hp:108,armored:true,x:108,z:72,x2:96,z2:62,sx:104,sz:68},
+        {band:3,hp:108,armored:true,x:44,z:42,x2:62,z2:34,sx:50,sz:38},
+        {band:3,hp:108,armored:true,x:136,z:42,x2:118,z2:34,sx:130,sz:38}
+      ]
+    },
+    base:5.85,Am:1.35,As:0,moon:0,sun:0.92,par:0,draft:1.08,
+    sail:true,tideMid:5.85,tideAmp:1.35,tidePeriod:52,tideLead:2,portRadius:6,
+    boats:[{c:23,r:44}],
+    marks:[
+      {kind:'light',c:13,r:14},
+      {kind:'cottage',c:16,r:51},
+      {kind:'cottage',c:36,r:50},
+      {kind:'staff',c:40,r:51},
+      {kind:'tree',c:15,r:28},
+      {kind:'tree',c:29,r:28},
+      {kind:'tree',c:22,r:12},
+      {kind:'tree',c:30,r:15}
+    ],
+    pillars:[{x:wx(18),z:wz(28)},{x:wx(26),z:wz(28)},{x:wx(14),z:wz(18)},{x:wx(30),z:wz(18)}],
+    rocks:[
+      rockAt(14,28,1.25,0.82),rockAt(17,29,1.15,0.75),rockAt(27,29,1.15,0.75),
+      rockAt(30,28,1.25,0.82),rockAt(13,15,1.2,0.78),rockAt(31,15,1.2,0.78),rockAt(22,12,1.3,0.85)
+    ],
+    visualRocks:[
+      visualAt(14,28,1.25,0.82,1.08),visualAt(17,29,1.15,0.75,0.98),visualAt(27,29,1.15,0.75,0.98),
+      visualAt(30,28,1.25,0.82,1.08),visualAt(13,15,1.2,0.78,1.04),visualAt(31,15,1.2,0.78,1.04),visualAt(22,12,1.3,0.85,1.15)
+    ],
+    wrecks:[{c:8,r:34,yaw:0.5,value:90},{c:36,r:34,yaw:-0.4,value:110},{c:22,r:21,yaw:0.2,value:120}],
+    crates:[{c:23,r:40,value:18},{c:10,r:36,value:22},{c:34,r:36,value:26},{c:22,r:23,value:34}]
+  },M);
+}
+
 var LEVELS=[lumen(),causeway(),atoll(),shoals()];
 LEVELS.forEach(function(lv,i){lv.index=i});
 var iron=ironStrait();
@@ -884,7 +963,9 @@ var beaconChart=beaconShoals();
 beaconChart.index=0;
 var tidewallChart=tidewallCauseway();
 tidewallChart.index=0;
-TK_ARMADA_LEVELS=[LEVELS[0],iron,beaconChart,tidewallChart];
+var ironcladChart=ironcladAtoll();
+ironcladChart.index=0;
+TK_ARMADA_LEVELS=[LEVELS[0],iron,beaconChart,tidewallChart,ironcladChart];
 return LEVELS;
 })();
 

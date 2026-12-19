@@ -1,6 +1,6 @@
 /* Tidekeeper sailing. sim.js holds the tide plane, scene.js draws the bay,
    sail.js drives the boat, the hold, and the yard. */
-import { createView } from './scene.js?v=tk-armada8';
+import { createView } from './scene.js?v=tk-armada9';
 
 const core = window.TKCore;
 const levels = window.TK_LEVELS;
@@ -42,17 +42,20 @@ const ARMADA_HEADS = {
   1: 'Bay cleared',
   2: 'Armada victorious',
   3: 'Shoals conquered',
-  4: 'Causeway broken'
+  4: 'Causeway broken',
+  5: 'Atoll shattered'
 };
 const ARMADA_NEXT = {
   1: 'Iron Strait',
   2: 'Beacon Shoals',
-  3: 'Tidewall Causeway'
+  3: 'Tidewall Causeway',
+  4: 'Ironclad Atoll'
 };
 const ARMADA_BANNERS = {
   2: 'Level 2 · Iron Strait',
   3: 'Level 3 · Beacon Shoals',
-  4: 'Level 4 · Tidewall Causeway'
+  4: 'Level 4 · Tidewall Causeway',
+  5: 'Level 5 · Ironclad Atoll'
 };
 /* Center of the Tidewall span (cell c 22, r 24). Bed 5.45. */
 const CAUSEWAY_X = 90;
@@ -309,7 +312,15 @@ function overlaysUp() {
   return !!(cardOpen || victoryOpen || (menu && !menu.hidden) || (vic && !vic.hidden));
 }
 const ARRIVAL_TOAST = { 'Flankers closing in': 1, 'Far gunboats incoming': 1 };
+const PRIORITY_TOAST = {
+  'Causeway open!': 1,
+  'Causeway closing': 1,
+  'Armor cracked!': 1
+};
 const HEAL_TOAST = 'Beacon healed gunboats';
+function toastPriority(text) {
+  return !!(PRIORITY_TOAST[text] || ARRIVAL_TOAST[text]);
+}
 function clearQueuedToasts(includeHeal) {
   const drop = (text) => !!(ARRIVAL_TOAST[text] || (includeHeal && text === HEAL_TOAST));
   const next = [];
@@ -350,10 +361,28 @@ function showToast(text, seconds) {
   if (text === HEAL_TOAST) clearQueuedToasts(true);
   else if (ARRIVAL_TOAST[text]) clearArrivalToasts();
   const life = Math.min(1.7, seconds == null ? 1.6 : seconds);
+  if (toastPriority(text)) {
+    const keep = [];
+    for (let i = 0; i < toastQueue.length; i++) {
+      if (!toastPriority(toastQueue[i].text)) keep.push(toastQueue[i]);
+    }
+    toastQueue = keep;
+  }
   toastQueue.push({ text: text, t: life });
+  if (toastPriority(text) && toastQueue.length > 1) {
+    const last = toastQueue.pop();
+    const ordered = [];
+    const rest = [];
+    for (let i = 0; i < toastQueue.length; i++) {
+      if (toastPriority(toastQueue[i].text)) ordered.push(toastQueue[i]);
+      else rest.push(toastQueue[i]);
+    }
+    toastQueue = rest.concat(ordered).concat([last]);
+  }
   if (toastQueue.length > 2) toastQueue.shift();
   toastSig = '';
   paintToasts();
+  placeNotices();
 }
 function paintToasts() {
   const lane = $('toastLane');
@@ -383,6 +412,7 @@ function paintToasts() {
   primary.style.animation = 'none';
   void primary.offsetWidth;
   primary.style.animation = '';
+  placeNotices();
 }
 function tickToasts(dt) {
   if (!overlaysUp()) {
@@ -495,6 +525,9 @@ function handleEvents(events) {
       audio.boom();
     } else if (ev.type === 'ram') {
       audio.crunch();
+    } else if (ev.type === 'armorCrack') {
+      audio.armorCrack();
+      showToast('Armor cracked!', 1.6);
     }
   }
 }
@@ -1333,11 +1366,13 @@ const armadaModeBtn = $('armadaMode');
 const armadaL2ModeBtn = $('armadaL2ModeBtn');
 const armadaL3ModeBtn = $('armadaL3ModeBtn');
 const armadaL4ModeBtn = $('armadaL4ModeBtn');
+const armadaL5ModeBtn = $('armadaL5ModeBtn');
 if (heistModeBtn) heistModeBtn.addEventListener('click', () => { audio.unlock(); audio.tap(); startHeistMode(); });
 if (armadaModeBtn) armadaModeBtn.addEventListener('click', () => { audio.unlock(); audio.tap(); startArmadaMode(1); });
 if (armadaL2ModeBtn) armadaL2ModeBtn.addEventListener('click', () => { audio.unlock(); audio.tap(); startArmadaMode(2); });
 if (armadaL3ModeBtn) armadaL3ModeBtn.addEventListener('click', () => { audio.unlock(); audio.tap(); startArmadaMode(3); });
 if (armadaL4ModeBtn) armadaL4ModeBtn.addEventListener('click', () => { audio.unlock(); audio.tap(); startArmadaMode(4); });
+if (armadaL5ModeBtn) armadaL5ModeBtn.addEventListener('click', () => { audio.unlock(); audio.tap(); startArmadaMode(5); });
 $('card').addEventListener('pointerdown', (e) => { if (e.target.id === 'card') closeCard(); });
 function paintMute() {
   const muted = !!audio.muted;
@@ -1520,7 +1555,7 @@ function hudAudit() {
 }
 
 window.TK = {
-  version: 'tk-armada8',
+  version: 'tk-armada9',
   gfxTier: () => view.gfxTier(),
   gameMode: () => gameMode,
   startHeist: () => { startHeistMode(); return TK.heist(); },
@@ -1970,7 +2005,16 @@ window.TK = {
     };
   },
   echoFade: () => view.echoFade(),
-  occluded: () => view.occluded()
+  occluded: () => view.occluded(),
+  debugState: () => {
+    const snap = window.TKArmada && run.armada ? TKArmada.snapshot(run) : null;
+    const guns = snap && snap.guns ? snap.guns : [];
+    return {
+      mode: gameMode,
+      level: snap && snap.level,
+      guns: guns
+    };
+  }
 };
 
 requestAnimationFrame(frame);
@@ -2171,6 +2215,35 @@ function makeAudio() {
         n.connect(bp); bp.connect(ng); ng.connect(master);
         o.connect(gn); gn.connect(master);
         o.start(t); o.stop(t + 0.22); n.start(t);
+      } catch (e) {}
+    },
+    armorCrack() {
+      unlock();
+      if (!ac || muted) return;
+      try {
+        const t = ac.currentTime;
+        const o = ac.createOscillator();
+        const gn = ac.createGain();
+        o.type = 'square';
+        o.frequency.setValueAtTime(920, t);
+        o.frequency.exponentialRampToValueAtTime(280, t + 0.08);
+        gn.gain.setValueAtTime(0.0001, t);
+        gn.gain.exponentialRampToValueAtTime(0.09, t + 0.004);
+        gn.gain.exponentialRampToValueAtTime(0.0001, t + 0.14);
+        const n = ac.createBufferSource();
+        const len = (ac.sampleRate * 0.09) | 0;
+        const buf = ac.createBuffer(1, len, ac.sampleRate);
+        const d = buf.getChannelData(0);
+        for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / len);
+        n.buffer = buf;
+        const bp = ac.createBiquadFilter();
+        bp.type = 'highpass';
+        bp.frequency.value = 1800;
+        const ng = ac.createGain();
+        ng.gain.value = 0.12;
+        n.connect(bp); bp.connect(ng); ng.connect(master);
+        o.connect(gn); gn.connect(master);
+        o.start(t); o.stop(t + 0.16); n.start(t);
       } catch (e) {}
     },
     echoSpawn() {
