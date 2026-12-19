@@ -1,6 +1,6 @@
 /* Tidekeeper sailing. sim.js holds the tide plane, scene.js draws the bay,
    sail.js drives the boat, the hold, and the yard. */
-import { createView } from './scene.js?v=tk-armada9';
+import { createView } from './scene.js?v=tk-armada10';
 
 const core = window.TKCore;
 const levels = window.TK_LEVELS;
@@ -43,19 +43,28 @@ const ARMADA_HEADS = {
   2: 'Armada victorious',
   3: 'Shoals conquered',
   4: 'Causeway broken',
-  5: 'Atoll shattered'
+  5: 'Atoll shattered',
+  6: 'Sluices stormed',
+  7: 'Labyrinth lit',
+  8: 'Reach conquered'
 };
 const ARMADA_NEXT = {
   1: 'Iron Strait',
   2: 'Beacon Shoals',
   3: 'Tidewall Causeway',
-  4: 'Ironclad Atoll'
+  4: 'Ironclad Atoll',
+  5: 'Twin Sluices',
+  6: 'Lantern Labyrinth',
+  7: 'Dreadnought Reach'
 };
 const ARMADA_BANNERS = {
   2: 'Level 2 · Iron Strait',
   3: 'Level 3 · Beacon Shoals',
   4: 'Level 4 · Tidewall Causeway',
-  5: 'Level 5 · Ironclad Atoll'
+  5: 'Level 5 · Ironclad Atoll',
+  6: 'Level 6 · Twin Sluices',
+  7: 'Level 7 · Lantern Labyrinth',
+  8: 'Level 8 · Dreadnought Reach'
 };
 /* Center of the Tidewall span (cell c 22, r 24). Bed 5.45. */
 const CAUSEWAY_X = 90;
@@ -315,6 +324,10 @@ const ARRIVAL_TOAST = { 'Flankers closing in': 1, 'Far gunboats incoming': 1 };
 const PRIORITY_TOAST = {
   'Causeway open!': 1,
   'Causeway closing': 1,
+  'Sluices open!': 1,
+  'Sluices closing': 1,
+  'Sandbar open!': 1,
+  'Sandbar closing': 1,
   'Armor cracked!': 1
 };
 const HEAL_TOAST = 'Beacon healed gunboats';
@@ -360,7 +373,8 @@ function clearToasts() {
 function showToast(text, seconds) {
   if (text === HEAL_TOAST) clearQueuedToasts(true);
   else if (ARRIVAL_TOAST[text]) clearArrivalToasts();
-  const life = Math.min(1.7, seconds == null ? 1.6 : seconds);
+  const req = seconds == null ? 1.6 : seconds;
+  const life = toastPriority(text) ? Math.max(2.4, req) : Math.min(1.7, req);
   if (toastPriority(text)) {
     const keep = [];
     for (let i = 0; i < toastQueue.length; i++) {
@@ -657,14 +671,17 @@ function tickCauseway() {
     causewayOpen = null;
     return;
   }
-  const open = core.depthAt(run.st, CAUSEWAY_X, CAUSEWAY_Z) > (lv.draft || 1.08);
+  const arm = lv.armada;
+  const probe = (arm && arm.tideProbe) || { x: CAUSEWAY_X, z: CAUSEWAY_Z };
+  const tideToast = (arm && arm.tideToast) || ['Causeway open!', 'Causeway closing'];
+  const open = core.depthAt(run.st, probe.x, probe.z) > (lv.draft || 1.08);
   if (causewayOpen == null) {
     causewayOpen = open;
     return;
   }
   if (open === causewayOpen) return;
   causewayOpen = open;
-  showToast(open ? 'Causeway open!' : 'Causeway closing', 1.5);
+  showToast(open ? tideToast[0] : tideToast[1], 2.4);
 }
 function paintMark() {
   const el = $('markHud');
@@ -1367,12 +1384,18 @@ const armadaL2ModeBtn = $('armadaL2ModeBtn');
 const armadaL3ModeBtn = $('armadaL3ModeBtn');
 const armadaL4ModeBtn = $('armadaL4ModeBtn');
 const armadaL5ModeBtn = $('armadaL5ModeBtn');
+const armadaL6ModeBtn = $('armadaL6ModeBtn');
+const armadaL7ModeBtn = $('armadaL7ModeBtn');
+const armadaL8ModeBtn = $('armadaL8ModeBtn');
 if (heistModeBtn) heistModeBtn.addEventListener('click', () => { audio.unlock(); audio.tap(); startHeistMode(); });
 if (armadaModeBtn) armadaModeBtn.addEventListener('click', () => { audio.unlock(); audio.tap(); startArmadaMode(1); });
 if (armadaL2ModeBtn) armadaL2ModeBtn.addEventListener('click', () => { audio.unlock(); audio.tap(); startArmadaMode(2); });
 if (armadaL3ModeBtn) armadaL3ModeBtn.addEventListener('click', () => { audio.unlock(); audio.tap(); startArmadaMode(3); });
 if (armadaL4ModeBtn) armadaL4ModeBtn.addEventListener('click', () => { audio.unlock(); audio.tap(); startArmadaMode(4); });
 if (armadaL5ModeBtn) armadaL5ModeBtn.addEventListener('click', () => { audio.unlock(); audio.tap(); startArmadaMode(5); });
+if (armadaL6ModeBtn) armadaL6ModeBtn.addEventListener('click', () => { audio.unlock(); audio.tap(); startArmadaMode(6); });
+if (armadaL7ModeBtn) armadaL7ModeBtn.addEventListener('click', () => { audio.unlock(); audio.tap(); startArmadaMode(7); });
+if (armadaL8ModeBtn) armadaL8ModeBtn.addEventListener('click', () => { audio.unlock(); audio.tap(); startArmadaMode(8); });
 $('card').addEventListener('pointerdown', (e) => { if (e.target.id === 'card') closeCard(); });
 function paintMute() {
   const muted = !!audio.muted;
@@ -1555,7 +1578,7 @@ function hudAudit() {
 }
 
 window.TK = {
-  version: 'tk-armada9',
+  version: 'tk-armada10',
   gfxTier: () => view.gfxTier(),
   gameMode: () => gameMode,
   startHeist: () => { startHeistMode(); return TK.heist(); },

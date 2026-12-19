@@ -955,6 +955,250 @@ function ironcladAtoll(){
   },M);
 }
 
+function twinSluices(){
+  var M=emptyMap();
+  paint(M,1,43,4,48,1.52,0);
+  paint(M,0,44,0,3,12.7,0);
+  paint(M,0,0,0,54,12.6,0);
+  paint(M,44,44,0,54,12.55,0);
+  paint(M,0,44,49,54,12.45,0.04);
+  paint(M,7,11,20,27,12.55,0);
+  paint(M,12,19,20,27,5.45,0);
+  paint(M,20,24,18,29,12.55,0);
+  paint(M,25,32,20,27,5.45,0);
+  paint(M,33,37,20,27,12.55,0);
+  paint(M,20,26,42,46,1.84,0,'harbor');
+  paint(M,21,25,41,41,1.7,0);
+  paint(M,22,25,53,54,1.15,0,'ocean');
+
+  return finish({
+    name:'Twin Sluices',
+    title:'Twin Sluices',
+    blurb:'An overcast twin-channel fort. High tide opens both sluices; Plated Ironclads guard the north basin.',
+    unlock:0,
+    mood:'overcast',
+    sunLo:0.42,sunHi:0.54,
+    rockTint:[0.78,0.83,0.88],
+    islands:3,
+    goal:'Ride the high tide through the sluices, shatter the beacons, and sink the fleet',
+    hint:'Low tide closes both sluices: flank the outer channels. High tide opens them on even loops. Boost Ram the Ironclads to crack their armor.',
+    road:[{x0:50,x1:78,z0:82,z1:110},{x0:102,x1:130,z0:82,z1:110}],
+    armada:{
+      levelNum:6,
+      tidal:true,
+      tideProbe:{x:66,z:98},
+      tideToast:['Sluices open!','Sluices closing'],
+      period:20,
+      maxEchoes:8,
+      ramUnlocked:true,
+      gunCd:[2.2,1.1,0.82],
+      bandRings:[[45,68],[75,115],[115,155]],
+      gate:{x0:0,x1:1,z:-900,half:1},
+      crank:{x:-800,z:-800,r:1},
+      vault:{x:-800,z:-800,r:1},
+      beacons:[{x:52,z:46},{x:128,z:46}],
+      patrol:{band:1,hp:72,x:68,z:136,x2:78,z2:122,sx:70,sz:128},
+      patrols:[
+        {band:1,hp:72,x:68,z:136,x2:78,z2:122,sx:70,sz:128},
+        {band:1,hp:72,x:112,z:136,x2:102,z2:122,sx:110,sz:128},
+        {band:2,hp:72,x:14,z:128,x2:14,z2:100,sx:14,sz:116},
+        {band:2,hp:72,x:166,z:128,x2:166,z2:100,sx:166,sz:116},
+        {band:1,hp:72,x:66,z:124,x2:78,z2:116,sx:70,sz:120},
+        {band:1,hp:72,x:114,z:124,x2:102,z2:116,sx:110,sz:120},
+        {band:3,hp:108,armored:true,x:14,z:64,x2:14,z2:40,sx:14,sz:52},
+        {band:3,hp:108,armored:true,x:166,z:64,x2:166,z2:40,sx:166,sz:52},
+        {band:3,hp:108,armored:true,x:60,z:30,x2:78,z2:30,sx:68,sz:30},
+        {band:3,hp:108,armored:true,x:120,z:30,x2:102,z2:30,sx:112,sz:30}
+      ]
+    },
+    base:5.85,Am:1.45,As:0,moon:0,sun:0.46,par:0,draft:1.08,
+    sail:true,tideMid:5.85,tideAmp:1.45,tidePeriod:40,tideLead:30,portRadius:6,
+    boats:[{c:23,r:44}],
+    marks:[
+      {kind:'light',c:22,r:19},{kind:'cottage',c:16,r:51},{kind:'cottage',c:36,r:50},
+      {kind:'staff',c:40,r:51},{kind:'tree',c:9,r:23},{kind:'tree',c:35,r:23}
+    ],
+    pillars:[{x:wx(8),z:wz(21)},{x:wx(10),z:wz(26)},{x:wx(34),z:wz(21)},{x:wx(36),z:wz(26)}],
+    rocks:[
+      rockAt(8,22,1.25,0.82),rockAt(10,25,1.2,0.78),rockAt(34,22,1.25,0.82),
+      rockAt(36,25,1.2,0.78),rockAt(21,26,1.15,0.74),rockAt(23,26,1.15,0.74)
+    ],
+    visualRocks:[
+      visualAt(8,22,1.25,0.82,1.08),visualAt(10,25,1.2,0.78,1.02),visualAt(34,22,1.25,0.82,1.08),
+      visualAt(36,25,1.2,0.78,1.02),visualAt(21,26,1.15,0.74,0.96),visualAt(23,26,1.15,0.74,0.96)
+    ],
+    cairns:[
+      {x:wx(9),z:wz(24),s:1.1,rot:0.4},{x:wx(35),z:wz(24),s:1.1,rot:1.1},
+      {x:wx(22),z:wz(28),s:1.1,rot:2.0},{x:wx(22),z:wz(18),s:1.1,rot:0.8}
+    ],
+    wrecks:[{c:4,r:36,yaw:0.4,value:90},{c:40,r:36,yaw:-0.5,value:110},{c:22,r:10,yaw:0.25,value:120}],
+    crates:[{c:23,r:40,value:18},{c:4,r:30,value:22},{c:40,r:30,value:26},{c:14,r:12,value:30},{c:30,r:12,value:34}]
+  },M);
+}
+
+function lanternLabyrinth(){
+  var M=emptyMap();
+  paint(M,1,43,4,48,1.52,0);
+  paint(M,0,44,0,3,12.7,0);
+  paint(M,0,0,0,54,12.6,0);
+  paint(M,44,44,0,54,12.55,0);
+  paint(M,0,44,49,54,12.45,0.04);
+  paint(M,8,14,10,15,12.55,0);
+  paint(M,19,25,8,13,12.55,0);
+  paint(M,30,36,10,15,12.55,0);
+  paint(M,13,18,20,25,12.55,0);
+  paint(M,26,31,20,25,12.55,0);
+  paint(M,5,9,28,33,12.55,0);
+  paint(M,35,39,28,33,12.55,0);
+  paint(M,19,25,29,34,12.55,0);
+  paint(M,11,16,36,39,12.55,0);
+  paint(M,28,33,36,39,12.55,0);
+  paint(M,20,26,42,46,1.84,0,'harbor');
+  paint(M,21,25,41,41,1.7,0);
+  paint(M,22,25,53,54,1.15,0,'ocean');
+
+  return finish({
+    name:'Lantern Labyrinth',
+    title:'Lantern Labyrinth',
+    blurb:'A dusk island maze swept by a lighthouse beam. Three beacons hide among patrolled channels.',
+    unlock:0,
+    mood:'dusk',
+    sunLo:0.90,sunHi:0.96,
+    beam:true,
+    rockTint:[0.80,0.84,0.94],
+    islands:9,
+    goal:'Shatter all three beacons and sink the fleet in the labyrinth',
+    hint:'Three beacons, winding channels. Use island cover to flank Ironclads, then Boost Ram to crack their armor for your Echoes.',
+    armada:{
+      levelNum:7,
+      period:20,
+      maxEchoes:8,
+      ramUnlocked:true,
+      gunCd:[2.1,1.05,0.8],
+      bandRings:[[45,68],[75,115],[115,155]],
+      gate:{x0:0,x1:1,z:-900,half:1},
+      crank:{x:-800,z:-800,r:1},
+      vault:{x:-800,z:-800,r:1},
+      beacons:[{x:14,z:78},{x:90,z:66},{x:166,z:78}],
+      patrol:{band:1,hp:72,x:70,z:130,x2:64,z2:116,sx:70,sz:122},
+      patrols:[
+        {band:1,hp:72,x:70,z:130,x2:64,z2:116,sx:70,sz:122},
+        {band:1,hp:72,x:110,z:130,x2:116,z2:116,sx:110,sz:122},
+        {band:2,hp:72,x:42,z:112,x2:42,z2:94,sx:42,sz:104},
+        {band:2,hp:72,x:138,z:112,x2:138,z2:94,sx:138,sz:104},
+        {band:2,hp:72,x:90,z:104,x2:90,z2:90,sx:90,sz:98},
+        {band:2,hp:108,armored:true,x:14,z:110,x2:14,z2:96,sx:14,sz:104},
+        {band:2,hp:108,armored:true,x:166,z:110,x2:166,z2:96,sx:166,sz:104},
+        {band:2,hp:108,armored:true,x:60,z:66,x2:76,z2:66,sx:68,sz:66},
+        {band:2,hp:108,armored:true,x:104,z:66,x2:120,z2:66,sx:112,sz:66},
+        {band:3,hp:108,armored:true,x:80,z:30,x2:100,z2:30,sx:90,sz:30}
+      ]
+    },
+    base:5.85,Am:1.35,As:0,moon:0,sun:0.92,par:0,draft:1.08,
+    sail:true,tideMid:5.85,tideAmp:1.35,tidePeriod:52,tideLead:2,portRadius:6,
+    boats:[{c:23,r:44}],
+    marks:[
+      {kind:'light',c:22,r:10},{kind:'cottage',c:16,r:51},{kind:'cottage',c:36,r:50},
+      {kind:'staff',c:40,r:51},{kind:'tree',c:15,r:22},{kind:'tree',c:29,r:22},{kind:'tree',c:22,r:31}
+    ],
+    pillars:[{x:wx(10),z:wz(12)},{x:wx(34),z:wz(12)},{x:wx(15),z:wz(24)},{x:wx(29),z:wz(24)}],
+    rocks:[
+      rockAt(9,13,1.25,0.82),rockAt(13,12,1.15,0.75),rockAt(31,12,1.15,0.75),rockAt(35,13,1.25,0.82),
+      rockAt(14,21,1.2,0.78),rockAt(30,21,1.2,0.78),rockAt(6,30,1.15,0.74),rockAt(38,30,1.15,0.74),
+      rockAt(20,32,1.2,0.78),rockAt(24,32,1.2,0.78),rockAt(12,37,1.15,0.74),rockAt(32,37,1.15,0.74)
+    ],
+    visualRocks:[
+      visualAt(9,13,1.25,0.82,1.08),visualAt(13,12,1.15,0.75,0.98),visualAt(31,12,1.15,0.75,0.98),visualAt(35,13,1.25,0.82,1.08),
+      visualAt(14,21,1.2,0.78,1.02),visualAt(30,21,1.2,0.78,1.02),visualAt(6,30,1.15,0.74,0.96),visualAt(38,30,1.15,0.74,0.96),
+      visualAt(20,32,1.2,0.78,1.02),visualAt(24,32,1.2,0.78,1.02),visualAt(12,37,1.15,0.74,0.96),visualAt(32,37,1.15,0.74,0.96)
+    ],
+    wrecks:[{c:3,r:20,yaw:0.5,value:90},{c:41,r:20,yaw:-0.4,value:110},{c:22,r:24,yaw:0.2,value:120}],
+    crates:[{c:23,r:40,value:18},{c:4,r:40,value:22},{c:40,r:40,value:26},{c:22,r:17,value:34}]
+  },M);
+}
+
+function dreadnoughtReach(){
+  var M=emptyMap();
+  paint(M,1,43,4,48,1.52,0);
+  paint(M,0,44,0,3,12.7,0);
+  paint(M,0,0,0,54,12.6,0);
+  paint(M,44,44,0,54,12.55,0);
+  paint(M,0,44,49,54,12.45,0.04);
+  paint(M,11,17,20,28,12.55,0);
+  paint(M,27,33,20,28,12.55,0);
+  paint(M,18,26,22,26,5.45,0);
+  paint(M,16,20,8,12,12.55,0);
+  paint(M,24,28,8,12,12.55,0);
+  paint(M,20,26,42,46,1.84,0,'harbor');
+  paint(M,21,25,41,41,1.7,0);
+  paint(M,22,25,53,54,1.15,0,'ocean');
+
+  return finish({
+    name:'Dreadnought Reach',
+    title:'Dreadnought Reach',
+    blurb:'The golden harbor fortress. A tidal sandbar splits twin bastions guarded by six Plated Ironclads.',
+    unlock:0,
+    mood:'golden',
+    rockTint:[0.86,0.80,0.70],
+    islands:4,
+    goal:'Break the fortress: shatter three beacons and sink the dreadnought fleet',
+    hint:'Flank the bastions at low tide, or charge the sandbar at high tide on even loops. Crack the Ironclads with Boost Ram before your Echoes strike.',
+    road:{x0:72,x1:108,z0:88,z1:108},
+    armada:{
+      levelNum:8,
+      tidal:true,
+      tideProbe:{x:90,z:98},
+      tideToast:['Sandbar open!','Sandbar closing'],
+      period:20,
+      maxEchoes:10,
+      ramUnlocked:true,
+      gunCd:[2.0,1.0,0.76],
+      bandRings:[[45,68],[75,115],[115,155]],
+      gate:{x0:0,x1:1,z:-900,half:1},
+      crank:{x:-800,z:-800,r:1},
+      vault:{x:-800,z:-800,r:1},
+      beacons:[{x:34,z:96},{x:146,z:96},{x:90,z:26}],
+      patrol:{band:1,hp:72,x:66,z:132,x2:78,z2:122,sx:70,sz:128},
+      patrols:[
+        {band:1,hp:72,x:66,z:132,x2:78,z2:122,sx:70,sz:128},
+        {band:1,hp:72,x:114,z:132,x2:102,z2:122,sx:110,sz:128},
+        {band:2,hp:72,x:22,z:140,x2:22,z2:120,sx:22,sz:130},
+        {band:2,hp:72,x:158,z:140,x2:158,z2:120,sx:158,sz:130},
+        {band:1,hp:72,x:90,z:124,x2:90,z2:114,sx:90,sz:120},
+        {band:3,hp:72,x:14,z:96,x2:14,z2:70,sx:14,sz:84},
+        {band:3,hp:108,armored:true,x:166,z:96,x2:166,z2:70,sx:166,sz:84},
+        {band:2,hp:108,armored:true,x:90,z:76,x2:90,z2:64,sx:90,sz:70},
+        {band:3,hp:108,armored:true,x:40,z:62,x2:40,z2:44,sx:40,sz:54},
+        {band:3,hp:108,armored:true,x:140,z:62,x2:140,z2:44,sx:140,sz:54},
+        {band:3,hp:108,armored:true,x:56,z:32,x2:70,z2:26,sx:62,sz:30},
+        {band:3,hp:108,armored:true,x:124,z:32,x2:110,z2:26,sx:118,sz:30}
+      ]
+    },
+    base:5.85,Am:1.45,As:0,moon:0,sun:0.7,par:0,draft:1.08,
+    sail:true,tideMid:5.85,tideAmp:1.45,tidePeriod:40,tideLead:30,portRadius:6,
+    boats:[{c:23,r:44}],
+    marks:[
+      {kind:'light',c:14,r:24},{kind:'cottage',c:16,r:51},{kind:'cottage',c:36,r:50},
+      {kind:'staff',c:40,r:51},{kind:'tree',c:18,r:10},{kind:'tree',c:26,r:10}
+    ],
+    pillars:[{x:wx(12),z:wz(21)},{x:wx(16),z:wz(27)},{x:wx(28),z:wz(21)},{x:wx(32),z:wz(27)}],
+    rocks:[
+      rockAt(12,24,1.25,0.82),rockAt(16,23,1.15,0.75),rockAt(28,23,1.15,0.75),
+      rockAt(32,24,1.25,0.82),rockAt(17,9,1.2,0.78),rockAt(27,9,1.2,0.78)
+    ],
+    visualRocks:[
+      visualAt(12,24,1.25,0.82,1.08),visualAt(16,23,1.15,0.75,0.98),visualAt(28,23,1.15,0.75,0.98),
+      visualAt(32,24,1.25,0.82,1.08),visualAt(17,9,1.2,0.78,1.02),visualAt(27,9,1.2,0.78,1.02)
+    ],
+    cairns:[
+      {x:wx(14),z:wz(20),s:1.15,rot:0.4},{x:wx(30),z:wz(20),s:1.15,rot:1.1},
+      {x:wx(14),z:wz(27),s:1.1,rot:2.0},{x:wx(30),z:wz(27),s:1.1,rot:0.8}
+    ],
+    wrecks:[{c:6,r:36,yaw:0.4,value:90},{c:38,r:36,yaw:-0.5,value:110},{c:22,r:16,yaw:0.25,value:120}],
+    crates:[{c:23,r:40,value:18},{c:8,r:34,value:22},{c:36,r:34,value:26},{c:6,r:16,value:30},{c:38,r:16,value:34}]
+  },M);
+}
+
 var LEVELS=[lumen(),causeway(),atoll(),shoals()];
 LEVELS.forEach(function(lv,i){lv.index=i});
 var iron=ironStrait();
@@ -965,7 +1209,13 @@ var tidewallChart=tidewallCauseway();
 tidewallChart.index=0;
 var ironcladChart=ironcladAtoll();
 ironcladChart.index=0;
-TK_ARMADA_LEVELS=[LEVELS[0],iron,beaconChart,tidewallChart,ironcladChart];
+var twinChart=twinSluices();
+twinChart.index=0;
+var lanternChart=lanternLabyrinth();
+lanternChart.index=0;
+var dreadChart=dreadnoughtReach();
+dreadChart.index=0;
+TK_ARMADA_LEVELS=[LEVELS[0],iron,beaconChart,tidewallChart,ironcladChart,twinChart,lanternChart,dreadChart];
 return LEVELS;
 })();
 

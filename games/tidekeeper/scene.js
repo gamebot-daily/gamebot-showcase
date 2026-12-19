@@ -1,4 +1,4 @@
-/* Tidekeeper 3D bay (tk-armada9).
+/* Tidekeeper 3D bay (tk-armada10).
    The sim owns the tide plane. This view samples it into the terrain and the
    water, locks the hull to that surface, and follows the boat you steer.
    Signal Beacon towers, pulse rings, and Boost Ram bursts are drawn from armada state.
@@ -810,7 +810,14 @@ export function createView(canvas, core) {
       props.add(pillar);
       avoid.push({ x: foot.x, z: foot.z, r: 2.4 });
     });
-    if (level.road) props.add(makeRoad((x, z) => seatY(st, x, z), level.road));
+    if (level.road) {
+      const seatFn = (x, z) => seatY(st, x, z);
+      if (Array.isArray(level.road)) {
+        level.road.forEach((rect) => props.add(makeRoad(seatFn, rect)));
+      } else {
+        props.add(makeRoad(seatFn, level.road));
+      }
+    }
 
     (level.wrecks || []).forEach((w) => {
       const x = (w.c + 0.5) * core.DX;
@@ -3850,7 +3857,7 @@ function makeHeistKit(def, st, seat) {
   const balls = [];
   const splashes = [];
   const flashes = [];
-  for (let i = 0; i < 16; i++) {
+  for (let i = 0; i < 32; i++) {
     const ball = new THREE.Mesh(
       new THREE.SphereGeometry(0.28, 10, 8),
       new THREE.MeshBasicMaterial({ color: 0xffe08a, toneMapped: false })
