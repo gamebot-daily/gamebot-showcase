@@ -1,4 +1,4 @@
-/* Echo Armada (tk-armada8): 20s loops, each finished run becomes a golden Echo.
+/* Echo Armada (tk-armada9): 20s loops, each finished run becomes a golden Echo.
    Up to 8 Echoes replay together and fire port/starboard broadsides. Gunboats
    that sink stay sunk across loops. Level 1 spawns five gunboats; Level 2
    (Iron Strait) spawns seven; Level 3 (Beacon Shoals) spawns eight. All use
@@ -15,6 +15,8 @@ var TKArmada = (function () {
   var PLAYER_HP = 100;
   var SINK_T = 0.72;
   var BROAD_DMG = 24;
+  var ARMOR_BROAD = 12;
+  var ARMOR_CRACK_T = 7.0;
   var GUN_DMG = 16;
   var BROAD_CD = 0.82;
   var GUN_CD = 1.15;
@@ -516,6 +518,7 @@ var TKArmada = (function () {
         x: pos.x, z: pos.z, spawnX: pos.x, spawnZ: pos.z, minRing: ring,
         band: band, woke: false,
         hd: Math.PI, hp: hp, max: hp,
+        armored: !!p.armored, crackedT: 0,
         alive: true, cool: 0.35 + i * 0.14, sink: 0, ping: 0, target: null,
         route: { x: a.x, z: a.z, x2: b.x, z2: b.z, band: band }
       });
@@ -738,8 +741,16 @@ var TKArmada = (function () {
   function gunView(g) {
     return {
       x: g.x, z: g.z, hd: g.hd, hp: g.hp, max: g.max,
-      alive: !!g.alive, sink: g.sink || 0, target: g.target
+      alive: !!g.alive, sink: g.sink || 0, target: g.target,
+      armored: !!g.armored,
+      cracked: !!(g.crackedT > 0),
+      crackedT: g.crackedT || 0
     };
+  }
+
+  function broadDmgAgainst(g) {
+    if (g.armored && !(g.crackedT > 0)) return ARMOR_BROAD;
+    return BROAD_DMG;
   }
 
   function writeView(run) {
@@ -1114,7 +1125,7 @@ var TKArmada = (function () {
     for (i = 0; i < a.guns.length; i++) {
       var g = a.guns[i];
       if (!g.alive) continue;
-      best = considerBroadside(best, ship, sideSign, g.x, g.z, 'gun' + i, BROAD_DMG);
+      best = considerBroadside(best, ship, sideSign, g.x, g.z, 'gun' + i, broadDmgAgainst(g));
     }
     var beacons = a.beacons || [];
     for (i = 0; i < beacons.length; i++) {
@@ -1309,7 +1320,16 @@ var TKArmada = (function () {
       hurt(run, 'gun' + best.i, RAM_DMG);
       knockGunBack(run, gun, b.x, b.y);
       armRam(run, a);
-      pushBurst(a, (b.x + gun.x) * 0.5, (b.y + gun.z) * 0.5, 'wood');
+      if (gun.armored && gun.alive) {
+        var wasCracked = gun.crackedT > 0;
+        gun.crackedT = ARMOR_CRACK_T;
+        pushBurst(a, (b.x + gun.x) * 0.5, (b.y + gun.z) * 0.5, 'spark');
+        if (!wasCracked) {
+          run.events.push({ type: 'armorCrack', who: 'gun' + best.i, x: gun.x, z: gun.z });
+        }
+      } else {
+        pushBurst(a, (b.x + gun.x) * 0.5, (b.y + gun.z) * 0.5, 'wood');
+      }
       run.events.push({ type: 'ram', kind: 'gun', x: gun.x, z: gun.z });
       return;
     }
@@ -1344,6 +1364,9 @@ var TKArmada = (function () {
     var guns = a.guns || [];
     for (var gi = 0; gi < guns.length; gi++) {
       if (guns[gi].touchCd > 0) guns[gi].touchCd = Math.max(0, guns[gi].touchCd - dt);
+      if (guns[gi].crackedT > 0) {
+        guns[gi].crackedT = Math.max(0, guns[gi].crackedT - dt);
+      }
     }
     var beacons = a.beacons || [];
     for (var i = 0; i < beacons.length; i++) {
@@ -1548,7 +1571,11 @@ var TKArmada = (function () {
       graceRemaining: Math.max(0, LOOP_GRACE - a.time),
       safeZoneRadius: SAFE_ZONE_R,
       guns: a.guns.map(function (g, i) {
-        return { i: i, x: g.x, z: g.z, hp: g.hp, alive: !!g.alive, sink: g.sink || 0, band: g.band || 1, woke: !!g.woke };
+        return {
+          i: i, x: g.x, z: g.z, hp: g.hp, alive: !!g.alive, sink: g.sink || 0,
+          band: g.band || 1, woke: !!g.woke,
+          armored: !!g.armored, cracked: !!(g.crackedT > 0), crackedT: g.crackedT || 0
+        };
       }),
       won: !!a.won,
       playerHp: a.playerHp,

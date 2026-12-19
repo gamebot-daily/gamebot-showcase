@@ -1,4 +1,4 @@
-/* Tidekeeper 3D bay (tk-armada8).
+/* Tidekeeper 3D bay (tk-armada9).
    The sim owns the tide plane. This view samples it into the terrain and the
    water, locks the hull to that surface, and follows the boat you steer.
    Signal Beacon towers, pulse rings, and Boost Ram bursts are drawn from armada state.
@@ -2040,9 +2040,14 @@ export function createView(canvas, core) {
       }
       mesh.visible = gun.alive ? true : sink < 2.2;
       syncGunWreck(mesh.userData.wreck, gun, st, time);
+      syncGunArmor(mesh, gun, time);
       bar.position.set(gun.x, mesh.position.y + 4.2, gun.z);
       bar.scale.x = Math.max(0.08, (gun.hp / gun.max) * 1.8);
-      bar.material.color.setHex(!gun.alive ? 0x666666 : gun.hp < gun.max * 0.45 ? 0xff5a4a : 0xffb4a8);
+      if (gun.armored && gun.alive) {
+        bar.material.color.setHex(gun.cracked ? 0xffb84a : 0xa8d4ff);
+      } else {
+        bar.material.color.setHex(!gun.alive ? 0x666666 : gun.hp < gun.max * 0.45 ? 0xff5a4a : 0xffb4a8);
+      }
       bar.visible = gun.alive;
       if (mesh.userData.hullMat) {
         mesh.userData.hullMat.emissiveIntensity = view.flash > 0 ? 0.2 + view.flash * 5 : 0.16;
@@ -3600,6 +3605,84 @@ function tintGun(boat) {
   }
 }
 
+function attachGunArmor(boat) {
+  const kit = new THREE.Group();
+  const plateMat = new THREE.MeshStandardMaterial({
+    color: 0x6f7f90, metalness: 0.88, roughness: 0.4
+  });
+  const coreMat = new THREE.MeshStandardMaterial({
+    color: 0xff7a2a, emissive: 0xff7a2a, emissiveIntensity: 1.1, roughness: 0.35, metalness: 0.2
+  });
+  const plates = [];
+  const sideGeo = new THREE.BoxGeometry(0.08, 0.42, 1.35);
+  [[1.18, 0.2], [1.18, -0.65], [-1.18, 0.2], [-1.18, -0.65]].forEach((spot) => {
+    const p = solid(sideGeo, plateMat.clone());
+    p.position.set(spot[0], 0.38, spot[1]);
+    kit.add(p);
+    plates.push(p);
+  });
+  const bow = solid(new THREE.BoxGeometry(0.9, 0.36, 0.1), plateMat.clone());
+  bow.position.set(0, 0.4, 1.42);
+  kit.add(bow);
+  plates.push(bow);
+  const core = solid(new THREE.BoxGeometry(0.12, 0.28, 1.1), coreMat);
+  core.position.set(1.14, 0.38, 0.1);
+  core.visible = false;
+  kit.add(core);
+  const ring = new THREE.Mesh(
+    new THREE.TorusGeometry(2.35, 0.14, 6, 20),
+    new THREE.MeshStandardMaterial({
+      color: 0x9ed2ff, transparent: true, opacity: 0.82,
+      metalness: 0.7, roughness: 0.35, emissive: 0x4a9fd8, emissiveIntensity: 0.35
+    })
+  );
+  ring.rotation.x = Math.PI / 2;
+  ring.position.y = 0.22;
+  kit.add(ring);
+  kit.visible = false;
+  boat.add(kit);
+  boat.userData.armorKit = { group: kit, plates: plates, core: core, ring: ring };
+}
+
+function syncGunArmor(mesh, gun, time) {
+  const kit = mesh && mesh.userData.armorKit;
+  if (!kit) return;
+  const show = !!(gun && gun.armored && gun.alive);
+  kit.group.visible = show;
+  if (!show) return;
+  const cracked = !!(gun.cracked);
+  const split = cracked ? 0.22 : 0;
+  kit.plates.forEach((p) => {
+    if (!p.userData.base) {
+      p.userData.base = { x: p.position.x, z: p.position.z, rx: p.rotation.x, rz: p.rotation.z };
+    }
+    const b = p.userData.base;
+    const side = b.x > 0.5 ? 1 : b.x < -0.5 ? -1 : 0;
+    if (side) {
+      p.rotation.z = cracked ? side * split : b.rz;
+      p.position.x = side * (1.18 + (cracked ? 0.08 : 0));
+      p.position.z = b.z;
+    } else {
+      p.rotation.x = cracked ? -split * 0.45 : b.rx;
+      p.position.z = b.z + (cracked ? 0.06 : 0);
+    }
+  });
+  kit.core.visible = cracked;
+  const ringMat = kit.ring.material;
+  if (cracked) {
+    const pulse = 0.72 + Math.sin(time * 6) * 0.18;
+    ringMat.color.setHex(0xff9b3d);
+    ringMat.emissive.setHex(0xff6a1a);
+    ringMat.emissiveIntensity = pulse;
+    ringMat.opacity = 0.55 + pulse * 0.25;
+  } else {
+    ringMat.color.setHex(0x9ed2ff);
+    ringMat.emissive.setHex(0x4a9fd8);
+    ringMat.emissiveIntensity = 0.35;
+    ringMat.opacity = 0.82;
+  }
+}
+
 function makeBeaconMesh() {
   const g = new THREE.Group();
   const stone = std(0x8d93a0, 0.9);
@@ -3755,6 +3838,7 @@ function makeHeistKit(def, st, seat) {
   patrols.forEach(() => {
     const gun = makeBoat('gun');
     tintGun(gun);
+    attachGunArmor(gun);
     gun.scale.multiplyScalar(1.06);
     const wreck = makeGunWreck();
     gun.userData.wreck = wreck;
