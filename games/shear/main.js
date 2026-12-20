@@ -1,9 +1,9 @@
-import { createAudio } from './audio.js?v=shear-ch1-4';
-import { createSim } from './sim.js?v=shear-ch1-4';
-import { createView } from './scene.js?v=shear-ch1-4';
-import { ROOM_TIPS } from './rooms.js?v=shear-ch1-4';
+import { createAudio } from './audio.js?v=shear-ch1-5';
+import { createSim } from './sim.js?v=shear-ch1-5';
+import { createView } from './scene.js?v=shear-ch1-5';
+import { ROOM_TIPS } from './rooms.js?v=shear-ch1-5';
 
-const VER = 'shear-ch1-4';
+const VER = 'shear-ch1-5';
 const SWIPE_MIN = 32;
 
 const canvas = document.getElementById('game');
@@ -433,7 +433,7 @@ canvas.addEventListener('pointermove', (ev) => {
     const axis = sim.state.cut?.slideAxis || 'x';
     const along = axis === 'x' ? sdx : -sdy;
     const dist = Math.max(-28, Math.min(28, slideStart + along * 0.12));
-    const side = along > 0 ? 'B' : 'A';
+    const side = sim.defaultSlideSide();
     sim.slide(side, dist);
     clearShearOverlay();
   } else if (pointer.mode === 'shear' && sim.state.shearMode) {

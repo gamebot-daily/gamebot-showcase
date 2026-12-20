@@ -1,4 +1,4 @@
-import { createRoomData, ROOM_COMMS } from './rooms.js?v=shear-ch1-4';
+import { createRoomData, ROOM_COMMS } from './rooms.js?v=shear-ch1-5';
 
 const SNAP_DIST = 12;
 const WELD_DUR = 5.0;
@@ -144,9 +144,15 @@ export function createSim(audio) {
     };
   }
 
+  const SLAB_SEAM = 0.18;
+
   function onSlab(x, z, s) {
     const c = slabCenter(s);
-    return Math.abs(x - c.x) < s.w / 2 && Math.abs(z - c.z) < s.d / 2;
+    const seam =
+      SLAB_SEAM + (s.bridge && state.catwalkAligned ? 0.12 : 0);
+    return (
+      Math.abs(x - c.x) <= s.w / 2 + seam && Math.abs(z - c.z) <= s.d / 2 + seam
+    );
   }
 
   function walkableAt(x, z) {
@@ -266,6 +272,11 @@ export function createSim(audio) {
     state.kael.mx = mx;
     state.kael.mz = mz;
     state.kael.moving = len > 0.12;
+    if (len > 0.12) {
+      state.kael.tx = state.kael.x;
+      state.kael.tz = state.kael.z;
+      state.kael.path = null;
+    }
   }
 
   function moveKael(x, z) {
@@ -455,7 +466,7 @@ export function createSim(audio) {
     state.slide.dist = clamped;
     state.slide.dragging = true;
     const axis = state.cut.slideAxis || cutSlideAxis(state.cut.dx, state.cut.dz);
-    let off = (side === 'A' ? -1 : 1) * slideWorldOffset(clamped);
+    let off = slideWorldOffset(clamped);
     for (const s of state.slabs) {
       const c = slabCenter(s);
       const sd = signedSide(c.x, c.z);
@@ -475,6 +486,10 @@ export function createSim(audio) {
   function signedSide(x, z) {
     if (!state.cut) return 0;
     return (x - state.cut.cx) * state.cut.nx + (z - state.cut.cz) * state.cut.nz;
+  }
+
+  function defaultSlideSide() {
+    return signedSide(state.kael.x, state.kael.z) > 0 ? 'B' : 'A';
   }
 
   function entityOnSlidingSide(ex, ez, side) {
@@ -726,9 +741,10 @@ export function createSim(audio) {
       k.x = nx;
     } else if (walkableAt(k.x, nz)) {
       k.z = nz;
-    } else if (!iFrameAfterSnap()) {
-      hurt();
     }
+    k.tx = k.x;
+    k.tz = k.z;
+    k.path = null;
     k.moving = true;
     state.footCd -= dt;
     if (state.footCd <= 0) {
@@ -743,6 +759,10 @@ export function createSim(audio) {
     if (state.shearMode || state.riftActive) return;
     if (Math.hypot(k.mx, k.mz) >= 0.08) {
       if (moveKaelAnalog(dt)) return;
+    }
+    if (!k.path || k.path.length === 0) {
+      k.moving = false;
+      return;
     }
     const dx = k.tx - k.x;
     const dz = k.tz - k.z;
@@ -943,6 +963,7 @@ export function createSim(audio) {
     cancelShearMode,
     cut,
     slide,
+    defaultSlideSide,
     snap,
     step,
     pause,
