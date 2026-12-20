@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Playwright V1 gate for SHEAR 2D Runner (shear-2d-2) — standalone with Cloud Agent artifacts.
+ * Playwright V1 gate for SHEAR 2D Runner (shear-2d-3) — standalone with Cloud Agent artifacts.
  */
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
@@ -13,7 +13,7 @@ import { runShearRegressionSim, runShearRegressionBrowser } from './shear-regres
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.join(__dirname, '..');
 const PORT = 8790 + ((Math.random() * 200) | 0);
-const GAME_VER = 'shear-2d-2';
+const GAME_VER = 'shear-2d-3';
 const GAME_URL = (port) => `http://127.0.0.1:${port}/games/shear/game.html?v=${GAME_VER}`;
 const ARTIFACTS = '/opt/cursor/artifacts';
 

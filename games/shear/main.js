@@ -1,8 +1,8 @@
-import { createAudio } from './audio.js?v=shear-2d-2';
-import { createSim } from './sim.js?v=shear-2d-2';
-import { createRenderer } from './render.js?v=shear-2d-2';
+import { createAudio } from './audio.js?v=shear-2d-3';
+import { createSim } from './sim.js?v=shear-2d-3';
+import { createRenderer } from './render.js?v=shear-2d-3';
 
-const VER = 'shear-2d-2';
+const VER = 'shear-2d-3';
 const SWIPE_MIN = 24;
 const TAP_MAX = 18;
 

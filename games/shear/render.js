@@ -122,11 +122,9 @@ export function createRenderer(canvas) {
     return ((lane - Math.round(shift)) % lanes + lanes) % lanes;
   }
 
-  function tileSolid(row, lane, playTop, scrollY, shearY, shearActive, slideLanes, lanes) {
-    const screenY = playTop + row.y + scrollY;
-    const isUpper = screenY + ROW_H * 0.5 < shearY;
+  function tileSolid(row, lane, playTop, scrollY, shearY, shearActive, slideLanes, lanes, rowMovable) {
     let src = lane;
-    if (isUpper && shearActive) src = previewSrcLane(lane, slideLanes, lanes);
+    if (rowMovable && shearActive) src = previewSrcLane(lane, slideLanes, lanes);
     if (src < 0 || src >= lanes) return false;
     return !!row.solid[src];
   }
@@ -135,12 +133,13 @@ export function createRenderer(canvas) {
     return rows.find((r) => Math.abs(r.y - worldY) < ROW_H * 0.45);
   }
 
-  function drawDeckRow(row, rows, scrollY, playTop, playH, lanes, shearY, shearActive, slideLanes) {
+  function drawDeckRow(row, rows, scrollY, playTop, playH, lanes, shearY, shearActive, slideLanes, rowMovable) {
     const screenY = playTop + row.y + scrollY;
     if (screenY < playTop - ROW_H || screenY > playTop + playH + ROW_H) return;
     const lw = laneW(lanes);
     const hz = 8;
-    const isSolid = (r, lane) => tileSolid(r, lane, playTop, scrollY, shearY, shearActive, slideLanes, lanes);
+    const isSolid = (r, lane) =>
+      tileSolid(r, lane, playTop, scrollY, shearY, shearActive, slideLanes, lanes, rowMovable);
 
     for (let lane = 0; lane < lanes; lane++) {
       const solid = isSolid(row, lane);
@@ -168,8 +167,45 @@ export function createRenderer(canvas) {
     }
   }
 
-  function drawShearLine(playTop, shearY, active, weldFlash, anim) {
-    const y = playTop + shearY;
+  function drawCenterLaneGuide(playTop, playH, shearY, lanes, anim) {
+    const lw = laneW(lanes);
+    const lane2Left = 2 * lw;
+    const lane2Right = 3 * lw;
+    const pulse = 0.55 + Math.sin(anim * 4) * 0.2;
+    ctx.save();
+    const grad = ctx.createLinearGradient(lane2Left, playTop, lane2Left, playTop + playH);
+    grad.addColorStop(0, `rgba(0, 229, 255, ${0.08 * pulse})`);
+    grad.addColorStop(0.5, `rgba(0, 229, 255, ${0.14 * pulse})`);
+    grad.addColorStop(1, `rgba(0, 229, 255, ${0.06 * pulse})`);
+    ctx.fillStyle = grad;
+    ctx.fillRect(lane2Left + 1, playTop, lw - 2, playH);
+    ctx.strokeStyle = `rgba(0, 229, 255, ${0.35 + pulse * 0.25})`;
+    ctx.lineWidth = 2;
+    ctx.shadowColor = CYAN;
+    ctx.shadowBlur = 10;
+    for (const x of [lane2Left, lane2Right]) {
+      ctx.beginPath();
+      ctx.moveTo(x, playTop);
+      ctx.lineTo(x, playTop + playH);
+      ctx.stroke();
+    }
+    ctx.shadowBlur = 0;
+    const bracketW = lw * 0.35;
+    const by = shearY;
+    ctx.strokeStyle = CYAN;
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(lane2Left + 4, by - 10);
+    ctx.lineTo(lane2Left + 4, by + 10);
+    ctx.moveTo(lane2Right - 4, by - 10);
+    ctx.lineTo(lane2Right - 4, by + 10);
+    ctx.stroke();
+    ctx.strokeRect(lane2Left + bracketW, by - 5, lw - bracketW * 2, 10);
+    ctx.restore();
+  }
+
+  function drawShearLine(shearYAbs, active, weldFlash, anim) {
+    const y = shearYAbs;
     const pulse = 0.75 + Math.sin(anim * 8) * 0.25;
     ctx.save();
     ctx.shadowColor = CYAN;
@@ -203,8 +239,8 @@ export function createRenderer(canvas) {
     if (shearsDone > 0) return;
     const fadeIn = Math.min(1, anim * 0.4);
     const lineScreenY = playTop + shearLineY;
-    const pillCenterY = lineScreenY - 30;
     const pillH = 34;
+    const pillCenterY = lineScreenY - 32 - pillH / 2;
     const pillW = Math.min(w - 24, 360);
     const pillX = (w - pillW) / 2;
     const pulse = 0.85 + Math.sin(anim * 5) * 0.15;
@@ -228,8 +264,7 @@ export function createRenderer(canvas) {
   }
 
   function entityDrawLane(lane, sy, shearY, shearActive, slideLanes) {
-    const isUpper = sy < shearY;
-    if (isUpper && shearActive) return lane + Math.round(slideLanes);
+    if (sy <= shearY && shearActive) return lane + Math.round(slideLanes);
     return lane;
   }
 
@@ -375,9 +410,47 @@ export function createRenderer(canvas) {
     const shearY = sim.shearScreenY(playTop, playH);
     drawParallax(playTop, playH, st.scrollY);
     const lanes = sim.LANES;
-    for (const row of st.rows) {
-      drawDeckRow(row, st.rows, st.scrollY, playTop, playH, lanes, shearY, st.shearActive, st.slideLanes);
+    if (st.screen === 'play') {
+      drawCenterLaneGuide(playTop, playH, shearY, lanes, st.runAnim);
     }
+    for (const row of st.rows) {
+      const movable = sim.isRowMovable(row, layout);
+      if (!movable) {
+        drawDeckRow(
+          row,
+          st.rows,
+          st.scrollY,
+          playTop,
+          playH,
+          lanes,
+          shearY,
+          false,
+          0,
+          false
+        );
+      }
+    }
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(0, playTop, w, shearY - playTop);
+    ctx.clip();
+    for (const row of st.rows) {
+      if (sim.isRowMovable(row, layout)) {
+        drawDeckRow(
+          row,
+          st.rows,
+          st.scrollY,
+          playTop,
+          playH,
+          lanes,
+          shearY,
+          st.shearActive,
+          st.slideLanes,
+          true
+        );
+      }
+    }
+    ctx.restore();
     for (const l of st.lasers) {
       drawLaser(l, st.scrollY, playTop, lanes, st.shearActive, st.slideLanes, shearY);
     }
@@ -388,7 +461,7 @@ export function createRenderer(canvas) {
       drawMissile(m, st.scrollY, playTop, lanes, st.shearActive, st.slideLanes, shearY);
     }
     if (st.screen === 'play') {
-      drawShearLine(0, shearY - playTop, st.shearActive, st.weldFlash, st.runAnim);
+      drawShearLine(shearY, st.shearActive, st.weldFlash, st.runAnim);
       drawDragHint(playTop, shearY - playTop, st.shearsDone, st.runAnim);
       drawKael(playTop, playH * 0.72, st.runAnim, st.invuln);
     }

@@ -53,7 +53,7 @@ export function createSim(audio) {
     invuln: 0,
     elapsed: 0,
     scrollY: 0,
-    scrollSpeed: 95,
+    scrollSpeed: 72,
     rows: [],
     missiles: [],
     lasers: [],
@@ -95,7 +95,7 @@ export function createSim(audio) {
     state.invuln = 0;
     state.elapsed = 0;
     state.scrollY = 0;
-    state.scrollSpeed = 95;
+    state.scrollSpeed = 72;
     state.rows = [];
     state.missiles = [];
     state.lasers = [];
@@ -117,9 +117,25 @@ export function createSim(audio) {
     return playTop + row.y + scrollY + ROW_H * 0.5;
   }
 
+  function isRowMovable(row, layout) {
+    const playTop = layout?.playTop ?? 52;
+    const playH = layout?.playH ?? 792;
+    const shearY = shearScreenY(playTop, playH);
+    const rowBottom = playTop + row.y + state.scrollY + ROW_H;
+    return rowBottom <= shearY;
+  }
+
+  function entityMovable(worldY, layout) {
+    const playTop = layout?.playTop ?? 52;
+    const playH = layout?.playH ?? 792;
+    const shearY = shearScreenY(playTop, playH);
+    const sy = playTop + worldY + state.scrollY;
+    return sy <= shearY;
+  }
+
   function isAboveShearY(y, playTop, playH, scrollY) {
     const shearY = shearScreenY(playTop, playH);
-    return playTop + y + scrollY + ROW_H * 0.5 < shearY;
+    return playTop + y + scrollY + ROW_H <= shearY;
   }
 
   function screenMidForRowY(y, playTop, scrollY = 0) {
@@ -130,55 +146,44 @@ export function createSim(audio) {
     return screenMid - playTop - ROW_H * 0.5;
   }
 
-  /** Contiguous deck; solid steel from shear line to feet; tutorial gap strictly above shear. */
+  /** Contiguous deck; 100% solid safe deck below shear; tutorial gap strictly above shear. */
   function seedStarterRows(playTop, playH) {
     const shearY = shearScreenY(playTop, playH);
-    const lowerDeckMinMid = shearY - ROW_H * 0.5;
-    const tutorialMids = [2, 3, 4].map((k) => shearY - k * ROW_H);
     state.topRowY = playH + ROW_H * 2;
 
     for (let y = state.topRowY; y >= -ROW_H * 4; y -= ROW_H) {
-      const rowMid = screenMidForRowY(y, playTop);
-      const solid = rowMid >= lowerDeckMinMid ? [0, 1, 1, 1, 0] : [1, 1, 1, 1, 1];
+      const sy = playTop + y;
+      const rowBottom = sy + ROW_H;
+      const solid = rowBottom > shearY - ROW_H ? [0, 1, 1, 1, 0] : [1, 1, 1, 1, 1];
       state.rows.push({ y, solid: solid.slice() });
     }
 
-    for (const mid of tutorialMids) {
+    const tutorialBottoms = [2, 3, 4].map((k) => shearY - k * ROW_H);
+    const tutorialRows = [];
+    for (const targetBottom of tutorialBottoms) {
       let best = null;
       let bestD = 1e9;
       for (const row of state.rows) {
-        const rowMid = screenMidForRowY(row.y, playTop);
-        if (rowMid >= shearY) continue;
-        const d = Math.abs(rowMid - mid);
+        const rowBottom = playTop + row.y + ROW_H;
+        if (rowBottom > shearY - ROW_H * 2) continue;
+        const d = Math.abs(rowBottom - targetBottom);
         if (d < bestD) {
           bestD = d;
           best = row;
         }
       }
-      if (best && bestD <= ROW_H * 0.51) best.solid = [1, 1, 0, 1, 1];
+      if (best && bestD <= ROW_H * 0.51) {
+        best.solid = [1, 1, 0, 1, 1];
+        tutorialRows.push(best);
+      }
     }
 
-    const coreRow = state.rows.find((row) => {
-      const rm = screenMidForRowY(row.y, playTop);
-      return Math.abs(rm - (shearY - 3 * ROW_H)) <= ROW_H * 0.51;
-    });
+    const coreRow = tutorialRows[0];
     if (coreRow) {
       state.cores.push({
         y: coreRow.y + ROW_H * 0.5,
         lane: 3,
         taken: false,
-        upper: true,
-      });
-    }
-    const missileRow = state.rows.find((row) => {
-      const rm = screenMidForRowY(row.y, playTop);
-      return Math.abs(rm - (shearY - 2 * ROW_H)) <= ROW_H * 0.51;
-    });
-    if (missileRow) {
-      state.missiles.push({
-        y: missileRow.y + ROW_H * 0.5,
-        lane: 2,
-        vx: -1,
         upper: true,
       });
     }
@@ -192,8 +197,7 @@ export function createSim(audio) {
     for (const row of state.rows) {
       const sy = playTop + row.y + state.scrollY;
       if (Math.abs(sy - kaelSy) > ROW_H * 0.5) continue;
-      const isUpper = sy + ROW_H * 0.5 < shearY;
-      return laneSolidAt(row, PLAYER_LANE, isUpper);
+      return laneSolidAt(row, PLAYER_LANE, layout);
     }
     return false;
   }
@@ -209,18 +213,34 @@ export function createSim(audio) {
     if (solidLanes.length >= 3 && Math.random() < 0.22 + ramp * 0.2) {
       extras.coreLane = solidLanes.find((l) => l !== PLAYER_LANE) ?? solidLanes[0];
     }
-    if (Math.random() < 0.32 + ramp * 0.22) {
+    if (state.elapsed >= 15 && Math.random() < 0.32 + ramp * 0.22) {
       extras.missileLane = Math.floor(Math.random() * LANES);
     }
-    if (state.elapsed > 12 && Math.random() < 0.18 + ramp * 0.15) {
+    if (state.elapsed >= 15 && Math.random() < 0.18 + ramp * 0.15) {
       extras.laserLane = Math.floor(Math.random() * LANES);
     }
     extras.rowY = rowY;
     return extras;
   }
 
-  function addRow(y, solid, extras = {}) {
-    state.rows.push({ y, solid: solid.slice() });
+  function solidWithSafeCenterLane(y, solid, playTop, playH) {
+    const shearY = shearScreenY(playTop, playH);
+    const kaelY = kaelScreenY(playTop, playH);
+    const bandTop = shearY - ROW_H;
+    const bandBottom = kaelY + ROW_H;
+    const sy = playTop + y + state.scrollY;
+    const rowBottom = sy + ROW_H;
+    if (sy < bandBottom && rowBottom > bandTop) {
+      const next = solid.slice();
+      next[PLAYER_LANE] = 1;
+      return next;
+    }
+    return solid;
+  }
+
+  function addRow(y, solid, extras = {}, playTop = 52, playH = 792) {
+    const baked = solidWithSafeCenterLane(y, solid, playTop, playH);
+    state.rows.push({ y, solid: baked.slice() });
     const midY = y + ROW_H * 0.5;
     if (extras.missileLane != null) {
       state.missiles.push({ y: midY, lane: extras.missileLane, vx: -1, upper: true });
@@ -238,7 +258,7 @@ export function createSim(audio) {
     for (const solid of chunk.rows) {
       state.topRowY -= ROW_H;
       const extras = pickChunkExtras(solid, state.topRowY);
-      addRow(state.topRowY, solid, extras);
+      addRow(state.topRowY, solid, extras, playTop, playH);
     }
   }
 
@@ -253,16 +273,16 @@ export function createSim(audio) {
     return ((lane - shift) % LANES + LANES) % LANES;
   }
 
-  function laneSolidAt(row, lane, isUpper) {
+  function laneSolidAt(row, lane, layout) {
     if (lane < 0 || lane >= LANES) return false;
-    if (isUpper && state.shearActive) {
+    if (layout && isRowMovable(row, layout) && state.shearActive) {
       return !!row.solid[previewSrcLane(lane)];
     }
     return !!row.solid[lane];
   }
 
-  function effectiveLane(lane, entityUpper) {
-    if (entityUpper && state.shearActive) {
+  function effectiveLane(lane, entityY, layout) {
+    if (entityMovable(entityY, layout) && state.shearActive) {
       return lane + Math.round(state.slideLanes);
     }
     return lane;
@@ -297,9 +317,9 @@ export function createSim(audio) {
     state.callouts.push({ text, kind, t: 1.4 });
   }
 
-  function tryCollectCore(c) {
+  function tryCollectCore(c, layout) {
     if (c.taken) return;
-    const eff = effectiveLane(c.lane, c.upper);
+    const eff = effectiveLane(c.lane, c.y, layout);
     if (eff === PLAYER_LANE) {
       c.taken = true;
       state.score += 80;
@@ -317,8 +337,7 @@ export function createSim(audio) {
     for (const row of state.rows) {
       const sy = playTop + row.y + state.scrollY;
       if (Math.abs(sy - kaelSy) > ROW_H * 0.5) continue;
-      const isUpper = sy + ROW_H * 0.5 < shearY;
-      if (!laneSolidAt(row, PLAYER_LANE, isUpper)) {
+      if (!laneSolidAt(row, PLAYER_LANE, layout)) {
         applyHit('chasm');
         return;
       }
@@ -327,7 +346,7 @@ export function createSim(audio) {
       if (m.dead) continue;
       const sy = playTop + m.y + state.scrollY;
       if (Math.abs(sy - kaelSy) < 30) {
-        const eff = effectiveLane(m.lane, m.upper);
+        const eff = effectiveLane(m.lane, m.y, layout);
         if (eff === PLAYER_LANE) {
           applyHit('missile');
           return;
@@ -341,21 +360,21 @@ export function createSim(audio) {
     for (const l of state.lasers) {
       const sy = playTop + l.y + state.scrollY;
       if (Math.abs(sy - kaelSy) < 26 && l.on) {
-        const eff = effectiveLane(l.lane, l.upper);
+        const eff = effectiveLane(l.lane, l.y, layout);
         if (eff === PLAYER_LANE) applyHit('laser');
       }
     }
     for (const c of state.cores) {
       const sy = playTop + c.y + state.scrollY;
-      if (Math.abs(sy - kaelSy) < 30) tryCollectCore(c);
+      if (Math.abs(sy - kaelSy) < 30) tryCollectCore(c, layout);
     }
   }
 
   function spawnRecovery(playTop, playH) {
     state.topRowY -= ROW_H;
-    addRow(state.topRowY, fullBridge());
+    addRow(state.topRowY, fullBridge(), {}, playTop, playH);
     state.topRowY -= ROW_H;
-    addRow(state.topRowY, fullBridge());
+    addRow(state.topRowY, fullBridge(), {}, playTop, playH);
     ensureUpperDeck(playTop, playH);
   }
 
@@ -387,14 +406,15 @@ export function createSim(audio) {
     state.slideLanes = lanes;
   }
 
-  function bakeUpperShift(snapped, playTop, playH) {
-    const shearY = shearScreenY(playTop, playH);
+  function bakeUpperShift(snapped, layout) {
+    const playTop = layout?.playTop ?? 52;
+    const playH = layout?.playH ?? 792;
     let filledCenter = false;
     let dodgedMissile = false;
     let linedCore = false;
 
     for (const row of state.rows) {
-      if (!isAboveShearY(row.y, playTop, playH, state.scrollY)) continue;
+      if (!isRowMovable(row, layout)) continue;
       const beforeCenter = !!row.solid[PLAYER_LANE];
       row.solid = wrapShiftSolid(row.solid, snapped);
       if (!beforeCenter && row.solid[PLAYER_LANE]) filledCenter = true;
@@ -402,7 +422,7 @@ export function createSim(audio) {
 
     for (const m of state.missiles) {
       if (m.dead) continue;
-      if (!isAboveShearY(m.y, playTop, playH, state.scrollY)) continue;
+      if (!entityMovable(m.y, layout)) continue;
       const wasOnPlayer = m.lane === PLAYER_LANE;
       m.lane += snapped;
       if (m.lane < 0 || m.lane >= LANES) {
@@ -415,13 +435,13 @@ export function createSim(audio) {
     }
 
     for (const l of state.lasers) {
-      if (!isAboveShearY(l.y, playTop, playH, state.scrollY)) continue;
+      if (!entityMovable(l.y, layout)) continue;
       l.lane = ((l.lane + snapped) % LANES + LANES) % LANES;
     }
 
     for (const c of state.cores) {
       if (c.taken) continue;
-      if (!isAboveShearY(c.y, playTop, playH, state.scrollY)) continue;
+      if (!entityMovable(c.y, layout)) continue;
       c.lane = ((c.lane + snapped) % LANES + LANES) % LANES;
       if (c.lane === PLAYER_LANE) linedCore = true;
     }
@@ -436,7 +456,7 @@ export function createSim(audio) {
     const snapped = Math.round(state.slideLanes);
     let combo = null;
     if (snapped !== 0) {
-      combo = bakeUpperShift(snapped, playTop, playH);
+      combo = bakeUpperShift(snapped, layout);
       state.shearsDone += 1;
     }
 
@@ -489,7 +509,7 @@ export function createSim(audio) {
     state.spawnSafe = Math.max(0, state.spawnSafe - d);
 
     const ramp = Math.min(1, state.elapsed / 60);
-    state.scrollSpeed = 95 + ramp * 120;
+    state.scrollSpeed = 72 + ramp * 93;
     state.scrollY += state.scrollSpeed * d;
 
     ensureUpperDeck(playTop, playH);
@@ -555,6 +575,8 @@ export function createSim(audio) {
       shearScreenY,
       kaelScreenY,
       countUpperSolidRows,
+      isRowMovable,
+      entityMovable,
       isAboveShearY,
       wrapShiftSolid,
       laneSolidUnderKael,
@@ -595,5 +617,7 @@ export function createSim(audio) {
     countUpperSolidRows,
     wrapShiftSolid,
     laneSolidUnderKael,
+    isRowMovable,
+    entityMovable,
   };
 }

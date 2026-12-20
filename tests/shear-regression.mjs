@@ -20,6 +20,67 @@ function mockAudio() {
   };
 }
 
+function assertNoUnavoidableStartGaps(sim, dbg, layout, assert, elapsedSeconds, label) {
+  if (elapsedSeconds > 0) {
+    const steps = Math.round(elapsedSeconds * 60);
+    for (let i = 0; i < steps; i++) dbg.tick(1 / 60, layout);
+  }
+  const shearY = sim.shearScreenY(layout.playTop, layout.playH);
+  const kaelY = sim.kaelScreenY(layout.playTop, layout.playH);
+  const bandTop = shearY - sim.ROW_H;
+  const bandBottom = kaelY + sim.ROW_H;
+  for (const row of dbg.state.rows) {
+    const sy = layout.playTop + row.y + dbg.state.scrollY;
+    const rowBottom = sy + sim.ROW_H;
+    if (sy < bandBottom && rowBottom > bandTop) {
+      assert.ok(
+        row.solid[sim.PLAYER_LANE],
+        `at t=${elapsedSeconds}s: lane 2 solid in band below shear (${label}) row y=${row.y}`
+      );
+    }
+  }
+  assert.ok(
+    dbg.state.missiles.length === 0,
+    `at t=${elapsedSeconds}s: expected 0 missiles (${label})`
+  );
+}
+
+function assertLowerDeckLockedOnShear(sim, dbg, layout, assert) {
+  dbg.startPlay(layout);
+  const lockedSnapshots = new Map();
+  let movableRow = null;
+  let movableSolidBefore = null;
+  for (const row of dbg.state.rows) {
+    if (!dbg.isRowMovable(row, layout)) {
+      lockedSnapshots.set(row, row.solid.slice());
+    } else if (
+      dbg.isRowMovable(row, layout) &&
+      (!movableRow || row.solid.join('') === '11011')
+    ) {
+      movableRow = row;
+      movableSolidBefore = row.solid.slice();
+    }
+  }
+  assert.ok(lockedSnapshots.size > 0, 'expected locked rows below shear');
+  assert.ok(movableRow, 'expected at least one movable row above shear');
+
+  const laneW = 390 / sim.LANES;
+  dbg.beginShear();
+  dbg.updateShearDrag(laneW);
+  dbg.releaseShear(layout);
+
+  for (const [row, before] of lockedSnapshots) {
+    assert.ok(
+      before.join('') === row.solid.join(''),
+      `locked row below shear must not mutate (was ${before.join('')} now ${row.solid.join('')})`
+    );
+  }
+  assert.ok(
+    movableSolidBefore.join('') !== movableRow.solid.join(''),
+    'movable row above shear should shift on shear'
+  );
+}
+
 function assertKaelLane2Solid(sim, dbg, assert, elapsedSeconds, label) {
   if (elapsedSeconds > 0) {
     const steps = Math.round(elapsedSeconds * 60);
@@ -35,8 +96,24 @@ export function runShearRegressionSim(assert) {
   const simBoot = createSim(mockAudio());
   const boot = simBoot.exportDebug();
   boot.startPlay(LAYOUT);
+  assertNoUnavoidableStartGaps(simBoot, boot, LAYOUT, assert, 0, 'frame 1');
   assertKaelLane2Solid(simBoot, boot, assert, 0, 'frame 1');
-  assertKaelLane2Solid(simBoot, boot, assert, 0.5, 'after 0.5s');
+
+  const simGaps = createSim(mockAudio());
+  const gapsDbg = simGaps.exportDebug();
+  gapsDbg.startPlay(LAYOUT);
+  assertNoUnavoidableStartGaps(simGaps, gapsDbg, LAYOUT, assert, 0.5, 'after 0.5s');
+
+  const simMissiles = createSim(mockAudio());
+  const missDbg = simMissiles.exportDebug();
+  missDbg.startPlay(LAYOUT);
+  assert.ok(missDbg.state.missiles.length === 0, '0 missiles at t=0');
+  for (let i = 0; i < 300; i++) missDbg.tick(1 / 60, LAYOUT);
+  assert.ok(missDbg.state.missiles.length === 0, '0 missiles at t=5s');
+
+  const simLock = createSim(mockAudio());
+  const lockDbg = simLock.exportDebug();
+  assertLowerDeckLockedOnShear(simLock, lockDbg, LAYOUT, assert);
 
   const sim = createSim(mockAudio());
   const dbg = sim.exportDebug();
@@ -90,9 +167,8 @@ export function runShearRegressionSim(assert) {
   d2.state.invuln = 0;
   assert.ok(belowShear, 'target row did not scroll below shear line');
   assert.ok(targetRow.solid[sim2.PLAYER_LANE], 'lane 2 must stay solid below shear');
-  const isUpper = false;
   assert.ok(
-    sim2.laneSolidAt(targetRow, sim2.PLAYER_LANE, isUpper),
+    sim2.laneSolidAt(targetRow, sim2.PLAYER_LANE, LAYOUT),
     'laneSolidAt must report solid at Kael feet'
   );
 
@@ -109,7 +185,7 @@ export function runShearRegressionSim(assert) {
     crossedAtKael = true;
     d2.state.invuln = 0;
     assert.ok(
-      sim2.laneSolidAt(targetRow, sim2.PLAYER_LANE, false),
+      sim2.laneSolidAt(targetRow, sim2.PLAYER_LANE, LAYOUT),
       'welded row must stay solid when under Kael'
     );
     assert.ok(
