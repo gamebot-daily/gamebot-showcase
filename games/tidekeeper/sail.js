@@ -3,6 +3,9 @@
    Throttle picks a target speed. Holding it ramps up; letting go bleeds
    speed on water drag; reverse is a short gentle cap. Low speed still pivots. */
 var TKSail=(function(){
+var ARMADA_MIN_SPEED=9.8;
+var ARMADA_MIN_ACCEL=5.8;
+var ARMADA_MIN_TURN=0.9;
 var ENGINE=[
   {speed:6.0,accel:3.5,name:'Lug sail'},
   {speed:7.4,accel:4.3,name:'Gaff sail'},
@@ -48,6 +51,11 @@ function apply(run){
   run.accel=e.accel;
   run.cap=HOLDS[run.tiers.hold];
   refreshDraft(run);
+  if(run.armada){
+    run.maxSp=Math.max(run.maxSp,ARMADA_MIN_SPEED);
+    run.accel=Math.max(run.accel,ARMADA_MIN_ACCEL);
+    run.turnMul=Math.max(run.turnMul||1,ARMADA_MIN_TURN);
+  }
 }
 function refreshDraft(run){
   var per=CARGO_DRAFT[run.tiers.hold|0];
@@ -915,7 +923,8 @@ function depart(run,index,levels,core){
 return {
   ENGINE:ENGINE,HOLDS:HOLDS,DRAFTS:DRAFTS,CARGO_DRAFT:CARGO_DRAFT,TURN_MUL:TURN_MUL,CHAIN:CHAIN,COSTS:COSTS,GOAL:GOAL,
   BOAT_SCALE:BOAT_SCALE,GUN_SCALE:GUN_SCALE,metricsFor:metricsFor,
-  create:create,step:step,seek:seek,buy:buy,tow:tow,snapshot:snapshot,recompute:recompute,clock:applyClock,
+  ARMADA_MIN_SPEED:ARMADA_MIN_SPEED,ARMADA_MIN_ACCEL:ARMADA_MIN_ACCEL,ARMADA_MIN_TURN:ARMADA_MIN_TURN,
+  create:create,applyEngine:apply,step:step,seek:seek,buy:buy,tow:tow,snapshot:snapshot,recompute:recompute,clock:applyClock,
   unlockChart:unlockChart,depart:depart,bayIndex:bayIndex,chartsOf:chartsOf,nudge:nudge,floatable:floatable
 };
 })();

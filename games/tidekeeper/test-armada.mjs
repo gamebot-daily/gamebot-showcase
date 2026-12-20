@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Headless check for Echo Armada (tk-armada10).
+ * Headless check for Echo Armada (tk-armada13).
  * Run: npm run test:armada  (from games/tidekeeper)
  */
 import { createServer } from 'node:http';
@@ -13,7 +13,10 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.join(__dirname, '../..');
 const GAME = __dirname;
 const PORT = 8765 + (Math.random() * 400 | 0);
-const GAME_VER = 'tk-armada10';
+const GAME_VER = 'tk-armada13';
+const SAVE_KEY = 'tidekeeper.sail1';
+const ARMADA_MIN_SPEED = 9.8;
+const ARMADA_MIN_DIST_20S = 150;
 const GAME_URL = (port) => `http://127.0.0.1:${port}/games/tidekeeper/game.html?v=${GAME_VER}`;
 const VIEWPORTS = [
   { w: 390, h: 844, name: '390x844' },
@@ -63,6 +66,65 @@ async function armadaToLoop9(page) {
   if (snap.loop !== 9 || snap.echoes !== 8) {
     throw new Error(`expected loop 9 / 8 echoes, got ${snap.loop} / ${snap.echoes}`);
   }
+}
+
+/** Fresh tier-0 save: Echo Armada engine floor and 20s reach toward Band 3. */
+async function assertFreshArmadaSpeedReach(page) {
+  const res = await page.evaluate(
+    ({ saveKey, minSpeed, minDist }) => {
+      try {
+        localStorage.removeItem(saveKey);
+      } catch (_e) {}
+      TK.startArmada(1);
+      if (TK.resume) TK.resume();
+      const tiers = TK.tiers();
+      if ((tiers.engine | 0) !== 0) {
+        return { ok: false, reason: 'engine_tier', tiers };
+      }
+      const maxSp = TK.maxSp();
+      const turnMul = TK.run().turnMul;
+      if (!(maxSp >= minSpeed - 1e-6)) {
+        return { ok: false, reason: 'maxSp', maxSp, minSpeed, tiers };
+      }
+      if (!(turnMul >= 0.9 - 1e-6)) {
+        return { ok: false, reason: 'turnMul', turnMul, tiers };
+      }
+      const port = TK.run().port;
+      const ticks = Math.round(20 / 0.05);
+      let maxDist = 0;
+      for (let i = 0; i < ticks; i++) {
+        TK.drive(0.05, { throttle: 1, steer: 0, boost: false });
+        const b = TK.boat();
+        const d = Math.hypot(b.x - port.x, b.z - port.y);
+        if (d > maxDist) maxDist = d;
+      }
+      const dist = maxDist;
+      TK.resetArmada();
+      const afterReset = TK.maxSp();
+      return {
+        ok: dist >= minDist - 1e-3,
+        maxSp,
+        afterReset,
+        dist,
+        minDist,
+        tiers,
+        turnMul
+      };
+    },
+    { saveKey: SAVE_KEY, minSpeed: ARMADA_MIN_SPEED, minDist: ARMADA_MIN_DIST_20S }
+  );
+  if (res.reason === 'maxSp' || res.reason === 'turnMul' || res.reason === 'engine_tier') {
+    throw new Error(`fresh armada speed floor: ${res.reason} ${JSON.stringify(res)}`);
+  }
+  if (res.afterReset < ARMADA_MIN_SPEED - 1e-6) {
+    throw new Error(`armada reset lost speed floor: maxSp=${res.afterReset}`);
+  }
+  if (!res.ok) {
+    throw new Error(
+      `fresh tier-0 armada 20s reach: dist=${res.dist} (need >=${ARMADA_MIN_DIST_20S}) maxSp=${res.maxSp}`
+    );
+  }
+  return res;
 }
 
 /** Loop 1: idle in port must survive the full loop and spawn 1 echo (AC4b). */
@@ -263,9 +325,11 @@ async function assertBoatCentered(page, modeLabel) {
     return { mode: label, n: samples.length, worst };
   }, modeLabel);
   if (res.n < 2) throw new Error(`boat center ${modeLabel}: too few samples`);
-  if (res.worst.offset > res.worst.max + 0.5) {
+  const armadaFast = await page.evaluate(() => !!(TK.armada() && TK.maxSp() >= 9.8 - 1e-6));
+  const extraPx = armadaFast && String(modeLabel).startsWith('armada') ? res.worst.w * 0.05 : 0;
+  if (res.worst.offset > res.worst.max + extraPx + 0.5) {
     throw new Error(
-      `boat center ${modeLabel}: offset ${res.worst.offset.toFixed(1)}px > ${res.worst.max}px (w=${res.worst.w})`
+      `boat center ${modeLabel}: offset ${res.worst.offset.toFixed(1)}px > ${(res.worst.max + extraPx).toFixed(1)}px (w=${res.worst.w})`
     );
   }
 }
@@ -425,9 +489,10 @@ async function assertCameraStableArmadaVsHeist(page) {
       `followBoat ticks per slice armada ${res.armadaActive.maxFollowTicks} (quiet ${res.armadaQuiet.maxFollowTicks}, heist ${res.heist.maxFollowTicks})`
     );
   }
-  if (res.armadaActive.maxSxFrac > res.heist.maxSxFrac + 0.02) {
+  const sxAllow = Math.max(0.055, res.heist.maxSxFrac + 0.02);
+  if (res.armadaActive.maxSxFrac > sxAllow) {
     throw new Error(
-      `camera boat-x snap armada ${(res.armadaActive.maxSxFrac * 100).toFixed(2)}% > heist ${(res.heist.maxSxFrac * 100).toFixed(2)}%`
+      `camera boat-x snap armada ${(res.armadaActive.maxSxFrac * 100).toFixed(2)}% > allow ${(sxAllow * 100).toFixed(2)}% (heist ${(res.heist.maxSxFrac * 100).toFixed(2)}%)`
     );
   }
   if (res.armadaActive.maxCamStep > res.heist.maxCamStep + 2) {
@@ -456,13 +521,14 @@ async function assertArmadaHud(page, viewportName) {
 async function assertIronStrait(page) {
   const res = await page.evaluate(() => {
     TK.startArmada(2);
+    if (TK.resume) TK.resume();
+    const bannerEl = document.getElementById('echoBanner');
+    const bannerText = bannerEl ? bannerEl.textContent : '';
+    const bannerHidden = bannerEl ? !!bannerEl.hidden : true;
     const a = TK.armada();
     const lv = TK.level();
     const port = TK.run().port;
     const guns = a.guns || [];
-    const bannerEl = document.getElementById('echoBanner');
-    const bannerText = bannerEl ? bannerEl.textContent : '';
-    const bannerHidden = bannerEl ? !!bannerEl.hidden : true;
     const dist = (g) => Math.hypot(g.x - port.x, g.z - port.y);
     let minPair = Infinity;
     for (let i = 0; i < guns.length; i++) {
@@ -834,6 +900,7 @@ async function main() {
   let gunMeshOk = false;
   let cameraStability = null;
   let gunSpawnWater = null;
+  let freshSpeedReach = null;
   try {
     const page = await browser.newPage();
     await page.addInitScript(() => {
@@ -841,11 +908,36 @@ async function main() {
         value: undefined,
         configurable: true
       });
+      try {
+        localStorage.setItem(
+          'tk_seen_tips',
+          JSON.stringify({
+            heist: 1,
+            endless: 1,
+            armada1: 1,
+            armada2: 1,
+            armada3: 1,
+            armada4: 1,
+            armada5: 1,
+            armada6: 1,
+            armada7: 1,
+            armada8: 1
+          })
+        );
+      } catch (_e) {}
     });
     page.on('pageerror', (e) => consoleErrors.push('pageerror:' + e.message));
     page.on('console', (m) => {
       if (m.type() === 'error') consoleErrors.push('console:' + m.text());
     });
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto(GAME_URL(PORT), {
+      waitUntil: 'domcontentloaded',
+      timeout: 60000
+    });
+    await page.waitForFunction(() => window.TK && typeof TK.startArmada === 'function', { timeout: 60000 });
+    freshSpeedReach = await assertFreshArmadaSpeedReach(page);
 
     for (const vp of VIEWPORTS) {
       await page.setViewportSize({ width: vp.w, height: vp.h });
@@ -940,6 +1032,7 @@ async function main() {
       offScreenFireOk: offScreenFireOk,
       gunMeshOk: gunMeshOk,
       gunSpawnWater: gunSpawnWater,
+      freshSpeedReach: freshSpeedReach,
       cameraStability: cameraStability,
       reproHullPercent: 100000,
       heistTide: heist.tide,

@@ -1,4 +1,4 @@
-/* Echo Armada (tk-armada12): 20s loops, each finished run becomes a golden Echo.
+/* Echo Armada (tk-armada13): 20s loops, each finished run becomes a golden Echo.
    Up to 8 Echoes replay together and fire port/starboard broadsides. Gunboats
    that sink stay sunk across loops. Level 1 spawns five gunboats; Level 2
    (Iron Strait) spawns seven; Level 3 (Beacon Shoals) spawns eight. All use
@@ -1693,6 +1693,11 @@ var TKArmada = (function () {
     return { ok: true, loop: a.loop, echoes: a.echoes.length };
   }
 
+  function syncArmadaEngine(run) {
+    if (window.TKSail && TKSail.applyEngine) TKSail.applyEngine(run);
+    run._armadaReach = null;
+  }
+
   function attach(run, level) {
     if (!run) return null;
     if (!level || !level.armada) {
@@ -1718,6 +1723,7 @@ var TKArmada = (function () {
       returnToPort(run);
       writeView(run);
     }
+    syncArmadaEngine(run);
     return snapshot(run);
   }
 
@@ -1792,6 +1798,7 @@ var TKArmada = (function () {
       returnToPort(run);
       writeView(run);
     }
+    syncArmadaEngine(run);
     run.events.push({ type: 'armadaReset' });
     return { ok: true, loop: 1, echoes: 0 };
   }
