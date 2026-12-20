@@ -200,7 +200,7 @@ canvas.addEventListener('pointermove', (ev) => {
   if (pointer.mode === 'slide' && sim.state.riftActive) {
     const dx = ev.clientX - pointer.x0;
     const dy = ev.clientY - pointer.y0;
-    const dist = slideStart + (dx + dy) * 0.15;
+    const dist = Math.max(-28, Math.min(28, slideStart + (dx + dy) * 0.12));
     const side = dx + dy > 0 ? 'B' : 'A';
     sim.slide(side, dist);
   }

@@ -8,17 +8,10 @@ const GOLD = 0xffc857;
 const CRIM = 0xff3b3b;
 const AMBER = 0xff8a1f;
 
-const KAEL_SCALE = 1.55;
-const MISSILE_SCALE = 1.45;
-const TURRET_SCALE = 1.35;
-const LASER_SCALE = 1.25;
-const MECH_SCALE = 1.2;
-const HEAVY_SCALE = 1.65;
-
 function mat(color, opts = {}) {
   return new THREE.MeshStandardMaterial({
     color,
-    metalness: opts.metal ?? 0.65,
+    metalness: opts.metal ?? 0.68,
     roughness: opts.rough ?? 0.32,
     emissive: opts.emissive ? new THREE.Color(opts.emissive) : new THREE.Color(0),
     emissiveIntensity: opts.emInt ?? 0,
@@ -27,40 +20,47 @@ function mat(color, opts = {}) {
 
 export function buildKael() {
   const root = new THREE.Group();
-  root.scale.setScalar(KAEL_SCALE);
-  const body = new THREE.Mesh(new THREE.BoxGeometry(0.52, 0.75, 0.38), mat(GUN));
-  body.position.y = 0.55;
-  body.castShadow = true;
-  root.add(body);
-  const helm = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.42, 0.44), mat(GUN));
-  helm.position.y = 1.08;
+  const s = 1.45;
+  root.scale.setScalar(s);
+  const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.28, 0.42, 6, 10), mat(GUN));
+  torso.position.y = 0.72;
+  torso.castShadow = true;
+  root.add(torso);
+  const helm = new THREE.Mesh(new THREE.SphereGeometry(0.28, 12, 10, 0, Math.PI * 2, 0, Math.PI * 0.55), mat(GUN, { metal: 0.75 }));
+  helm.position.y = 1.15;
   helm.castShadow = true;
   root.add(helm);
-  const visor = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.14, 0.1), mat(0x111820, { emissive: CYAN, emInt: 2.2 }));
-  visor.position.set(0, 1.04, 0.24);
+  const visor = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.08, 0.18), mat(0x0a1018, { emissive: CYAN, emInt: 2.4 }));
+  visor.position.set(0, 1.1, 0.22);
   root.add(visor);
-  const padL = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.18, 0.32), mat(STEEL));
-  padL.position.set(-0.42, 0.82, 0);
-  root.add(padL);
-  const padR = padL.clone();
-  padR.position.x = 0.42;
-  root.add(padR);
-  const legL = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.48, 0.24), mat(GUN));
-  legL.position.set(-0.16, 0.24, 0);
+  const paulL = new THREE.Mesh(new THREE.SphereGeometry(0.16, 10, 8), mat(STEEL, { metal: 0.8 }));
+  paulL.position.set(-0.38, 0.92, 0);
+  root.add(paulL);
+  const paulR = paulL.clone();
+  paulR.position.x = 0.38;
+  root.add(paulR);
+  const armL = new THREE.Mesh(new THREE.CapsuleGeometry(0.08, 0.32, 4, 6), mat(GUN));
+  armL.position.set(-0.32, 0.68, 0.1);
+  armL.rotation.z = 0.3;
+  armL.name = 'armL';
+  root.add(armL);
+  const legL = new THREE.Mesh(new THREE.CapsuleGeometry(0.1, 0.38, 4, 6), mat(GUN));
+  legL.position.set(-0.14, 0.28, 0);
   legL.name = 'legL';
   root.add(legL);
   const legR = legL.clone();
-  legR.position.x = 0.16;
+  legR.position.x = 0.14;
   legR.name = 'legR';
   root.add(legR);
-  const cloak = new THREE.Mesh(new THREE.PlaneGeometry(0.82, 1.05), mat(0x141c24, { rough: 0.85, metal: 0.08 }));
-  cloak.position.set(0, 0.75, -0.28);
-  cloak.rotation.x = 0.15;
+  const cloak = new THREE.Mesh(new THREE.PlaneGeometry(0.85, 1.1), mat(0x141c24, { rough: 0.9, metal: 0.05 }));
+  cloak.position.set(-0.05, 0.78, -0.28);
+  cloak.rotation.x = 0.22;
+  cloak.rotation.y = 0.12;
   cloak.name = 'cloak';
   root.add(cloak);
-  const blade = new THREE.Mesh(new THREE.BoxGeometry(0.08, 1.05, 0.14), mat(STEEL, { emissive: CYAN, emInt: 1.4 }));
-  blade.position.set(0.42, 0.82, 0.18);
-  blade.rotation.z = -0.45;
+  const blade = new THREE.Mesh(new THREE.BoxGeometry(0.07, 1.05, 0.12), mat(STEEL, { emissive: CYAN, emInt: 1.65 }));
+  blade.position.set(0.38, 0.85, 0.16);
+  blade.rotation.z = -0.5;
   blade.name = 'blade';
   root.add(blade);
   root.userData.runPhase = 0;
@@ -74,10 +74,10 @@ export function animateKael(kael, dt, moving) {
   const cloak = kael.getObjectByName('cloak');
   if (moving) {
     kael.userData.runPhase += dt * 12;
-    const s = Math.sin(kael.userData.runPhase) * 0.35;
-    if (legL) legL.rotation.x = s;
-    if (legR) legR.rotation.x = -s;
-    if (cloak) cloak.rotation.x = 0.15 + Math.sin(kael.userData.runPhase * 0.5) * 0.08;
+    const swing = Math.sin(kael.userData.runPhase) * 0.4;
+    if (legL) legL.rotation.x = swing;
+    if (legR) legR.rotation.x = -swing;
+    if (cloak) cloak.rotation.x = 0.22 + Math.sin(kael.userData.runPhase * 0.5) * 0.1;
   } else if (legL) {
     legL.rotation.x *= 0.85;
     legR.rotation.x *= 0.85;
@@ -86,48 +86,52 @@ export function animateKael(kael, dt, moving) {
 
 export function buildMissile() {
   const g = new THREE.Group();
-  g.scale.setScalar(MISSILE_SCALE);
-  const body = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.11, 0.62, 10), mat(STEEL, { metal: 0.85 }));
+  g.scale.setScalar(1.35);
+  const body = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.11, 0.58, 10), mat(STEEL, { metal: 0.88 }));
   body.rotation.x = Math.PI / 2;
   g.add(body);
-  const nose = new THREE.Mesh(new THREE.ConeGeometry(0.12, 0.24, 10), mat(CRIM, { emissive: CRIM, emInt: 0.4 }));
+  const nose = new THREE.Mesh(new THREE.ConeGeometry(0.11, 0.22, 10), mat(CRIM, { emissive: CRIM, emInt: 0.35 }));
   nose.rotation.x = -Math.PI / 2;
-  nose.position.z = 0.4;
+  nose.position.z = 0.38;
   g.add(nose);
-  for (let i = 0; i < 3; i++) {
-    const fin = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.22, 0.14), mat(GUN));
-    fin.position.set(Math.cos((i * Math.PI * 2) / 3) * 0.14, Math.sin((i * Math.PI * 2) / 3) * 0.14, -0.22);
+  for (let i = 0; i < 4; i++) {
+    const fin = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.2, 0.12), mat(GUN));
+    const a = (i / 4) * Math.PI * 2;
+    fin.position.set(Math.cos(a) * 0.13, Math.sin(a) * 0.13, -0.18);
     g.add(fin);
   }
-  const thr = new THREE.Mesh(new THREE.ConeGeometry(0.08, 0.18, 8), mat(AMBER, { emissive: AMBER, emInt: 1.6 }));
+  const thr = new THREE.Mesh(new THREE.ConeGeometry(0.07, 0.16, 8), mat(AMBER, { emissive: AMBER, emInt: 1.7 }));
   thr.rotation.x = Math.PI / 2;
-  thr.position.z = -0.38;
+  thr.position.z = -0.36;
   g.add(thr);
   const puff = new THREE.Mesh(
-    new THREE.SphereGeometry(0.12, 8, 8),
-    new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.35 })
+    new THREE.SphereGeometry(0.14, 8, 8),
+    new THREE.MeshBasicMaterial({ color: 0xeeeeee, transparent: true, opacity: 0.28 })
   );
-  puff.position.z = -0.52;
+  puff.position.z = -0.5;
   g.add(puff);
   return g;
 }
 
 export function buildTurret() {
   const g = new THREE.Group();
-  g.scale.setScalar(TURRET_SCALE);
-  const base = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.62, 0.32, 12), mat(GUN));
-  base.position.y = 0.16;
+  g.scale.setScalar(1.28);
+  const base = new THREE.Mesh(new THREE.CylinderGeometry(0.48, 0.58, 0.28, 8), mat(GUN));
+  base.position.y = 0.14;
   base.castShadow = true;
   g.add(base);
+  const housing = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.32, 0.45), mat(STEEL, { metal: 0.75 }));
+  housing.position.y = 0.38;
+  g.add(housing);
   const head = new THREE.Group();
   head.position.y = 0.42;
   head.name = 'head';
-  const barrel1 = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.09, 0.58, 8), mat(STEEL));
+  const barrel1 = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.07, 0.52, 8), mat(STEEL));
   barrel1.rotation.z = Math.PI / 2;
-  barrel1.position.x = 0.42;
+  barrel1.position.x = 0.38;
   head.add(barrel1);
   const barrel2 = barrel1.clone();
-  barrel2.position.x = -0.42;
+  barrel2.position.x = -0.38;
   head.add(barrel2);
   g.add(head);
   return g;
@@ -135,30 +139,29 @@ export function buildTurret() {
 
 export function buildLaserEmitter() {
   const g = new THREE.Group();
-  g.scale.setScalar(LASER_SCALE);
-  const wall = new THREE.Mesh(new THREE.BoxGeometry(0.72, 0.95, 0.58), mat(GUN));
-  wall.position.y = 0.48;
+  g.scale.setScalar(1.22);
+  const wall = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.9, 0.52), mat(GUN));
+  wall.position.y = 0.45;
   wall.castShadow = true;
   g.add(wall);
-  const sight = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.14, 0.18), mat(CRIM, { emissive: CRIM, emInt: 2.2 }));
-  sight.position.set(0, 0.62, 0.36);
+  const sight = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.12, 0.16), mat(CRIM, { emissive: CRIM, emInt: 2.4 }));
+  sight.position.set(0, 0.58, 0.3);
   g.add(sight);
   return g;
 }
 
 export function buildLaserBeam(len = 14) {
   const g = new THREE.Group();
-  g.scale.setScalar(LASER_SCALE);
   const core = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.1, 0.1, len, 10),
-    new MeshBasicLit(CRIM, 0.95)
+    new THREE.CylinderGeometry(0.06, 0.06, len, 10),
+    new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.95, blending: THREE.AdditiveBlending })
   );
   core.rotation.x = Math.PI / 2;
   core.position.z = len / 2;
   g.add(core);
   const halo = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.28, 0.28, len, 10),
-    new MeshBasicLit(0xff4444, 0.45)
+    new THREE.CylinderGeometry(0.26, 0.26, len, 10),
+    new THREE.MeshBasicMaterial({ color: 0xff3344, transparent: true, opacity: 0.42, blending: THREE.AdditiveBlending })
   );
   halo.rotation.x = Math.PI / 2;
   halo.position.z = len / 2;
@@ -166,42 +169,40 @@ export function buildLaserBeam(len = 14) {
   return g;
 }
 
-function MeshBasicLit(hex, opacity) {
-  return new THREE.MeshBasicMaterial({ color: hex, transparent: true, opacity, blending: THREE.AdditiveBlending });
-}
-
 export function buildEnforcer(heavy = false) {
   const g = new THREE.Group();
-  const s = (heavy ? HEAVY_SCALE : MECH_SCALE);
+  const s = heavy ? 1.55 : 1.18;
   g.scale.setScalar(s);
   const col = heavy ? 0x2a3038 : GUN;
-  const torso = new THREE.Mesh(new THREE.BoxGeometry(0.95, 1.15, 0.58), mat(col));
-  torso.position.y = 1.15;
+  const torso = new THREE.Mesh(new THREE.BoxGeometry(0.88, 1.05, 0.52), mat(col));
+  torso.position.y = 1.12;
   torso.castShadow = true;
   g.add(torso);
-  const visor = new THREE.Mesh(new THREE.BoxGeometry(0.75, 0.12, 0.14), mat(0x111, { emissive: CRIM, emInt: 1.8 }));
-  visor.position.set(0, 1.42, 0.34);
+  const visor = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.09, 0.12), mat(0x111, { emissive: CRIM, emInt: 2 }));
+  visor.position.set(0, 1.38, 0.3);
   g.add(visor);
-  const pauldronL = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.22, 0.44), mat(STEEL));
-  pauldronL.position.set(-0.68, 1.42, 0);
+  const pauldronL = new THREE.Mesh(new THREE.SphereGeometry(0.18, 10, 8), mat(STEEL));
+  pauldronL.position.set(-0.58, 1.35, 0);
+  pauldronL.scale.set(1.2, 0.75, 1);
   g.add(pauldronL);
   const pauldronR = pauldronL.clone();
-  pauldronR.position.x = 0.68;
+  pauldronR.position.x = 0.58;
   g.add(pauldronR);
   if (heavy) {
-    const extra = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.18, 0.55), mat(STEEL));
-    extra.position.set(0, 1.62, 0);
+    const extra = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.14, 0.48), mat(STEEL));
+    extra.position.set(0, 1.55, 0);
     g.add(extra);
   }
-  const core = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.28, 0.18), mat(STEEL, { emissive: AMBER, emInt: 1 }));
-  core.position.set(0, 1.08, 0.34);
+  const core = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.14, 0.1, 10), mat(STEEL, { emissive: AMBER, emInt: 1.2 }));
+  core.rotation.x = Math.PI / 2;
+  core.position.set(0, 1.05, 0.32);
   g.add(core);
-  const legL = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.75, 0.34), mat(col));
-  legL.position.set(-0.3, 0.38, 0);
+  const legL = new THREE.Mesh(new THREE.CapsuleGeometry(0.12, 0.55, 4, 6), mat(col));
+  legL.position.set(-0.26, 0.42, 0);
   legL.name = 'legL';
   g.add(legL);
   const legR = legL.clone();
-  legR.position.x = 0.3;
+  legR.position.x = 0.26;
   legR.name = 'legR';
   g.add(legR);
   g.userData.heavy = heavy;
@@ -219,76 +220,96 @@ export function animateMech(mech, dt) {
   if (legR) legR.rotation.x = -s;
 }
 
-export function buildDeckSlab(w, d, t = 0.38) {
+export function buildDeckSlab(w, d, t = 0.4) {
   const g = new THREE.Group();
   const plate = deckPlateTex();
-  plate.repeat.set(w / 3.5, d / 3.5);
+  plate.repeat.set(w / 3.2, d / 3.2);
   const top = new THREE.Mesh(
     new THREE.BoxGeometry(w, t, d),
-    new THREE.MeshStandardMaterial({ map: plate, metalness: 0.72, roughness: 0.38, color: 0x8899aa })
+    new THREE.MeshStandardMaterial({ map: plate, metalness: 0.7, roughness: 0.38, color: 0xffffff })
   );
   top.position.y = t / 2;
   top.castShadow = true;
   top.receiveShadow = true;
   g.add(top);
-  const edgeMat = mat(STEEL, { rough: 0.45, metal: 0.75 });
-  const rimH = t * 0.85;
+  const edgeMat = mat(STEEL, { rough: 0.4, metal: 0.78 });
+  const rim = t * 0.72;
   for (const [px, pz, rw, rd] of [
-    [0, d / 2, w, rimH],
-    [0, -d / 2, w, rimH],
-    [w / 2, 0, rimH, d],
-    [-w / 2, 0, rimH, d],
+    [0, d / 2, w, rim],
+    [0, -d / 2, w, rim],
+    [w / 2, 0, rim, d],
+    [-w / 2, 0, rim, d],
   ]) {
-    const rim = new THREE.Mesh(new THREE.BoxGeometry(rw, rimH, rd), edgeMat);
-    rim.position.set(px, t * 0.25, pz);
-    g.add(rim);
+    const e = new THREE.Mesh(new THREE.BoxGeometry(rw, rim, rd), edgeMat);
+    e.position.set(px, rim * 0.35, pz);
+    g.add(e);
   }
   const stripe = cautionStripeTex();
-  stripe.repeat.set(Math.max(2, w / 1.5), 1);
-  const stripeMesh = new THREE.Mesh(new THREE.BoxGeometry(w, 0.07, 0.14), new THREE.MeshStandardMaterial({ map: stripe }));
-  stripeMesh.position.set(0, t + 0.03, d / 2 - 0.08);
+  stripe.repeat.set(Math.max(2, w / 1.4), 1);
+  const stripeMesh = new THREE.Mesh(
+    new THREE.BoxGeometry(w, 0.08, 0.16),
+    new THREE.MeshStandardMaterial({ map: stripe, metalness: 0.35, roughness: 0.5 })
+  );
+  stripeMesh.position.set(0, t + 0.04, d / 2 - 0.1);
   g.add(stripeMesh);
   return g;
 }
 
-export function buildRiftSeam(h = 2.2, len = 1) {
+export function buildRiftSeam(h = 2.6) {
   const g = new THREE.Group();
   const sheet = new THREE.Mesh(
-    new THREE.PlaneGeometry(0.22, h),
-    new THREE.MeshBasicMaterial({ color: CYAN, transparent: true, opacity: 0.92, side: THREE.DoubleSide, blending: THREE.AdditiveBlending })
+    new THREE.PlaneGeometry(0.24, h),
+    new THREE.MeshBasicMaterial({ color: CYAN, transparent: true, opacity: 0.93, side: THREE.DoubleSide, blending: THREE.AdditiveBlending })
   );
   g.add(sheet);
   const gold = new THREE.Mesh(
-    new THREE.PlaneGeometry(0.1, h * 0.92),
-    new THREE.MeshBasicMaterial({ color: GOLD, transparent: true, opacity: 0.85, side: THREE.DoubleSide, blending: THREE.AdditiveBlending })
+    new THREE.PlaneGeometry(0.09, h * 0.94),
+    new THREE.MeshBasicMaterial({ color: GOLD, transparent: true, opacity: 0.88, side: THREE.DoubleSide, blending: THREE.AdditiveBlending })
   );
-  gold.position.x = 0.06;
+  gold.position.x = 0.07;
   g.add(gold);
-  g.userData.len = len;
+  for (let i = 0; i < 8; i++) {
+    const sp = new THREE.Mesh(
+      new THREE.SphereGeometry(0.04, 6, 6),
+      new THREE.MeshBasicMaterial({ color: GOLD, transparent: true, opacity: 0.8, blending: THREE.AdditiveBlending })
+    );
+    sp.position.set(0.12, (i / 8 - 0.5) * h, 0);
+    g.add(sp);
+  }
   return g;
 }
 
 export function buildWeldScar(len = 10) {
-  return new THREE.Mesh(
-    new THREE.BoxGeometry(0.45, 0.06, len),
-    new THREE.MeshStandardMaterial({ color: AMBER, emissive: AMBER, emissiveIntensity: 1.5, metalness: 0.35, roughness: 0.55 })
+  const g = new THREE.Group();
+  const scar = new THREE.Mesh(
+    new THREE.BoxGeometry(0.5, 0.08, len),
+    new THREE.MeshStandardMaterial({ color: GOLD, emissive: AMBER, emissiveIntensity: 1.6, metalness: 0.4, roughness: 0.5 })
   );
+  scar.position.y = 0.44;
+  g.add(scar);
+  const glow = new THREE.Mesh(
+    new THREE.BoxGeometry(0.28, 0.04, len * 0.92),
+    new THREE.MeshBasicMaterial({ color: AMBER, transparent: true, opacity: 0.75, blending: THREE.AdditiveBlending })
+  );
+  glow.position.y = 0.47;
+  g.add(glow);
+  return g;
 }
 
 export function buildShaftHazardRing(radius) {
   const g = new THREE.Group();
   const stripe = cautionStripeTex();
-  stripe.repeat.set(4, 1);
+  stripe.repeat.set(5, 1);
   const ring = new THREE.Mesh(
-    new THREE.TorusGeometry(radius, 0.12, 8, 32),
-    new THREE.MeshStandardMaterial({ map: stripe, metalness: 0.4, roughness: 0.5 })
+    new THREE.TorusGeometry(radius, 0.13, 8, 36),
+    new THREE.MeshStandardMaterial({ map: stripe, metalness: 0.45, roughness: 0.48 })
   );
   ring.rotation.x = Math.PI / 2;
   ring.position.y = 0.02;
   g.add(ring);
   const lip = new THREE.Mesh(
-    new THREE.CylinderGeometry(radius, radius + 0.08, 0.06, 32, 1, true),
-    mat(GUN, { metal: 0.7 })
+    new THREE.CylinderGeometry(radius, radius + 0.1, 0.07, 32, 1, true),
+    mat(GUN, { metal: 0.72 })
   );
   lip.position.y = -0.02;
   g.add(lip);

@@ -28,8 +28,9 @@ export function createView(canvas) {
   scene.background = new THREE.Color(0x121820);
   scene.fog = new THREE.FogExp2(0x141c28, 0.022);
 
+  let viewAspect = 1;
+  let camFocus = { x: -2, z: 0 };
   const camera = new THREE.PerspectiveCamera(38, 1, 0.1, 200);
-  frameCamera(camera, 0, 0);
 
   const key = new THREE.DirectionalLight(0xfff4e6, 2.35);
   key.position.set(6, 18, 10);
@@ -65,10 +66,30 @@ export function createView(canvas) {
   let kaelMesh = null;
   const entityMeshes = { missiles: [], turrets: [], mechs: [], lasers: [], slabs: [], rift: null, weld: null };
   let conduitMeshes = [];
+  function frameCamera(cam, tx, tz) {
+    camFocus.x = tx;
+    camFocus.z = tz;
+    const aspect = viewAspect || 1;
+    const zoomScale = aspect < 1 ? Math.max(1, 1.05 / Math.max(aspect, 0.45)) : 1;
+    cam.fov = aspect < 1 ? 44 : 38;
+    cam.updateProjectionMatrix();
+    const pitch = 53 * (Math.PI / 180);
+    const dist = 13.5 * zoomScale;
+    const yaw = 0.12;
+    cam.position.set(
+      tx + Math.sin(yaw) * dist * 0.42,
+      Math.sin(pitch) * dist,
+      tz + Math.cos(yaw) * dist
+    );
+    cam.lookAt(tx - 0.5, 0.35, tz - 1.2);
+  }
+
+  frameCamera(camera, -2, 0);
 
   function resize(w, h) {
-    camera.aspect = w / h;
-    camera.updateProjectionMatrix();
+    viewAspect = w / Math.max(h, 1);
+    camera.aspect = viewAspect;
+    frameCamera(camera, camFocus.x, camFocus.z);
     renderer.setSize(w, h, false);
   }
 
@@ -87,29 +108,45 @@ export function createView(canvas) {
 
   function addRecessedPit(x, z, w, d, depth = 6) {
     const g = new THREE.Group();
-    const wallMat = new THREE.MeshStandardMaterial({
-      color: 0x0a1018,
-      emissive: 0xff8a1f,
-      emissiveIntensity: 0.55,
-      metalness: 0.15,
-      roughness: 0.85,
-      side: THREE.BackSide,
-    });
-    const inner = new THREE.Mesh(new THREE.BoxGeometry(w - 0.25, depth, d - 0.25), wallMat);
-    inner.position.set(x, -0.05 - depth / 2, z);
-    g.add(inner);
-    const glow = new THREE.PointLight(0xff8a1f, 0.9, Math.max(w, d) * 1.2);
-    glow.position.set(x, -1.8, z);
+    const radius = Math.min(w, d) * 0.38;
+    const lip = buildShaftHazardRing(radius);
+    lip.position.set(x, 0, z);
+    g.add(lip);
+    const pit = new THREE.Mesh(
+      new THREE.CylinderGeometry(radius - 0.06, radius, depth, 24, 1, true),
+      new THREE.MeshStandardMaterial({
+        color: 0x0b0e14,
+        emissive: 0x331508,
+        emissiveIntensity: 0.35,
+        side: THREE.BackSide,
+        metalness: 0.05,
+        roughness: 0.95,
+      })
+    );
+    pit.position.set(x, -0.05 - depth / 2, z);
+    g.add(pit);
+    const glow = new THREE.PointLight(0xff8a1f, 1.1, Math.max(w, d) * 1.4);
+    glow.position.set(x, -2.5, z);
     g.add(glow);
     pitLights.push(glow);
-    const turbine = new THREE.Mesh(
-      new THREE.TorusGeometry(Math.min(w, d) * 0.18, 0.12, 8, 24),
-      new THREE.MeshStandardMaterial({ color: 0xff8a1f, emissive: 0xff8a1f, emissiveIntensity: 1.2 })
+    const ring = new THREE.Mesh(
+      new THREE.TorusGeometry(radius * 0.42, 0.1, 8, 28),
+      new THREE.MeshStandardMaterial({ color: 0xff8a1f, emissive: 0xff8a1f, emissiveIntensity: 1.4 })
     );
-    turbine.rotation.x = Math.PI / 2;
-    turbine.position.set(x, -depth * 0.55, z);
-    g.add(turbine);
-    shaftTurbines.push(turbine);
+    ring.rotation.x = Math.PI / 2;
+    ring.position.set(x, -depth * 0.55, z);
+    g.add(ring);
+    shaftTurbines.push(ring);
+    for (let i = 0; i < 5; i++) {
+      const blade = new THREE.Mesh(
+        new THREE.BoxGeometry(radius * 0.75, 0.04, 0.12),
+        new THREE.MeshStandardMaterial({ color: 0x1a1410, metalness: 0.6, roughness: 0.45 })
+      );
+      blade.position.set(x, -depth * 0.55, z);
+      blade.rotation.y = (i / 5) * Math.PI * 2;
+      g.add(blade);
+      shaftTurbines.push(blade);
+    }
     roomRoot.add(g);
   }
 
@@ -151,13 +188,6 @@ export function createView(canvas) {
       scene.add(glow);
       pitLights.push(glow);
     }
-  }
-
-  function frameCamera(cam, tx, tz) {
-    const pitch = 52 * (Math.PI / 180);
-    const dist = 14;
-    cam.position.set(tx + Math.sin(0.15) * dist * 0.35, Math.sin(pitch) * dist, tz + Math.cos(0.15) * dist);
-    cam.lookAt(tx - 1, 0.15, tz - 1.5);
   }
 
   function syncRoom(sim) {
@@ -284,7 +314,7 @@ export function createView(canvas) {
 
     if (st.cut && st.riftActive) {
       if (!entityMeshes.rift) {
-        entityMeshes.rift = buildRiftSeam(2.4, 1);
+        entityMeshes.rift = buildRiftSeam(2.6);
         roomRoot.add(entityMeshes.rift);
       }
       entityMeshes.rift.visible = true;
@@ -303,7 +333,7 @@ export function createView(canvas) {
       }
       entityMeshes.weld.visible = true;
       const c = st.cut;
-      entityMeshes.weld.position.set(c.cx, 0.42, c.cz);
+      entityMeshes.weld.position.set(c.cx, 0, c.cz);
       entityMeshes.weld.rotation.y = Math.atan2(c.x2 - c.x1, c.z2 - c.z1);
     } else if (entityMeshes.weld) entityMeshes.weld.visible = false;
 

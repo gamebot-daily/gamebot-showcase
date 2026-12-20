@@ -16,9 +16,9 @@ export function deckPlateTex() {
   return canvasTex(256, 256, (g, w, h) => {
     g.fillStyle = '#3a4350';
     g.fillRect(0, 0, w, h);
-    g.strokeStyle = '#2a313a';
-    g.lineWidth = 2;
     const step = 32;
+    g.strokeStyle = '#252c36';
+    g.lineWidth = 2;
     for (let x = 0; x <= w; x += step) {
       g.beginPath();
       g.moveTo(x, 0);
@@ -31,27 +31,40 @@ export function deckPlateTex() {
       g.lineTo(w, y);
       g.stroke();
     }
-    g.fillStyle = '#7d8b9c';
-    for (let i = 0; i < 48; i++) {
-      const rx = (i * 47) % w;
-      const ry = (i * 31) % h;
+    g.fillStyle = '#6c7b8d';
+    for (let i = 0; i < 64; i++) {
+      const rx = 6 + ((i * 41) % (w - 12));
+      const ry = 6 + ((i * 29) % (h - 12));
       g.beginPath();
-      g.arc(rx + 4, ry + 4, 2, 0, Math.PI * 2);
+      g.arc(rx, ry, 2.2, 0, Math.PI * 2);
       g.fill();
+      g.fillStyle = '#8a97a8';
+      g.beginPath();
+      g.arc(rx - 0.4, ry - 0.4, 0.7, 0, Math.PI * 2);
+      g.fill();
+      g.fillStyle = '#6c7b8d';
+    }
+    g.fillStyle = 'rgba(63, 224, 255, 0.35)';
+    for (let y = step / 2; y < h; y += step * 2) {
+      g.fillRect(4, y - 1, w - 8, 2);
+    }
+    g.fillStyle = 'rgba(255, 138, 31, 0.25)';
+    for (let x = step; x < w; x += step * 3) {
+      g.fillRect(x - 1, 4, 2, h - 8);
     }
   });
 }
 
 export function cautionStripeTex() {
   return canvasTex(64, 64, (g, w, h) => {
-    g.fillStyle = '#1a1a1a';
+    g.fillStyle = '#111418';
     g.fillRect(0, 0, w, h);
     g.fillStyle = '#ffc857';
-    for (let i = -h; i < w + h; i += 16) {
+    for (let i = -h; i < w + h; i += 14) {
       g.save();
       g.translate(i, 0);
       g.rotate(0.785);
-      g.fillRect(0, 0, 8, h * 2);
+      g.fillRect(0, 0, 7, h * 2);
       g.restore();
     }
   });
@@ -63,9 +76,9 @@ export function conduitTex(lit = false) {
     g.fillRect(0, 0, w, h);
     const col = lit ? '#3dff9a' : '#ff8a1f';
     g.fillStyle = col;
-    g.fillRect(4, h / 2 - 4, w - 8, 8);
+    g.fillRect(4, h / 2 - 5, w - 8, 10);
     g.shadowColor = col;
-    g.shadowBlur = lit ? 12 : 6;
+    g.shadowBlur = lit ? 14 : 8;
     g.fillRect(4, h / 2 - 2, w - 8, 4);
   });
 }
