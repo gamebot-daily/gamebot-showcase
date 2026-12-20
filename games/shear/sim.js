@@ -1,13 +1,13 @@
-import { createRoomData, ROOM_COMMS } from './rooms.js?v=shear-ch1-5';
+import { createRoomData, ROOM_COMMS } from './rooms.js?v=shear-ch1-6';
 
 const SNAP_DIST = 12;
 const WELD_DUR = 5.0;
 const RIFT_DUR = 2.2;
 const RIFT_SCALE = 0.15;
-const SLIDE_SNAP = 12;
+const SLIDE_SNAP = 4;
 const SLIDE_DRAG_CLAMP = 28;
 const SLIDE_WORLD_MAX = 5.5;
-const CATWALK_ALIGN_TOL = 2.2;
+const CATWALK_ALIGN_TOL = 2.8;
 const ROOM3_DROP_SLIDE = 2.0;
 
 export function createSim(audio) {
@@ -48,6 +48,7 @@ export function createSim(audio) {
     footCd: 0,
     hurtCd: 0,
     spawnSafe: 0,
+    hudTip: null,
   };
 
   function resetRoom(n) {
@@ -105,6 +106,7 @@ export function createSim(audio) {
     else state.salvoTimer = -1;
     state.spawnSafe = 2.4;
     state.hurtCd = 0;
+    state.hudTip = null;
   }
 
   function queueComms(c) {
@@ -467,10 +469,21 @@ export function createSim(audio) {
     state.slide.dragging = true;
     const axis = state.cut.slideAxis || cutSlideAxis(state.cut.dx, state.cut.dz);
     let off = slideWorldOffset(clamped);
+    const chasmSlide =
+      state.room === 1 &&
+      axis === 'x' &&
+      state.cut.cz >= -3.5 &&
+      state.cut.cz <= 4.5;
+    const kaelSlideSide = defaultSlideSide();
     for (const s of state.slabs) {
       const c = slabCenter(s);
-      const sd = signedSide(c.x, c.z);
-      const onSide = side === 'A' ? sd > 0 : sd <= 0;
+      let onSide;
+      if (chasmSlide && s.bridge) {
+        onSide = side === kaelSlideSide;
+      } else {
+        const sd = signedSide(c.x, c.z);
+        onSide = side === 'A' ? sd > 0 : sd <= 0;
+      }
       if (onSide) {
         s.slideAxis = axis;
         s.slideOff = clampSlabSlideOffset(s, axis, off);
@@ -605,14 +618,16 @@ export function createSim(audio) {
       if (cw && target) {
         const bridgeX = target.catwalkX;
         if (Math.abs(cw.x - bridgeX) <= CATWALK_ALIGN_TOL) {
-          state.catwalkAligned = true;
           cw.x = bridgeX;
           cw.z = 0;
-        } else {
-          state.catwalkAligned = false;
         }
+        const left = cw.x - cw.w / 2;
+        const right = cw.x + cw.w / 2;
+        const bridgesSouth = left < -1 && right > -9;
+        const bridgesNorth = left < 2 && right > -8;
+        state.catwalkAligned = bridgesSouth && bridgesNorth;
+        cw.walk = true;
       }
-      if (cw && state.catwalkAligned) cw.walk = true;
       dropIntoChasm();
     }
     if (state.room === 2) {
@@ -720,11 +735,25 @@ export function createSim(audio) {
     return false;
   }
 
+  function updateChasmHudTip() {
+    const k = state.kael;
+    const blocked =
+      state.room === 1 &&
+      !state.catwalkAligned &&
+      k.mz < -0.25 &&
+      k.z <= 2.35 &&
+      !walkableAt(k.x, k.z - 0.35);
+    state.hudTip = blocked
+      ? 'Chasm ahead: tap SHEAR and slide the catwalk left to cross'
+      : null;
+  }
+
   function moveKaelAnalog(dt) {
     const k = state.kael;
     const mx = k.mx;
     const mz = k.mz;
     if (Math.hypot(mx, mz) < 0.08) {
+      state.hudTip = null;
       if (!k.path || k.path.length === 0) {
         k.moving = false;
         tryExit();
@@ -751,6 +780,7 @@ export function createSim(audio) {
       state.footCd = 0.28;
       if (audio) audio.footstep();
     }
+    updateChasmHudTip();
     return true;
   }
 
@@ -961,6 +991,7 @@ export function createSim(audio) {
     setMoveInput,
     enterShearMode,
     cancelShearMode,
+    exitShearMode: cancelShearMode,
     cut,
     slide,
     defaultSlideSide,

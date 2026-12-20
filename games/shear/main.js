@@ -1,9 +1,9 @@
-import { createAudio } from './audio.js?v=shear-ch1-5';
-import { createSim } from './sim.js?v=shear-ch1-5';
-import { createView } from './scene.js?v=shear-ch1-5';
-import { ROOM_TIPS } from './rooms.js?v=shear-ch1-5';
+import { createAudio } from './audio.js?v=shear-ch1-6';
+import { createSim } from './sim.js?v=shear-ch1-6';
+import { createView } from './scene.js?v=shear-ch1-6';
+import { ROOM_TIPS } from './rooms.js?v=shear-ch1-6';
 
-const VER = 'shear-ch1-5';
+const VER = 'shear-ch1-6';
 const SWIPE_MIN = 32;
 
 const canvas = document.getElementById('game');
@@ -34,6 +34,7 @@ const els = {
   btnShear: document.getElementById('btnShear'),
   shearFx: document.getElementById('shearFx'),
   shearPrompt: document.getElementById('shearPrompt'),
+  hudTip: document.getElementById('hudTip'),
 };
 
 let muted = false;
@@ -158,6 +159,21 @@ function updateHud() {
   els.btnShear.classList.toggle('cancel', inShear);
   els.btnShear.textContent = inShear ? 'CANCEL' : 'SHEAR';
   els.btnShear.setAttribute('aria-label', inShear ? 'Cancel shear mode' : 'Slow-motion shear');
+
+  const showTip =
+    playing &&
+    !inShear &&
+    !st.weldScarActive &&
+    st.hudTip &&
+    !(st.comms && st.commsTimer > 0);
+  if (els.hudTip) {
+    if (showTip) {
+      els.hudTip.hidden = false;
+      els.hudTip.textContent = st.hudTip;
+    } else {
+      els.hudTip.hidden = true;
+    }
+  }
 }
 
 function showOverlays() {
@@ -276,7 +292,10 @@ function resetStick() {
 function bindStick() {
   const zone = els.stickZone;
   const onDown = (ev) => {
-    if (sim.state.shearMode || sim.state.riftActive) return;
+    if (sim.state.shearMode || sim.state.riftActive) {
+      sim.exitShearMode();
+      updateHud();
+    }
     if (sim.state.screen !== 'play' || sim.state.paused) return;
     zone.setPointerCapture(ev.pointerId);
     stick.active = true;
@@ -463,8 +482,8 @@ canvas.addEventListener('pointerup', (ev) => {
   const w1 = pointerToWorld({ clientX: ev.clientX, clientY: ev.clientY });
 
   if (pointer.mode === 'slide' && sim.state.riftActive) {
-    if (Math.abs(sim.state.slide.dist) >= 12) sim.snap();
-    else sim.slide(sim.state.slide.side, sim.state.slide.dist);
+    if (Math.abs(sim.state.slide.dist) >= 4) sim.snap();
+    else sim.exitShearMode();
   } else if (pointer.mode === 'shear' && dist >= SWIPE_MIN && sim.state.shearMode) {
     sim.cut(w0.x, w0.z, w1.x, w1.z, sdx, sdy);
   }
