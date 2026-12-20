@@ -41,6 +41,7 @@ canvas#game { position: fixed; inset: 0; width: 100%; height: 100%; display: blo
   pointer-events: auto;
 }
 @media (orientation: landscape) { #hud { height: 48px; max-height: 48px; } }
+#hud[hidden] { display: none !important; }
 #hudDeck { flex: 1 1 auto; font-size: clamp(11px, 2.8vw, 14px); white-space: nowrap; font-weight: 600; letter-spacing: 0.02em; }
 #pips { display: flex; gap: 6px; align-items: center; }
 .pip { width: 10px; height: 14px; border-radius: 3px; border: 1px solid var(--steel); background: transparent; }

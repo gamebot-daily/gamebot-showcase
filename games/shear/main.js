@@ -29,6 +29,7 @@ const els = {
 };
 
 let muted = false;
+let lastScreen = 'title';
 let last = 0;
 let pointer = { id: null, x0: 0, y0: 0, x: 0, y: 0, mode: '' };
 let slideStart = 0;
@@ -61,11 +62,18 @@ function updateHud() {
 
 function showOverlays() {
   const s = sim.state.screen;
+  lastScreen = s;
   els.overlayTitle.hidden = s !== 'title';
   els.overlayPause.hidden = s !== 'pause';
   els.overlayDowned.hidden = s !== 'downed';
   els.overlayCleared.hidden = s !== 'cleared';
   els.overlayHow.hidden = true;
+  document.getElementById('hud').hidden = s === 'title';
+}
+
+function syncScreenUi() {
+  if (sim.state.screen !== lastScreen) showOverlays();
+  updateHud();
 }
 
 function setScreen(screen) {
@@ -227,7 +235,7 @@ function loop(t) {
   last = t;
   if (sim.state.screen === 'play' && !sim.state.paused) sim.step(dt);
   view.render(sim, dt);
-  updateHud();
+  syncScreenUi();
   requestAnimationFrame(loop);
 }
 
@@ -265,7 +273,7 @@ window.SHEAR = {
   step(dt) {
     sim.step(dt);
     view.render(sim, dt);
-    updateHud();
+    syncScreenUi();
   },
   pause() {
     setScreen('pause');

@@ -40,6 +40,8 @@ export function createSim(audio) {
     salvoFired: false,
     salvoTimer: -1,
     footCd: 0,
+    hurtCd: 0,
+    spawnSafe: 0,
   };
 
   function resetRoom(n) {
@@ -83,6 +85,8 @@ export function createSim(audio) {
     queueComms(ROOM_COMMS[n]);
     if (n === 3) state.salvoTimer = 0.8;
     else state.salvoTimer = -1;
+    state.spawnSafe = 1.25;
+    state.hurtCd = 0;
   }
 
   function queueComms(c) {
@@ -113,32 +117,42 @@ export function createSim(audio) {
     }
   }
 
+  function slabCenter(s) {
+    const ax = s.slideAxis === 'x' ? 1 : 0;
+    const az = s.slideAxis === 'z' ? 1 : 0;
+    return {
+      x: s.x + (s.slideOff || 0) * ax,
+      z: s.z + (s.slideOff || 0) * az,
+    };
+  }
+
+  function onSlab(x, z, s) {
+    const c = slabCenter(s);
+    return Math.abs(x - c.x) < s.w / 2 && Math.abs(z - c.z) < s.d / 2;
+  }
+
   function walkableAt(x, z) {
     if (!state.roomData) return false;
-    for (const ch of state.roomData.chasms || []) {
-      const cx = ch.x + slabOffset(ch).x;
-      const cz = ch.z + slabOffset(ch).z;
-      if (Math.abs(x - cx) < ch.w / 2 && Math.abs(z - cz) < ch.d / 2) return false;
+    for (const s of state.slabs) {
+      if (!s.walk) continue;
+      if (onSlab(x, z, s)) return true;
     }
     if (state.room === 2 && state.roomData.blastDoor && !state.doorOpen) {
       const d = state.roomData.blastDoor;
       if (z < d.z + d.h / 2 && z > d.z - 1 && Math.abs(x - d.x) < d.w / 2) return false;
     }
+    for (const ch of state.roomData.chasms || []) {
+      if (Math.abs(x - ch.x) < ch.w / 2 && Math.abs(z - ch.z) < ch.d / 2) return false;
+    }
     if (state.room === 3 && state.roomData.reactorShaft) {
       const rs = state.roomData.reactorShaft;
       if (Math.abs(x - rs.x) < rs.w / 2 && Math.abs(z - rs.z) < rs.d / 2) return false;
     }
-    for (const s of state.slabs) {
-      if (!s.walk) continue;
-      const sx = s.x + (s.slideOff || 0) * (s.slideAxis === 'x' ? 1 : 0);
-      const sz = s.z + (s.slideOff || 0) * (s.slideAxis === 'z' ? 1 : 0);
-      if (Math.abs(x - sx) < s.w / 2 && Math.abs(z - sz) < s.d / 2) return true;
-    }
     return false;
   }
 
-  function slabOffset(ch) {
-    return { x: 0, z: 0 };
+  function slideWorldOffset(dist) {
+    return dist * 0.25;
   }
 
   function moveKael(x, z) {
@@ -159,10 +173,9 @@ export function createSim(audio) {
     let bd = 1e9;
     for (const s of state.slabs) {
       if (!s.walk) continue;
-      const sx = s.x + (s.slideOff || 0) * (s.slideAxis === 'x' ? 1 : 0);
-      const sz = s.z + (s.slideOff || 0) * (s.slideAxis === 'z' ? 1 : 0);
-      const px = Math.max(sx - s.w / 2, Math.min(sx + s.w / 2, x));
-      const pz = Math.max(sz - s.d / 2, Math.min(sz + s.d / 2, z));
+      const c = slabCenter(s);
+      const px = Math.max(c.x - s.w / 2, Math.min(c.x + s.w / 2, x));
+      const pz = Math.max(c.z - s.d / 2, Math.min(c.z + s.d / 2, z));
       const d = (px - x) ** 2 + (pz - z) ** 2;
       if (d < bd && walkableAt(px, pz)) {
         bd = d;
@@ -202,6 +215,7 @@ export function createSim(audio) {
     state.riftTimer = RIFT_DUR;
     state.timeScale = RIFT_SCALE;
     state.slide = { side: 'A', dist: 0, dragging: false };
+    state._slideBase = null;
     if (audio) {
       audio.shearFlash();
       audio.riftHum();
@@ -215,20 +229,19 @@ export function createSim(audio) {
     state.slide.dist = dist;
     state.slide.dragging = true;
     const axis = Math.abs(state.cut.nx) > Math.abs(state.cut.nz) ? 'x' : 'z';
-    const off = (side === 'A' ? -1 : 1) * dist * 0.1;
+    const off = (side === 'A' ? -1 : 1) * slideWorldOffset(dist);
     for (const s of state.slabs) {
-      const sd = signedSide(s.x, s.z);
+      const c = slabCenter(s);
+      const sd = signedSide(c.x, c.z);
       const onSide = side === 'A' ? sd >= 0 : sd < 0;
       if (onSide) {
         s.slideAxis = axis;
-        s.slideOff = axis === 'x' ? off : off;
-        if (axis === 'z') s.slideOff = off;
-        else s.slideOff = off;
+        s.slideOff = off;
       } else {
         s.slideOff = 0;
       }
     }
-    shiftEntities(off, axis);
+    shiftEntitiesWithSlabs(side, off, axis);
   }
 
   function signedSide(x, z) {
@@ -236,18 +249,40 @@ export function createSim(audio) {
     return (x - state.cut.cx) * state.cut.nx + (z - state.cut.cz) * state.cut.nz;
   }
 
-  function shiftEntities(off, axis) {
-    for (const t of state.turrets) {
-      if (!t.alive) continue;
-      const sidePos = signedSide(t.x, t.z) >= 0;
-      if (axis === 'x') t.x += sidePos ? off : 0;
-      else t.z += sidePos ? off : 0;
+  function entityOnSlidingSide(ex, ez, side) {
+    const sd = signedSide(ex, ez);
+    return side === 'A' ? sd >= 0 : sd < 0;
+  }
+
+  function shiftEntitiesWithSlabs(side, off, axis) {
+    const slideSide = side;
+    const base = state._slideBase || null;
+    if (!base) {
+      state._slideBase = {
+        turrets: state.turrets.map((t) => ({ x: t.x, z: t.z })),
+        mechs: state.mechs.map((m) => ({ x: m.x, z: m.z })),
+      };
     }
-    for (const m of state.mechs) {
+    const b = state._slideBase;
+    for (let i = 0; i < state.turrets.length; i++) {
+      const t = state.turrets[i];
+      if (!t.alive) continue;
+      t.x = b.turrets[i].x;
+      t.z = b.turrets[i].z;
+      if (entityOnSlidingSide(t.x, t.z, slideSide)) {
+        if (axis === 'x') t.x += off;
+        else t.z += off;
+      }
+    }
+    for (let i = 0; i < state.mechs.length; i++) {
+      const m = state.mechs[i];
       if (!m.alive) continue;
-      const sidePos = signedSide(m.x, m.z) >= 0;
-      if (axis === 'x') m.x += sidePos ? off : 0;
-      else m.z += sidePos ? off : 0;
+      m.x = b.mechs[i].x;
+      m.z = b.mechs[i].z;
+      if (entityOnSlidingSide(m.x, m.z, slideSide)) {
+        if (axis === 'x') m.x += off;
+        else m.z += off;
+      }
     }
   }
 
@@ -261,9 +296,40 @@ export function createSim(audio) {
     state.weldTimer = WELD_DUR;
     state.snapAnim = 0.12;
     if (audio) audio.snapSlam();
+    state._slideBase = null;
     resolveRoom();
     checkCombat();
     return true;
+  }
+
+  function dropHeavyIntoShaft(m) {
+    m.alive = false;
+    m.falling = true;
+    m.fallY = 0;
+    state.elevatorOpen = true;
+    state.hitstop = 0.06;
+    for (const ms of state.missiles) ms.alive = false;
+    for (const l of state.lasers) {
+      l.firing = false;
+      l.charge = 0;
+    }
+    if (audio) {
+      audio.hitstop();
+      audio.subBassDrop();
+    }
+  }
+
+  function checkHeavyEnforcerDrop() {
+    if (state.room !== 3) return;
+    const rs = state.roomData.reactorShaft;
+    for (const m of state.mechs) {
+      if (!m.heavy || !m.alive) continue;
+      const inShaft =
+        Math.abs(m.x - rs.x) < rs.w / 2 - 0.2 && Math.abs(m.z - rs.z) < rs.d / 2 - 0.2;
+      if (inShaft || !walkableAt(m.x, m.z)) {
+        dropHeavyIntoShaft(m);
+      }
+    }
   }
 
   function resolveRoom() {
@@ -271,20 +337,23 @@ export function createSim(audio) {
       const cw = state.slabs.find((s) => s.bridge);
       const north = state.slabs.find((s) => s.id === 'north');
       const target = state.roomData.catwalkTarget;
-      const cwx = cw ? cw.x + (cw.slideAxis === 'x' ? cw.slideOff || 0 : 0) : 99;
-      const southOk = state.slabs.find((s) => s.id === 'south');
-      if (cw && north && target && Math.abs(cwx - target.catwalkX) < target.tol) {
-        state.catwalkAligned = true;
-        cw.x = target.catwalkX;
-      } else if (Math.abs(state.slide.dist) >= SLIDE_SNAP && north && (north.slideOff || 0) < -0.8) {
-        state.catwalkAligned = true;
-        if (cw) cw.x = target.catwalkX;
-        if (north) north.x += north.slideOff || 0;
+      if (cw && target) {
+        const c = slabCenter(cw);
+        if (Math.abs(c.x - target.catwalkX) < target.tol) {
+          state.catwalkAligned = true;
+          cw.x = target.catwalkX;
+          cw.slideOff = 0;
+        } else if (Math.abs(state.slide.dist) >= SLIDE_SNAP) {
+          state.catwalkAligned = true;
+          cw.x = target.catwalkX;
+          cw.z = 0;
+          cw.slideOff = 0;
+          if (north) {
+            north.x += north.slideOff || 0;
+          }
+        }
       }
-      if (southOk && cw && state.catwalkAligned) {
-        const midZ = 0;
-        if (Math.abs(cw.z - midZ) < 5) cw.walk = true;
-      }
+      if (cw && state.catwalkAligned) cw.walk = true;
       dropIntoChasm();
     }
     if (state.room === 2) {
@@ -302,26 +371,15 @@ export function createSim(audio) {
       ventKills();
     }
     if (state.room === 3) {
-      const upper = state.slabs.find((s) => s.id === 'upper');
-      if (upper && (upper.slideOff || 0) < -8) {
-        for (const m of state.mechs) {
-          if (m.heavy && m.alive && Math.abs(m.x - upper.x) < 6) {
-            m.falling = true;
-            if (audio) {
-              state.hitstop = 0.06;
-              audio.hitstop();
-              audio.subBassDrop();
-            }
-          }
-        }
-      }
       beamMissileCross();
     }
     for (const s of state.slabs) {
-      s.x += (s.slideOff || 0) * (s.slideAxis === 'x' ? 1 : 0);
-      s.z += (s.slideOff || 0) * (s.slideAxis === 'z' ? 1 : 0);
+      if (s.slideAxis === 'x') s.x += s.slideOff || 0;
+      else if (s.slideAxis === 'z') s.z += s.slideOff || 0;
       s.slideOff = 0;
+      s.slideAxis = null;
     }
+    if (state.room === 3) checkHeavyEnforcerDrop();
   }
 
   function dropIntoChasm() {
@@ -353,9 +411,12 @@ export function createSim(audio) {
   function beamMissileCross() {
     const laser = state.lasers[0];
     if (!laser) return;
+    laser.firing = true;
+    laser.sweepT = 0.5;
     for (const m of state.missiles) {
       if (!m.alive) continue;
-      if (Math.abs(m.x - laser.x) < 1.5 && m.z < 2 && m.z > -6) {
+      const distLine = Math.abs((m.z - laser.z) * Math.cos(laser.angle || 0) - (m.x - laser.x) * Math.sin(laser.angle || 0));
+      if (distLine < 2.5 && m.z < 4 && m.z > -8) {
         m.alive = false;
         if (audio) audio.explosion();
       }
@@ -371,6 +432,8 @@ export function createSim(audio) {
   }
 
   function hurt() {
+    if (state.spawnSafe > 0 || state.hurtCd > 0 || state.screen !== 'play') return;
+    state.hurtCd = 0.65;
     state.suitHp = Math.max(0, state.suitHp - 1);
     if (audio) audio.downed();
     if (state.suitHp <= 0) state.screen = 'downed';
@@ -385,9 +448,12 @@ export function createSim(audio) {
         return true;
       }
     }
-    if (state.room === 2 && state.doorOpen && state.roomData.blastDoor) {
-      const d = state.roomData.blastDoor;
-      if (state.kael.z < d.z + 1 && Math.abs(state.kael.x - d.x) < d.w) {
+    if (state.room === 2 && state.doorOpen) {
+      const north = state.slabs.find((s) => s.id === 'north');
+      const nearDoor =
+        north && onSlab(state.kael.x, state.kael.z, north) && state.kael.z < north.z - 0.5;
+      const atDoor = state.roomData.blastDoor && state.kael.z < state.roomData.blastDoor.z + 1;
+      if (nearDoor || atDoor) {
         resetRoom(3);
         return true;
       }
@@ -422,7 +488,7 @@ export function createSim(audio) {
       state.footCd = 0.28;
       if (audio) audio.footstep();
     }
-    if (!walkableAt(k.x, k.z)) hurt();
+    if (!walkableAt(k.x, k.z) && !iFrameAfterSnap()) hurt();
   }
 
   function updateMissiles(dt) {
@@ -467,21 +533,22 @@ export function createSim(audio) {
   function updateMechs(dt) {
     for (const m of state.mechs) {
       if (!m.alive && m.falling) {
-        m.fallZ -= dt * 8;
-        if (m.fallZ < -15) {
-          if (m.heavy && state.room === 3) {
-            state.elevatorOpen = true;
-          }
-        }
+        m.fallY = (m.fallY || 0) - dt * 10;
+        m.fallZ = (m.fallZ ?? m.z) + m.fallY;
         continue;
       }
       if (!m.alive) continue;
       const d = Math.hypot(state.kael.x - m.x, state.kael.z - m.z);
-      if (d < 0.9) hurt();
+      if (d < 0.75) hurt();
     }
   }
 
+  function iFrameAfterSnap() {
+    return state.snapAnim > 0 || state.hitstop > 0;
+  }
+
   function updateLasers(dt) {
+    if (state.room === 3 && state.elevatorOpen) return;
     for (const l of state.lasers) {
       l.charge += dt;
       if (l.charge > 2 && !l.firing) {
@@ -519,6 +586,8 @@ export function createSim(audio) {
       if (state.weldTimer <= 0) state.weldScarActive = false;
     }
     if (state.commsTimer > 0) state.commsTimer -= dt;
+    if (state.spawnSafe > 0) state.spawnSafe -= dt;
+    if (state.hurtCd > 0) state.hurtCd -= dt;
     if (state.salvoTimer >= 0) {
       state.salvoTimer -= dt;
       if (state.salvoTimer <= 0) fireSalvo();
