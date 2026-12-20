@@ -433,7 +433,7 @@ canvas.addEventListener('pointermove', (ev) => {
     const axis = sim.state.cut?.slideAxis || 'x';
     const along = axis === 'x' ? sdx : -sdy;
     const dist = Math.max(-28, Math.min(28, slideStart + along * 0.12));
-    const side = along > 0 ? 'B' : 'A';
+    const side = sim.defaultSlideSide();
     sim.slide(side, dist);
     clearShearOverlay();
   } else if (pointer.mode === 'shear' && sim.state.shearMode) {
