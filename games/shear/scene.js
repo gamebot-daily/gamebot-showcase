@@ -242,7 +242,11 @@ export function createView(canvas) {
 
   function resize(w, h) {
     viewAspect = w / Math.max(h, 1);
-    frameCamera(camera);
+    if (viewAspect < 1 && !camSnapNext) {
+      frameCamera(camera, clampCamTarget(camFollow.x, camFollow.z));
+    } else {
+      frameCamera(camera);
+    }
     renderer.setSize(w, h, false);
   }
 
@@ -571,37 +575,40 @@ export function createView(canvas) {
     guideAnimT += dt || 0.016;
     const pulse = 0.65 + Math.sin(guideAnimT * 5) * 0.35;
 
+    const GUIDE_Y = 0.24;
+    const ARROW_Y = 0.55;
+
     if (!st.catwalkAligned && !st.riftActive && !st.weldScarActive && st.roomData.tutorialCutGuide) {
       const tg = st.roomData.tutorialCutGuide;
       const pts = [];
-      const steps = 24;
+      const steps = 32;
       for (let i = 0; i <= steps; i++) {
         const t = i / steps;
         if (i % 2 === 0) {
-          pts.push(new THREE.Vector3(tg.x1 + (tg.x2 - tg.x1) * t, 0.12, tg.z1 + (tg.z2 - tg.z1) * t));
+          pts.push(new THREE.Vector3(tg.x1 + (tg.x2 - tg.x1) * t, GUIDE_Y, tg.z1 + (tg.z2 - tg.z1) * t));
         }
       }
       if (pts.length > 1) {
         const geo = new THREE.BufferGeometry().setFromPoints(pts);
         const line = new THREE.Line(
           geo,
-          new THREE.LineBasicMaterial({ color: 0x3fe0ff, transparent: true, opacity: 0.95 })
+          new THREE.LineBasicMaterial({ color: 0x66f0ff, transparent: true, opacity: 1 })
         );
         g.add(line);
       }
-      for (let i = 0; i < 8; i++) {
-        const t = (i + 0.5) / 8;
+      for (let i = 0; i < 12; i++) {
+        const t = (i + 0.5) / 12;
         const sp = new THREE.Sprite(
           new THREE.SpriteMaterial({
-            map: glowCyan,
+            map: i % 2 === 0 ? glowCyan : GLOW_GOLD,
             transparent: true,
-            opacity: 0.85 * pulse,
+            opacity: (0.92 + pulse * 0.08) * (i % 2 === 0 ? 1 : 0.85),
             blending: THREE.AdditiveBlending,
             depthWrite: false,
           })
         );
-        sp.scale.set(0.55, 0.55, 1);
-        sp.position.set(tg.x1 + (tg.x2 - tg.x1) * t, 0.18, tg.z1 + (tg.z2 - tg.z1) * t);
+        sp.scale.set(0.72, 0.72, 1);
+        sp.position.set(tg.x1 + (tg.x2 - tg.x1) * t, GUIDE_Y + 0.06, tg.z1 + (tg.z2 - tg.z1) * t);
         g.add(sp);
       }
     }
@@ -612,22 +619,26 @@ export function createView(canvas) {
         const p = slabWorld(cw);
         const dir = st.roomData.tutorialSlideDir ?? -1;
         const axis = st.roomData.tutorialSlideAxis || 'x';
-        for (let i = 0; i < 4; i++) {
+        const slidePulse = 0.78 + Math.sin(guideAnimT * 6) * 0.22;
+        for (let i = 0; i < 6; i++) {
+          const map = i % 3 === 1 ? GLOW_GOLD : glowCyan;
           const sp = new THREE.Sprite(
             new THREE.SpriteMaterial({
-              map: glowCyan,
+              map,
+              color: i % 3 === 1 ? 0xfff0a8 : 0xffffff,
               transparent: true,
-              opacity: 0.9,
+              opacity: 0.98,
               blending: THREE.AdditiveBlending,
               depthWrite: false,
             })
           );
-          const along = 0.6 + i * 0.55 + Math.sin(guideAnimT * 4 + i) * 0.15;
-          sp.scale.set(0.45 + pulse * 0.12, 0.45 + pulse * 0.12, 1);
+          const along = 0.85 + i * 0.72 + Math.sin(guideAnimT * 5 + i * 0.7) * 0.22;
+          const sc = (1.15 + i * 0.06) * slidePulse;
+          sp.scale.set(sc, sc, 1);
           if (axis === 'x') {
-            sp.position.set(p.x + dir * along, 0.25, p.z);
+            sp.position.set(p.x + dir * along, ARROW_Y, p.z);
           } else {
-            sp.position.set(p.x, 0.25, p.z + dir * along);
+            sp.position.set(p.x, ARROW_Y, p.z + dir * along);
           }
           g.add(sp);
         }

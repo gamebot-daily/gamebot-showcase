@@ -348,9 +348,32 @@ export function createSim(audio) {
     return true;
   }
 
+  function resolveRoom1CutEndpoints(x1, z1, x2, z2) {
+    if (state.room !== 1 || state.catwalkAligned) return [x1, z1, x2, z2];
+    const tg = state.roomData?.tutorialCutGuide;
+    const plane = state.roomData?.tutorialShearPlane;
+    if (!tg || !plane) return [x1, z1, x2, z2];
+    const horizGuide = Math.abs(tg.z1 - tg.z2) < 1;
+    if (!horizGuide) return [x1, z1, x2, z2];
+    const guideZ = (tg.z1 + tg.z2) / 2;
+    const mx = (x1 + x2) / 2;
+    const mz = (z1 + z2) / 2;
+    const swipeLen = Math.hypot(x2 - x1, z2 - z1);
+    const swipeHoriz = Math.abs(x2 - x1) >= Math.abs(z2 - z1) * 0.65;
+    const inGuideBand =
+      swipeHoriz &&
+      swipeLen >= 0.45 &&
+      Math.abs(mz - guideZ) < 3.8 &&
+      mx >= Math.min(tg.x1, tg.x2) - 2.5 &&
+      mx <= Math.max(tg.x1, tg.x2) + 2.5;
+    if (inGuideBand) return [plane.x1, plane.z1, plane.x2, plane.z2];
+    return [x1, z1, x2, z2];
+  }
+
   function cut(x1, z1, x2, z2) {
     if (state.screen !== 'play' || state.paused || state.weldScarActive || state.riftActive) return false;
     if (!state.shearMode) return false;
+    [x1, z1, x2, z2] = resolveRoom1CutEndpoints(x1, z1, x2, z2);
     const dx = x2 - x1;
     const dz = z2 - z1;
     const len = Math.hypot(dx, dz);
