@@ -1,0 +1,14 @@
+{
+  "name": "SHEAR: Spire Escape",
+  "short_name": "SHEAR",
+  "description": "Slice dimensional deck plates and escape The Spire. Chapter 1 vertical slice.",
+  "start_url": "./game.html?v=shear-ch1",
+  "scope": "./",
+  "id": "./",
+  "display": "fullscreen",
+  "display_override": ["fullscreen", "standalone"],
+  "orientation": "any",
+  "background_color": "#0a0c12",
+  "theme_color": "#0a0c12",
+  "categories": ["games", "puzzle"]
+}
