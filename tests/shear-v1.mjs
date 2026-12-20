@@ -17,14 +17,12 @@ export async function runShearV1(page, { assert, shot }) {
   assert.ok(box, 'canvas missing');
   const midY = box.y + box.height * 0.55;
   const startX = box.x + box.width * 0.5;
-  const endX = startX + 120;
+  const endX = startX + 160;
 
-  await page.touchscreen.tap(startX, midY);
-  await page.waitForTimeout(50);
   await page.mouse.move(startX, midY);
   await page.mouse.down();
-  await page.mouse.move(endX, midY, { steps: 12 });
-  await page.waitForTimeout(120);
+  await page.mouse.move(endX, midY, { steps: 16 });
+  await page.waitForTimeout(200);
 
   st = await page.evaluate(() => window.SHEAR.state());
   assert.ok(st.timeScale < 0.5, `expected slow-mo, timeScale=${st.timeScale}`);

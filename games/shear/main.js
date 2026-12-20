@@ -51,28 +51,29 @@ function updateHud() {
 
 function updateOverlay() {
   const st = sim.publicState();
-  const title = st.screen === 'gameover';
-  els.btnStart.hidden = title;
-  els.btnRetry.hidden = !title;
-  els.overlayCue.hidden = title;
-  els.finalScore.hidden = !title;
-  els.overlayBest.hidden = st.screen === 'title' && !st.bestScore;
-  if (st.screen === 'gameover') {
-    els.finalScore.textContent = `Final score ${padScore(st.score)}`;
+  els.overlayCue.hidden = st.screen === 'gameover';
+  els.finalScore.hidden = st.screen !== 'gameover';
+
+  if (st.screen === 'title') {
+    els.btnStart.hidden = false;
+    els.btnRetry.hidden = true;
+    els.overlayBest.hidden = !st.bestScore;
     els.overlayBest.textContent = st.bestScore ? `Best ${padScore(st.bestScore)}` : '';
-  } else if (st.screen === 'title') {
-    els.overlayBest.textContent = st.bestScore ? `Best ${padScore(st.bestScore)}` : '';
-    els.overlay.hidden = false;
-  }
-  if (st.screen === 'play' && !st.paused) {
-    els.overlay.hidden = true;
-    els.hud.hidden = false;
-  } else if (st.screen === 'gameover') {
-    els.overlay.hidden = false;
-    els.hud.hidden = false;
-  } else if (st.screen === 'title') {
     els.hud.hidden = true;
     els.overlay.hidden = false;
+  } else if (st.screen === 'gameover') {
+    els.btnStart.hidden = true;
+    els.btnRetry.hidden = false;
+    els.finalScore.textContent = `Final score ${padScore(st.score)}`;
+    els.overlayBest.hidden = false;
+    els.overlayBest.textContent = st.bestScore ? `Best ${padScore(st.bestScore)}` : '';
+    els.hud.hidden = false;
+    els.overlay.hidden = false;
+  } else if (st.screen === 'play' && !st.paused) {
+    els.btnStart.hidden = true;
+    els.btnRetry.hidden = true;
+    els.overlay.hidden = true;
+    els.hud.hidden = false;
   }
 }
 
@@ -170,13 +171,13 @@ function bindInput() {
 
 els.btnStart.addEventListener('click', () => {
   audio.resume();
-  sim.startPlay();
+  sim.startPlay(layout());
   updateHud();
   updateOverlay();
 });
 
 els.btnRetry.addEventListener('click', () => {
-  sim.retry();
+  sim.retry(layout());
   updateHud();
   updateOverlay();
 });
@@ -197,4 +198,5 @@ bindInput();
 window.addEventListener('resize', onResize);
 onResize();
 sim.state.screen = 'title';
+updateOverlay();
 requestAnimationFrame(frame);

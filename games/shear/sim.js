@@ -60,7 +60,7 @@ export function createSim(audio) {
     }
   }
 
-  function resetPlay() {
+  function resetPlay(layout) {
     state.hp = 3;
     state.score = 0;
     state.mult = 1;
@@ -81,19 +81,36 @@ export function createSim(audio) {
     state.lasers = [];
     state.cores = [];
     state.callouts = [];
-    state.spawnCd = 0.8;
+    state.spawnCd = 2.8;
     state.runAnim = 0;
     state.paused = false;
     state.recoveryQueued = 0;
     state.shearDragPx = 0;
     state.kaelRunning = true;
-    seedStarterRows();
+    const playTop = layout?.playTop ?? 52;
+    const playH = layout?.playH ?? 792;
+    seedStarterRows(playTop, playH);
   }
 
-  function seedStarterRows() {
-    for (let i = 0; i < 8; i++) {
-      addRow(-i * ROW_H - 120, fullBridge());
+  /** Fill the viewport with deck from frame 1; upper half has tutorial gap + core + missile. */
+  function seedStarterRows(playTop, playH) {
+    const shearY = playTop + playH * 0.42;
+    const yMin = -200;
+    const yMax = playH + 200;
+
+    for (let y = yMin; y <= yMax; y += ROW_H) {
+      const screenMid = playTop + y + ROW_H * 0.5;
+      const isUpper = screenMid < shearY;
+      const solid = isUpper
+        ? [1, 1, 0, 1, 1]
+        : [0, 1, 1, 1, 0];
+      state.rows.push({ y, solid: solid.slice(), upperOnly: false });
     }
+
+    state.cores.push({ y: -150, lane: 3, taken: false, upper: true });
+    state.missiles.push({ y: -90, lane: 2, vx: -1, upper: true });
+    state.missiles.push({ y: playH * 0.38, lane: 0, vx: -1, upper: false });
+    state.missiles.push({ y: playH * 0.52, lane: 4, vx: -1, upper: false });
   }
 
   function fullBridge() {
@@ -247,14 +264,14 @@ export function createSim(audio) {
     addRow(-ROW_H - 80, fullBridge());
   }
 
-  function startPlay() {
+  function startPlay(layout) {
     state.screen = 'play';
-    resetPlay();
+    resetPlay(layout);
     audio.resume?.();
   }
 
-  function retry() {
-    startPlay();
+  function retry(layout) {
+    startPlay(layout);
   }
 
   function beginShear() {
