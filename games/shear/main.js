@@ -1,12 +1,14 @@
-import { createAudio } from './audio.js?v=shear-ch1-3';
-import { createSim } from './sim.js?v=shear-ch1-3';
-import { createView } from './scene.js?v=shear-ch1-3';
-import { ROOM_TIPS } from './rooms.js?v=shear-ch1-3';
+import { createAudio } from './audio.js?v=shear-ch1-4';
+import { createSim } from './sim.js?v=shear-ch1-4';
+import { createView } from './scene.js?v=shear-ch1-4';
+import { ROOM_TIPS } from './rooms.js?v=shear-ch1-4';
 
-const VER = 'shear-ch1-3';
+const VER = 'shear-ch1-4';
 const SWIPE_MIN = 32;
 
 const canvas = document.getElementById('game');
+const shearOverlay = document.getElementById('shearOverlay');
+const shearOverlayCtx = shearOverlay?.getContext('2d');
 const audio = createAudio();
 const sim = createSim(audio);
 const view = createView(canvas);
@@ -56,6 +58,70 @@ function resize() {
   const w = window.innerWidth;
   const h = window.innerHeight;
   view.resize(w, h);
+  if (shearOverlay) {
+    shearOverlay.width = w * (window.devicePixelRatio || 1);
+    shearOverlay.height = h * (window.devicePixelRatio || 1);
+    shearOverlay.style.width = `${w}px`;
+    shearOverlay.style.height = `${h}px`;
+    if (shearOverlayCtx) shearOverlayCtx.setTransform(window.devicePixelRatio || 1, 0, 0, window.devicePixelRatio || 1, 0, 0);
+  }
+}
+
+function clearShearOverlay() {
+  if (!shearOverlayCtx || !shearOverlay) return;
+  shearOverlayCtx.clearRect(0, 0, shearOverlay.width, shearOverlay.height);
+}
+
+function drawShearOverlay(x0, y0, x1, y1) {
+  if (!shearOverlayCtx) return;
+  clearShearOverlay();
+  const w = shearOverlay.clientWidth;
+  const h = shearOverlay.clientHeight;
+  const ctx = shearOverlayCtx;
+  ctx.save();
+  ctx.lineCap = 'round';
+  ctx.shadowColor = 'rgba(63,224,255,0.95)';
+  ctx.shadowBlur = 18;
+  const grad = ctx.createLinearGradient(x0, y0, x1, y1);
+  grad.addColorStop(0, 'rgba(180,255,255,0.95)');
+  grad.addColorStop(0.5, 'rgba(255,255,255,1)');
+  grad.addColorStop(1, 'rgba(120,240,255,0.95)');
+  ctx.strokeStyle = grad;
+  ctx.lineWidth = 5;
+  ctx.beginPath();
+  ctx.moveTo(x0, y0);
+  ctx.lineTo(x1, y1);
+  ctx.stroke();
+  ctx.shadowBlur = 28;
+  ctx.lineWidth = 10;
+  ctx.globalAlpha = 0.35;
+  ctx.stroke();
+  ctx.globalAlpha = 1;
+  for (const [px, py] of [
+    [x0, y0],
+    [x1, y1],
+  ]) {
+    const rg = ctx.createRadialGradient(px, py, 0, px, py, 22);
+    rg.addColorStop(0, 'rgba(255,255,255,0.95)');
+    rg.addColorStop(0.35, 'rgba(100,235,255,0.65)');
+    rg.addColorStop(1, 'rgba(63,224,255,0)');
+    ctx.fillStyle = rg;
+    ctx.beginPath();
+    ctx.arc(px, py, 22, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  const sparks = 5;
+  const t = performance.now() * 0.006;
+  for (let i = 0; i < sparks; i++) {
+    const u = (i + 0.3) / sparks + Math.sin(t + i) * 0.04;
+    const sx = x0 + (x1 - x0) * u;
+    const sy = y0 + (y1 - y0) * u;
+    ctx.fillStyle = 'rgba(220,255,255,0.9)';
+    ctx.beginPath();
+    ctx.arc(sx, sy, 2.5 + (i % 2), 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.restore();
 }
 
 function updateHud() {
@@ -191,7 +257,7 @@ function setStickKnob(dx, dy) {
   els.stickKnob.style.transform = `translate(${sx}px, ${-sy}px)`;
   if (len > 6) {
     stick.nx = sx / r;
-    stick.nz = -sy / r;
+    stick.nz = sy / r;
   } else {
     stick.nx = 0;
     stick.nz = 0;
@@ -346,45 +412,64 @@ canvas.addEventListener('pointerdown', (ev) => {
   if (!sim.state.shearMode && !sim.state.riftActive) return;
   canvas.setPointerCapture(ev.pointerId);
   pointer.id = ev.pointerId;
-  pointer.x0 = pointer.x = ev.clientX;
-  pointer.y0 = pointer.y = ev.clientY;
+  const rect = canvas.getBoundingClientRect();
+  pointer.x0 = pointer.x = ev.clientX - rect.left;
+  pointer.y0 = pointer.y = ev.clientY - rect.top;
   pointer.mode = sim.state.riftActive ? 'slide' : 'shear';
   slideStart = sim.state.slide.dist || 0;
+  sim.state.shearPreview = null;
+  clearShearOverlay();
   audio.resume();
 });
 
 canvas.addEventListener('pointermove', (ev) => {
   if (pointer.id !== ev.pointerId) return;
-  pointer.x = ev.clientX;
-  pointer.y = ev.clientY;
+  const rect = canvas.getBoundingClientRect();
+  pointer.x = ev.clientX - rect.left;
+  pointer.y = ev.clientY - rect.top;
   if (pointer.mode === 'slide' && sim.state.riftActive) {
-    const dx = ev.clientX - pointer.x0;
-    const dy = ev.clientY - pointer.y0;
-    const dist = Math.max(-28, Math.min(28, slideStart + (dx + dy) * 0.12));
-    const side = dx + dy > 0 ? 'B' : 'A';
+    const sdx = pointer.x - pointer.x0;
+    const sdy = pointer.y - pointer.y0;
+    const axis = sim.state.cut?.slideAxis || 'x';
+    const along = axis === 'x' ? sdx : -sdy;
+    const dist = Math.max(-28, Math.min(28, slideStart + along * 0.12));
+    const side = along > 0 ? 'B' : 'A';
     sim.slide(side, dist);
+    clearShearOverlay();
+  } else if (pointer.mode === 'shear' && sim.state.shearMode) {
+    const w0 = pointerToWorld({ clientX: pointer.x0 + rect.left, clientY: pointer.y0 + rect.top });
+    const w1 = pointerToWorld({ clientX: ev.clientX, clientY: ev.clientY });
+    const sdx = pointer.x - pointer.x0;
+    const sdy = pointer.y - pointer.y0;
+    sim.state.shearPreview = {
+      x1: w0.x,
+      z1: w0.z,
+      x2: w1.x,
+      z2: w1.z,
+      screenDx: sdx,
+      screenDy: sdy,
+    };
+    drawShearOverlay(pointer.x0, pointer.y0, pointer.x, pointer.y);
   }
 });
 
 canvas.addEventListener('pointerup', (ev) => {
   if (pointer.id !== ev.pointerId) return;
-  const dx = ev.clientX - pointer.x0;
-  const dy = ev.clientY - pointer.y0;
-  const dist = Math.hypot(dx, dy);
-  const w0 = pointerToWorld({ clientX: pointer.x0, clientY: pointer.y0 });
+  const rect = canvas.getBoundingClientRect();
+  const sdx = (ev.clientX - rect.left) - pointer.x0;
+  const sdy = (ev.clientY - rect.top) - pointer.y0;
+  const dist = Math.hypot(sdx, sdy);
+  const w0 = pointerToWorld({ clientX: pointer.x0 + rect.left, clientY: pointer.y0 + rect.top });
   const w1 = pointerToWorld({ clientX: ev.clientX, clientY: ev.clientY });
 
   if (pointer.mode === 'slide' && sim.state.riftActive) {
     if (Math.abs(sim.state.slide.dist) >= 12) sim.snap();
     else sim.slide(sim.state.slide.side, sim.state.slide.dist);
   } else if (pointer.mode === 'shear' && dist >= SWIPE_MIN && sim.state.shearMode) {
-    sim.cut(w0.x, w0.z, w1.x, w1.z);
-    const c = sim.state.cut;
-    if (c) {
-      c.dx = w1.x - w0.x;
-      c.dz = w1.z - w0.z;
-    }
+    sim.cut(w0.x, w0.z, w1.x, w1.z, sdx, sdy);
   }
+  sim.state.shearPreview = null;
+  clearShearOverlay();
   pointer.id = null;
   updateHud();
 });

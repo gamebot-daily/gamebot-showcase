@@ -1,4 +1,4 @@
-import { createRoomData, ROOM_COMMS } from './rooms.js?v=shear-ch1-3';
+import { createRoomData, ROOM_COMMS } from './rooms.js?v=shear-ch1-4';
 
 const SNAP_DIST = 12;
 const WELD_DUR = 5.0;
@@ -29,6 +29,7 @@ export function createSim(audio) {
     cleared: false,
     paused: false,
     cut: null,
+    shearPreview: null,
     slide: { side: null, dist: 0, dragging: false },
     snapAnim: 0,
     hitstop: 0,
@@ -64,6 +65,7 @@ export function createSim(audio) {
     state.weldTimer = 0;
     state.timeScale = 1;
     state.cut = null;
+    state.shearPreview = null;
     state.slide = { side: null, dist: 0, dragging: false };
     state.snapAnim = 0;
     state.hitstop = 0;
@@ -343,9 +345,46 @@ export function createSim(audio) {
       state.riftTimer = 0;
       state.slide = { side: null, dist: 0, dragging: false };
     }
+    state.shearPreview = null;
     state.shearMode = false;
     state.timeScale = 1;
     return true;
+  }
+
+  function cutSlideAxis(dx, dz) {
+    return Math.abs(dx) >= Math.abs(dz) ? 'x' : 'z';
+  }
+
+  /** Align cut to swipe intent using screen-space axis; preserve diagonals when neither axis dominates. */
+  function alignCutToSwipe(x1, z1, x2, z2, screenDx, screenDy) {
+    if (screenDx == null || screenDy == null) return [x1, z1, x2, z2];
+    const ah = Math.abs(screenDx);
+    const av = Math.abs(screenDy);
+  if (ah >= av * 1.15) {
+      const z = (z1 + z2) / 2;
+      let xMin = Math.min(x1, x2);
+      let xMax = Math.max(x1, x2);
+      const span = xMax - xMin;
+      if (span < 3) {
+        const cx = (x1 + x2) / 2;
+        xMin = cx - 6;
+        xMax = cx + 6;
+      }
+      return [xMin, z, xMax, z];
+    }
+    if (av > ah * 1.15) {
+      const x = (x1 + x2) / 2;
+      let zMin = Math.min(z1, z2);
+      let zMax = Math.max(z1, z2);
+      const span = zMax - zMin;
+      if (span < 3) {
+        const cz = (z1 + z2) / 2;
+        zMin = cz - 6;
+        zMax = cz + 6;
+      }
+      return [x, zMin, x, zMax];
+    }
+    return [x1, z1, x2, z2];
   }
 
   function resolveRoom1CutEndpoints(x1, z1, x2, z2) {
@@ -370,9 +409,10 @@ export function createSim(audio) {
     return [x1, z1, x2, z2];
   }
 
-  function cut(x1, z1, x2, z2) {
+  function cut(x1, z1, x2, z2, screenDx = null, screenDy = null) {
     if (state.screen !== 'play' || state.paused || state.weldScarActive || state.riftActive) return false;
     if (!state.shearMode) return false;
+    [x1, z1, x2, z2] = alignCutToSwipe(x1, z1, x2, z2, screenDx, screenDy);
     [x1, z1, x2, z2] = resolveRoom1CutEndpoints(x1, z1, x2, z2);
     const dx = x2 - x1;
     const dz = z2 - z1;
@@ -380,13 +420,17 @@ export function createSim(audio) {
     if (len < 0.5) return false;
     const nx = -dz / len;
     const nz = dx / len;
+    const slideAxis = cutSlideAxis(dx, dz);
     state.cut = {
       x1,
       z1,
       x2,
       z2,
+      dx,
+      dz,
       nx,
       nz,
+      slideAxis,
       cx: (x1 + x2) / 2,
       cz: (z1 + z2) / 2,
     };
@@ -396,6 +440,7 @@ export function createSim(audio) {
     state.timeScale = RIFT_SCALE;
     state.slide = { side: 'A', dist: 0, dragging: false };
     state._slideBase = null;
+    state.shearPreview = null;
     if (audio) {
       audio.shearFlash();
       audio.riftHum();
@@ -409,7 +454,7 @@ export function createSim(audio) {
     state.slide.side = side;
     state.slide.dist = clamped;
     state.slide.dragging = true;
-    const axis = Math.abs(state.cut.nx) > Math.abs(state.cut.nz) ? 'x' : 'z';
+    const axis = state.cut.slideAxis || cutSlideAxis(state.cut.dx, state.cut.dz);
     let off = (side === 'A' ? -1 : 1) * slideWorldOffset(clamped);
     for (const s of state.slabs) {
       const c = slabCenter(s);
