@@ -1,5 +1,5 @@
 import * as THREE from './vendor/three.module.min.js';
-import { emberParticleTex, glowSprite } from './textures.js?v=shear-ch1';
+import { emberParticleTex, glowSprite } from './textures.js?v=shear-ch1-2';
 import {
   buildKael,
   animateKael,
@@ -15,7 +15,7 @@ import {
   buildShaftHazardRing,
   buildElevatorLift,
   buildAirlock,
-} from './models.js?v=shear-ch1';
+} from './models.js?v=shear-ch1-2';
 
 const GLOW_ORANGE = glowSprite('rgba(255,240,200,1)', 'rgba(255,130,30,0.75)');
 const GLOW_GOLD = glowSprite('rgba(255,250,220,1)', 'rgba(255,200,87,0.8)');
@@ -55,6 +55,12 @@ export function createView(canvas) {
 
   let viewAspect = 1;
   const camera = new THREE.PerspectiveCamera(36, 1, 0.1, 200);
+  const camFollow = { x: -1.5, z: 0 };
+  let camSnapNext = true;
+  let roomFraming = { minX: -9, maxX: 6, minZ: -8, maxZ: 8, cx: -1.5, cz: 0, span: 15 };
+  let kaelRing = null;
+  let kaelRingPulse = 0;
+  const tapPulses = [];
 
   const hemi = new THREE.HemisphereLight(0x9fc4ff, 0x3a2214, 1.0);
   scene.add(hemi);
@@ -90,22 +96,144 @@ export function createView(canvas) {
   let liftMesh = null;
   let airlockMesh = null;
 
-  function frameCamera(cam) {
+  function updateRoomFraming(sim) {
+    const st = sim?.state;
+    if (!st?.slabs?.length) return;
+    let minX = 1e9;
+    let maxX = -1e9;
+    let minZ = 1e9;
+    let maxZ = -1e9;
+    for (const s of st.slabs) {
+      minX = Math.min(minX, s.x - s.w / 2);
+      maxX = Math.max(maxX, s.x + s.w / 2);
+      minZ = Math.min(minZ, s.z - s.d / 2);
+      maxZ = Math.max(maxZ, s.z + s.d / 2);
+    }
+    const rd = st.roomData;
+    if (rd?.airlock) {
+      minX = Math.min(minX, rd.airlock.x - 2);
+      maxX = Math.max(maxX, rd.airlock.x + 2);
+      minZ = Math.min(minZ, rd.airlock.z - 2);
+      maxZ = Math.max(maxZ, rd.airlock.z + 2);
+    }
+    if (rd?.elevator) {
+      minX = Math.min(minX, rd.elevator.x - 2);
+      maxX = Math.max(maxX, rd.elevator.x + 2);
+      minZ = Math.min(minZ, rd.elevator.z - 2);
+      maxZ = Math.max(maxZ, rd.elevator.z + 2);
+    }
+    if (rd?.reactorShaft) {
+      const rs = rd.reactorShaft;
+      minX = Math.min(minX, rs.x - rs.w / 2 - 1);
+      maxX = Math.max(maxX, rs.x + rs.w / 2 + 1);
+      minZ = Math.min(minZ, rs.z - rs.d / 2 - 1);
+      maxZ = Math.max(maxZ, rs.z + rs.d / 2 + 1);
+    }
+    minX -= 0.8;
+    maxX += 0.8;
+    minZ -= 0.8;
+    maxZ += 0.8;
+    roomFraming = {
+      minX,
+      maxX,
+      minZ,
+      maxZ,
+      cx: (minX + maxX) / 2,
+      cz: (minZ + maxZ) / 2,
+      span: Math.max(maxX - minX, maxZ - minZ),
+    };
+  }
+
+  function clampCamTarget(x, z) {
+    const padX = (roomFraming.maxX - roomFraming.minX) * 0.2;
+    const padZ = (roomFraming.maxZ - roomFraming.minZ) * 0.2;
+    return {
+      x: Math.max(roomFraming.minX + padX, Math.min(roomFraming.maxX - padX, x)),
+      z: Math.max(roomFraming.minZ + padZ, Math.min(roomFraming.maxZ - padZ, z)),
+    };
+  }
+
+  function portraitAnchor(sim) {
+    const spanX = roomFraming.maxX - roomFraming.minX;
+    let x = roomFraming.cx + spanX * 0.14;
+    let z = roomFraming.cz;
+    const k = sim?.state?.kael;
+    if (k) {
+      x = k.x * 0.48 + x * 0.52;
+      z = k.z * 0.38 + z * 0.62;
+    }
+    return clampCamTarget(x, z);
+  }
+
+  function snapPortraitCam(sim) {
+    if (!sim) return;
+    updateRoomFraming(sim);
+    const a = portraitAnchor(sim);
+    camFollow.x = a.x;
+    camFollow.z = a.z;
+    camSnapNext = false;
+    if (viewAspect < 1) frameCamera(camera, a);
+  }
+
+  function frameCamera(cam, portraitTarget) {
     const aspect = viewAspect || 1;
     cam.aspect = aspect;
     if (aspect < 1) {
-      cam.fov = 58;
+      cam.fov = 54;
       const vHalf = (cam.fov * Math.PI) / 360;
       const hHalf = Math.atan(Math.tan(vHalf) * Math.max(aspect, 0.42));
-      const dist = Math.max(30, 13.2 / Math.tan(hHalf));
-      cam.position.set(0.25, dist * 0.74, dist * 0.9);
-      cam.lookAt(-0.15, -0.15, 0.15);
+      const horizFit = (roomFraming.maxX - roomFraming.minX) * 0.58;
+      const distByWidth = horizFit / (2 * Math.tan(hHalf));
+      const dist = Math.max(14, Math.min(26, distByWidth * 1.17));
+      const tgt = portraitTarget || portraitAnchor(null);
+      cam.lookAt(tgt.x, -0.08, tgt.z);
+      cam.position.set(tgt.x + 0.45, dist * 0.9, tgt.z + dist * 0.62);
     } else {
       cam.fov = 36;
       cam.position.set(0.4, 19.2, 21.6);
       cam.lookAt(-0.2, -0.2, 0.35);
     }
     cam.updateProjectionMatrix();
+  }
+
+  function makeKaelFloorRing() {
+    const g = new THREE.Group();
+    const mat = new THREE.MeshBasicMaterial({
+      color: 0x3fe0ff,
+      transparent: true,
+      opacity: 0.92,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+    });
+    const inner = new THREE.Mesh(new THREE.RingGeometry(0.32, 0.5, 36), mat);
+    inner.rotation.x = -Math.PI / 2;
+    inner.position.y = 0.03;
+    g.add(inner);
+    const outer = new THREE.Mesh(new THREE.RingGeometry(0.5, 0.62, 36), mat.clone());
+    outer.material.opacity = 0.45;
+    outer.rotation.x = -Math.PI / 2;
+    outer.position.y = 0.028;
+    g.add(outer);
+    g.userData.inner = inner;
+    g.userData.outer = outer;
+    return g;
+  }
+
+  function spawnTapPulse(wx, wz) {
+    const mat = new THREE.MeshBasicMaterial({
+      color: 0x3fe0ff,
+      transparent: true,
+      opacity: 0.95,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+    });
+    const ring = new THREE.Mesh(new THREE.RingGeometry(0.15, 0.42, 32), mat);
+    ring.rotation.x = -Math.PI / 2;
+    ring.position.set(wx, 0.055, wz);
+    roomRoot.add(ring);
+    tapPulses.push({ mesh: ring, age: 0, life: 0.65 });
   }
 
   frameCamera(camera);
@@ -127,9 +255,13 @@ export function createView(canvas) {
     entityMeshes.weld = null;
     conduitMeshes = [];
     kaelMesh = null;
+    kaelRing = null;
     liftMesh = null;
     airlockMesh = null;
     shaftTurbines.length = 0;
+    for (const p of tapPulses) p.mesh.parent?.remove(p.mesh);
+    tapPulses.length = 0;
+    camSnapNext = true;
   }
 
   function addChasmBox(x, z, w, d, depth = 9) {
@@ -264,6 +396,8 @@ export function createView(canvas) {
       }
       kaelMesh = buildKael();
       roomRoot.add(kaelMesh);
+      kaelRing = makeKaelFloorRing();
+      kaelMesh.add(kaelRing);
       for (const t of st.turrets) {
         const m = buildTurret();
         m.position.set(t.x, 0, t.z);
@@ -411,7 +545,9 @@ export function createView(canvas) {
     }
 
     updateExitMarkers(st);
-    frameCamera(camera);
+    updateRoomFraming(sim);
+    if (camSnapNext && viewAspect < 1) snapPortraitCam(sim);
+    else if (viewAspect >= 1) frameCamera(camera);
   }
 
   function syncList(arr, dataArr, factory) {
@@ -517,6 +653,40 @@ export function createView(canvas) {
       t.rotation.z += dt * 1.8;
     });
     if (sim) syncRoom(sim);
+
+    kaelRingPulse += dt * 5.5;
+    if (kaelRing) {
+      const pulse = 0.88 + Math.sin(kaelRingPulse) * 0.12;
+      kaelRing.scale.set(pulse, 1, pulse);
+      if (kaelRing.userData.inner?.material) kaelRing.userData.inner.material.opacity = 0.7 + Math.sin(kaelRingPulse * 1.2) * 0.22;
+    }
+
+    for (let i = tapPulses.length - 1; i >= 0; i--) {
+      const p = tapPulses[i];
+      p.age += dt;
+      const t = p.age / p.life;
+      if (t >= 1) {
+        roomRoot.remove(p.mesh);
+        p.mesh.geometry.dispose();
+        p.mesh.material.dispose();
+        tapPulses.splice(i, 1);
+        continue;
+      }
+      const sc = 1 + t * 1.35;
+      p.mesh.scale.set(sc, sc, 1);
+      p.mesh.material.opacity = 0.95 * (1 - t);
+    }
+
+    if (viewAspect < 1 && sim?.state?.screen === 'play') {
+      if (camSnapNext) snapPortraitCam(sim);
+      else {
+        const lerp = Math.min(1, dt * 3.2);
+        camFollow.x += (sim.state.kael.x - camFollow.x) * lerp;
+        camFollow.z += (sim.state.kael.z - camFollow.z) * lerp;
+        frameCamera(camera, clampCamTarget(camFollow.x, camFollow.z));
+      }
+    }
+
     renderer.render(scene, camera);
   }
 
@@ -532,7 +702,8 @@ export function createView(canvas) {
 
   function onRoomChange() {
     clearRoom();
+    camSnapNext = true;
   }
 
-  return { resize, render, worldFromScreen, onRoomChange, camera, scene };
+  return { resize, render, worldFromScreen, onRoomChange, spawnTapPulse, camera, scene };
 }
