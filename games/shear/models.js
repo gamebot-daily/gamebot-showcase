@@ -5,7 +5,7 @@ import {
   roughTexture,
   glowSprite,
   riftGradientTex,
-} from './textures.js?v=shear-ch1-5';
+} from './textures.js?v=shear-ch1-6';
 
 const PLATE = deckPlateTex();
 const ROUGH = roughTexture();

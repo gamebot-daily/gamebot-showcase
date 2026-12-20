@@ -1,5 +1,5 @@
 import * as THREE from './vendor/three.module.min.js';
-import { emberParticleTex, glowSprite } from './textures.js?v=shear-ch1-5';
+import { emberParticleTex, glowSprite } from './textures.js?v=shear-ch1-6';
 import {
   buildKael,
   animateKael,
@@ -15,7 +15,7 @@ import {
   buildShaftHazardRing,
   buildElevatorLift,
   buildAirlock,
-} from './models.js?v=shear-ch1-5';
+} from './models.js?v=shear-ch1-6';
 
 const GLOW_ORANGE = glowSprite('rgba(255,240,200,1)', 'rgba(255,130,30,0.75)');
 const GLOW_GOLD = glowSprite('rgba(255,250,220,1)', 'rgba(255,200,87,0.8)');
