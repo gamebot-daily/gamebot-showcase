@@ -56,6 +56,7 @@ export function createView(canvas) {
   let viewAspect = 1;
   const camera = new THREE.PerspectiveCamera(36, 1, 0.1, 200);
   const camFollow = { x: -1.5, z: 0 };
+  let camSnapNext = true;
   let roomFraming = { minX: -9, maxX: 6, minZ: -8, maxZ: 8, cx: -1.5, cz: 0, span: 15 };
   let kaelRing = null;
   let kaelRingPulse = 0;
@@ -144,12 +145,34 @@ export function createView(canvas) {
   }
 
   function clampCamTarget(x, z) {
-    const padX = (roomFraming.maxX - roomFraming.minX) * 0.22;
-    const padZ = (roomFraming.maxZ - roomFraming.minZ) * 0.22;
+    const padX = (roomFraming.maxX - roomFraming.minX) * 0.2;
+    const padZ = (roomFraming.maxZ - roomFraming.minZ) * 0.2;
     return {
       x: Math.max(roomFraming.minX + padX, Math.min(roomFraming.maxX - padX, x)),
       z: Math.max(roomFraming.minZ + padZ, Math.min(roomFraming.maxZ - padZ, z)),
     };
+  }
+
+  function portraitAnchor(sim) {
+    const spanX = roomFraming.maxX - roomFraming.minX;
+    let x = roomFraming.cx + spanX * 0.14;
+    let z = roomFraming.cz;
+    const k = sim?.state?.kael;
+    if (k) {
+      x = k.x * 0.48 + x * 0.52;
+      z = k.z * 0.38 + z * 0.62;
+    }
+    return clampCamTarget(x, z);
+  }
+
+  function snapPortraitCam(sim) {
+    if (!sim) return;
+    updateRoomFraming(sim);
+    const a = portraitAnchor(sim);
+    camFollow.x = a.x;
+    camFollow.z = a.z;
+    camSnapNext = false;
+    if (viewAspect < 1) frameCamera(camera, a);
   }
 
   function frameCamera(cam, portraitTarget) {
@@ -159,10 +182,10 @@ export function createView(canvas) {
       cam.fov = 54;
       const vHalf = (cam.fov * Math.PI) / 360;
       const hHalf = Math.atan(Math.tan(vHalf) * Math.max(aspect, 0.42));
-      const horizFit = (roomFraming.maxX - roomFraming.minX) * 0.54;
+      const horizFit = (roomFraming.maxX - roomFraming.minX) * 0.58;
       const distByWidth = horizFit / (2 * Math.tan(hHalf));
-      const dist = Math.max(12, Math.min(22, distByWidth));
-      const tgt = portraitTarget || clampCamTarget(roomFraming.cx, roomFraming.cz);
+      const dist = Math.max(14, Math.min(26, distByWidth * 1.17));
+      const tgt = portraitTarget || portraitAnchor(null);
       cam.lookAt(tgt.x, -0.08, tgt.z);
       cam.position.set(tgt.x + 0.45, dist * 0.9, tgt.z + dist * 0.62);
     } else {
@@ -238,8 +261,7 @@ export function createView(canvas) {
     shaftTurbines.length = 0;
     for (const p of tapPulses) p.mesh.parent?.remove(p.mesh);
     tapPulses.length = 0;
-    camFollow.x = roomFraming.cx;
-    camFollow.z = roomFraming.cz;
+    camSnapNext = true;
   }
 
   function addChasmBox(x, z, w, d, depth = 9) {
@@ -524,7 +546,8 @@ export function createView(canvas) {
 
     updateExitMarkers(st);
     updateRoomFraming(sim);
-    if (viewAspect >= 1) frameCamera(camera);
+    if (camSnapNext && viewAspect < 1) snapPortraitCam(sim);
+    else if (viewAspect >= 1) frameCamera(camera);
   }
 
   function syncList(arr, dataArr, factory) {
@@ -655,11 +678,13 @@ export function createView(canvas) {
     }
 
     if (viewAspect < 1 && sim?.state?.screen === 'play') {
-      const lerp = Math.min(1, dt * 3.2);
-      camFollow.x += (sim.state.kael.x - camFollow.x) * lerp;
-      camFollow.z += (sim.state.kael.z - camFollow.z) * lerp;
-      const tgt = clampCamTarget(camFollow.x, camFollow.z);
-      frameCamera(camera, tgt);
+      if (camSnapNext) snapPortraitCam(sim);
+      else {
+        const lerp = Math.min(1, dt * 3.2);
+        camFollow.x += (sim.state.kael.x - camFollow.x) * lerp;
+        camFollow.z += (sim.state.kael.z - camFollow.z) * lerp;
+        frameCamera(camera, clampCamTarget(camFollow.x, camFollow.z));
+      }
     }
 
     renderer.render(scene, camera);
@@ -677,6 +702,7 @@ export function createView(canvas) {
 
   function onRoomChange() {
     clearRoom();
+    camSnapNext = true;
   }
 
   return { resize, render, worldFromScreen, onRoomChange, spawnTapPulse, camera, scene };
