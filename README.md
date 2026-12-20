@@ -31,3 +31,32 @@ The source for Little Buddy, VaultDial, and The Static is private and is not in 
 This is a static site. GitHub Pages serves the `main` branch from the root folder. The daily games are self-contained HTML files. Nothing here is a product launch, just work I want to show.
 
 These games are original work by Steve. Please don't re-upload them as your own.
+
+## Mobile smoke tests (Playwright)
+
+Cloud Agents and local dev can run a headless mobile-touch smoke pass over the playable games. The GitHub Pages site is unchanged; tests only spin up a temporary static server on your machine.
+
+```bash
+npm install
+npx playwright install chromium   # first time only
+npm test                          # all folders under games/ with game.html or index.html
+npm test -- tidekeeper            # one or more slugs
+npm test -- tidekeeper quench
+```
+
+The runner (`tests/run.mjs`) serves the repo root, opens each game in mobile Chromium (390×844, touch enabled, SwiftShader WebGL), and fails on `console.error`, uncaught errors, failed same-origin requests, HTTP ≥ 400, missing layout (visible canvas or main UI), or horizontal page overflow. Screenshots land in `test-artifacts/` (gitignored).
+
+### Per-game `smoke.test.mjs`
+
+Optional file: `games/<slug>/smoke.test.mjs`. Export a default async function:
+
+```js
+export async function run({ page, url, assert, screenshot }) {
+  await page.goto(url, { waitUntil: 'domcontentloaded' });
+  // Use page.touchscreen.tap(x, y) for real touch input.
+  await screenshot('my-game.png'); // saved under test-artifacts/
+  assert.ok(true, 'optional custom checks');
+}
+```
+
+If the file is absent, the harness taps a visible **Start** / **Play** button when present, waits briefly, and captures `test-artifacts/<slug>.png`. See `games/tidekeeper/smoke.test.mjs` for a full example.
