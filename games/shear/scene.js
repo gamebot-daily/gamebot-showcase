@@ -1,5 +1,5 @@
 import * as THREE from './vendor/three.module.min.js';
-import { emberParticleTex, glowSprite } from './textures.js?v=shear-ch1-2';
+import { emberParticleTex, glowSprite } from './textures.js?v=shear-ch1-3';
 import {
   buildKael,
   animateKael,
@@ -15,7 +15,7 @@ import {
   buildShaftHazardRing,
   buildElevatorLift,
   buildAirlock,
-} from './models.js?v=shear-ch1-2';
+} from './models.js?v=shear-ch1-3';
 
 const GLOW_ORANGE = glowSprite('rgba(255,240,200,1)', 'rgba(255,130,30,0.75)');
 const GLOW_GOLD = glowSprite('rgba(255,250,220,1)', 'rgba(255,200,87,0.8)');
@@ -95,6 +95,8 @@ export function createView(canvas) {
   let conduitMeshes = [];
   let liftMesh = null;
   let airlockMesh = null;
+  let tutorialGroup = null;
+  let guideAnimT = 0;
 
   function updateRoomFraming(sim) {
     const st = sim?.state;
@@ -240,7 +242,11 @@ export function createView(canvas) {
 
   function resize(w, h) {
     viewAspect = w / Math.max(h, 1);
-    frameCamera(camera);
+    if (viewAspect < 1 && !camSnapNext) {
+      frameCamera(camera, clampCamTarget(camFollow.x, camFollow.z));
+    } else {
+      frameCamera(camera);
+    }
     renderer.setSize(w, h, false);
   }
 
@@ -258,6 +264,7 @@ export function createView(canvas) {
     kaelRing = null;
     liftMesh = null;
     airlockMesh = null;
+    tutorialGroup = null;
     shaftTurbines.length = 0;
     for (const p of tapPulses) p.mesh.parent?.remove(p.mesh);
     tapPulses.length = 0;
@@ -550,6 +557,122 @@ export function createView(canvas) {
     else if (viewAspect >= 1) frameCamera(camera);
   }
 
+  function clearTutorialGuides() {
+    if (tutorialGroup) {
+      roomRoot.remove(tutorialGroup);
+      tutorialGroup = null;
+    }
+  }
+
+  function updateRoom1Guides(st, dt) {
+    clearTutorialGuides();
+    if (st.room !== 1 || !st.roomData) return;
+    const g = new THREE.Group();
+    tutorialGroup = g;
+    const glowCyan = glowSprite('rgba(63,224,255,1)', 'rgba(63,224,255,0.5)');
+    const glowGreen = glowSprite('rgba(61,255,154,1)', 'rgba(61,255,154,0.55)');
+
+    guideAnimT += dt || 0.016;
+    const pulse = 0.65 + Math.sin(guideAnimT * 5) * 0.35;
+
+    const GUIDE_Y = 0.24;
+    const ARROW_Y = 0.55;
+
+    if (!st.catwalkAligned && !st.riftActive && !st.weldScarActive && st.roomData.tutorialCutGuide) {
+      const tg = st.roomData.tutorialCutGuide;
+      const pts = [];
+      const steps = 32;
+      for (let i = 0; i <= steps; i++) {
+        const t = i / steps;
+        if (i % 2 === 0) {
+          pts.push(new THREE.Vector3(tg.x1 + (tg.x2 - tg.x1) * t, GUIDE_Y, tg.z1 + (tg.z2 - tg.z1) * t));
+        }
+      }
+      if (pts.length > 1) {
+        const geo = new THREE.BufferGeometry().setFromPoints(pts);
+        const line = new THREE.Line(
+          geo,
+          new THREE.LineBasicMaterial({ color: 0x66f0ff, transparent: true, opacity: 1 })
+        );
+        g.add(line);
+      }
+      for (let i = 0; i < 12; i++) {
+        const t = (i + 0.5) / 12;
+        const sp = new THREE.Sprite(
+          new THREE.SpriteMaterial({
+            map: i % 2 === 0 ? glowCyan : GLOW_GOLD,
+            transparent: true,
+            opacity: (0.92 + pulse * 0.08) * (i % 2 === 0 ? 1 : 0.85),
+            blending: THREE.AdditiveBlending,
+            depthWrite: false,
+          })
+        );
+        sp.scale.set(0.72, 0.72, 1);
+        sp.position.set(tg.x1 + (tg.x2 - tg.x1) * t, GUIDE_Y + 0.06, tg.z1 + (tg.z2 - tg.z1) * t);
+        g.add(sp);
+      }
+    }
+
+    if (st.riftActive && !st.catwalkAligned) {
+      const cw = st.slabs.find((s) => s.bridge);
+      if (cw) {
+        const p = slabWorld(cw);
+        const dir = st.roomData.tutorialSlideDir ?? -1;
+        const axis = st.roomData.tutorialSlideAxis || 'x';
+        const slidePulse = 0.78 + Math.sin(guideAnimT * 6) * 0.22;
+        for (let i = 0; i < 6; i++) {
+          const map = i % 3 === 1 ? GLOW_GOLD : glowCyan;
+          const sp = new THREE.Sprite(
+            new THREE.SpriteMaterial({
+              map,
+              color: i % 3 === 1 ? 0xfff0a8 : 0xffffff,
+              transparent: true,
+              opacity: 0.98,
+              blending: THREE.AdditiveBlending,
+              depthWrite: false,
+            })
+          );
+          const along = 0.85 + i * 0.72 + Math.sin(guideAnimT * 5 + i * 0.7) * 0.22;
+          const sc = (1.15 + i * 0.06) * slidePulse;
+          sp.scale.set(sc, sc, 1);
+          if (axis === 'x') {
+            sp.position.set(p.x + dir * along, ARROW_Y, p.z);
+          } else {
+            sp.position.set(p.x, ARROW_Y, p.z + dir * along);
+          }
+          g.add(sp);
+        }
+      }
+    }
+
+    if (st.catwalkAligned && st.roomData.airlock) {
+      const kx = st.kael.x;
+      const kz = st.kael.z;
+      const ax = st.roomData.airlock.x;
+      const az = st.roomData.airlock.z - 1;
+      const dx = ax - kx;
+      const dz = az - kz;
+      const d = Math.hypot(dx, dz);
+      if (d > 1.8) {
+        const sp = new THREE.Sprite(
+          new THREE.SpriteMaterial({
+            map: glowGreen,
+            transparent: true,
+            opacity: 0.75 + pulse * 0.25,
+            blending: THREE.AdditiveBlending,
+            depthWrite: false,
+          })
+        );
+        sp.scale.set(0.9, 0.9, 1);
+        sp.position.set(kx + (dx / d) * 1.2, 0.35, kz + (dz / d) * 1.2);
+        g.add(sp);
+      }
+    }
+
+    if (g.children.length) roomRoot.add(g);
+    else tutorialGroup = null;
+  }
+
   function syncList(arr, dataArr, factory) {
     for (let i = 0; i < dataArr.length; i++) {
       const d = dataArr[i];
@@ -645,6 +768,7 @@ export function createView(canvas) {
   }
 
   function render(sim, dt) {
+    const st = sim?.state;
     embers.forEach((e) => {
       e.s.position.y += e.vy * dt;
       if (e.s.position.y > 16) e.s.position.y = 2;
@@ -652,7 +776,10 @@ export function createView(canvas) {
     shaftTurbines.forEach((t) => {
       t.rotation.z += dt * 1.8;
     });
-    if (sim) syncRoom(sim);
+    if (sim) {
+      syncRoom(sim);
+      if (st?.room === 1 && roomRoot.children.length) updateRoom1Guides(st, dt);
+    }
 
     kaelRingPulse += dt * 5.5;
     if (kaelRing) {
@@ -686,7 +813,6 @@ export function createView(canvas) {
         frameCamera(camera, clampCamTarget(camFollow.x, camFollow.z));
       }
     }
-
     renderer.render(scene, camera);
   }
 

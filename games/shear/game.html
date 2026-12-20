@@ -6,7 +6,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="theme-color" content="#0a0c12">
-<meta name="shear-version" content="shear-ch1-2">
+<meta name="shear-version" content="shear-ch1-3">
 <title>SHEAR: Spire Escape</title>
 <link rel="icon" href="data:,">
 <style>
@@ -19,6 +19,8 @@
   --crim: #ff3b3b;
   --glass: rgba(10, 14, 22, 0.78);
   --line: rgba(255, 255, 255, 0.14);
+  --stick-size: clamp(112px, 28vw, 140px);
+  --shear-btn: clamp(84px, 22vw, 108px);
 }
 * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
 html, body {
@@ -26,7 +28,7 @@ html, body {
   font-family: "Segoe UI", system-ui, sans-serif; color: #e8edf5;
   touch-action: none; user-select: none;
 }
-canvas#game { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
+canvas#game { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; z-index: 0; }
 #hud {
   position: fixed; z-index: 5;
   left: max(8px, env(safe-area-inset-left));
@@ -56,18 +58,102 @@ canvas#game { position: fixed; inset: 0; width: 100%; height: 100%; display: blo
   position: fixed; z-index: 4;
   left: max(8px, env(safe-area-inset-left));
   right: max(8px, env(safe-area-inset-right));
-  bottom: max(10px, env(safe-area-inset-bottom));
-  padding: 8px 12px; display: flex; gap: 10px; align-items: flex-start;
-  background: rgba(10, 14, 22, 0.55); border: 1px solid var(--line); border-radius: 12px;
-  backdrop-filter: blur(8px); pointer-events: none; font-size: 13px; line-height: 1.35;
+  top: calc(max(4px, env(safe-area-inset-top)) + min(52px, 8vh) + 6px);
+  max-width: 100%;
+  padding: 6px 10px; display: flex; gap: 8px; align-items: flex-start;
+  background: rgba(10, 14, 22, 0.62); border: 1px solid var(--line); border-radius: 10px;
+  backdrop-filter: blur(8px); pointer-events: none; font-size: 12px; line-height: 1.35;
 }
 #comms[hidden] { display: none; }
 .badge {
-  flex-shrink: 0; width: 32px; height: 32px; border-radius: 8px;
-  background: var(--gun); border: 1px solid var(--cyan); font-size: 9px;
+  flex-shrink: 0; width: 28px; height: 28px; border-radius: 7px;
+  background: var(--gun); border: 1px solid var(--cyan); font-size: 8px;
   display: flex; align-items: center; justify-content: center; text-align: center; font-weight: 700;
 }
-#commsWho { font-weight: 700; color: var(--cyan); }
+#commsWho { font-weight: 700; color: var(--cyan); font-size: 11px; }
+#commsLine { color: #c5d0e0; }
+#touchUi {
+  position: fixed; inset: 0; z-index: 3; pointer-events: none;
+}
+#touchUi[hidden] { display: none; }
+#stickZone {
+  position: absolute;
+  left: max(14px, env(safe-area-inset-left));
+  bottom: max(18px, env(safe-area-inset-bottom));
+  width: calc(var(--stick-size) + 24px);
+  height: calc(var(--stick-size) + 24px);
+  pointer-events: auto;
+  touch-action: none;
+}
+#stickZone.dim { opacity: 0.22; pointer-events: none; }
+#stickBase {
+  position: absolute; left: 12px; bottom: 12px;
+  width: var(--stick-size); height: var(--stick-size); border-radius: 50%;
+  background: rgba(8, 18, 28, 0.45);
+  border: 2px solid rgba(63, 224, 255, 0.35);
+  box-shadow: inset 0 0 24px rgba(63, 224, 255, 0.12);
+}
+#stickKnob {
+  position: absolute; left: 12px; bottom: 12px;
+  width: calc(var(--stick-size) * 0.42); height: calc(var(--stick-size) * 0.42);
+  margin-left: calc(var(--stick-size) * 0.29); margin-bottom: calc(var(--stick-size) * 0.29);
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, rgba(120, 240, 255, 0.9), rgba(30, 140, 180, 0.75));
+  border: 1px solid rgba(180, 245, 255, 0.5);
+  box-shadow: 0 0 14px rgba(63, 224, 255, 0.45);
+  transform: translate(0, 0);
+  will-change: transform;
+}
+#btnShear {
+  position: absolute;
+  right: max(14px, env(safe-area-inset-right));
+  bottom: max(20px, env(safe-area-inset-bottom));
+  width: var(--shear-btn); height: var(--shear-btn);
+  border-radius: 50%;
+  border: 2px solid var(--cyan);
+  background: radial-gradient(circle at 40% 35%, rgba(80, 220, 255, 0.35), rgba(10, 40, 55, 0.85));
+  color: var(--cyan);
+  font-size: clamp(13px, 3.2vw, 16px);
+  font-weight: 800; letter-spacing: 0.06em;
+  box-shadow: 0 0 28px rgba(63, 224, 255, 0.35), inset 0 0 20px rgba(63, 224, 255, 0.15);
+  pointer-events: auto;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+#btnShear.cancel {
+  border-color: #ff7a7a;
+  color: #ffb0b0;
+  background: radial-gradient(circle at 40% 35%, rgba(255, 120, 120, 0.25), rgba(40, 12, 18, 0.88));
+  box-shadow: 0 0 20px rgba(255, 80, 80, 0.28);
+  font-size: clamp(12px, 3vw, 14px);
+  letter-spacing: 0.04em;
+}
+#btnShear:active { transform: scale(0.96); }
+#shearFx {
+  position: fixed; inset: 0; z-index: 2; pointer-events: none;
+}
+#shearFx[hidden] { display: none; }
+#shearVignette {
+  position: absolute; inset: 0;
+  box-shadow: inset 0 0 80px 24px rgba(63, 224, 255, 0.22);
+  border: 3px solid rgba(63, 224, 255, 0.18);
+}
+#shearPrompt {
+  position: absolute;
+  left: 50%; top: calc(max(4px, env(safe-area-inset-top)) + min(52px, 8vh) + 8px);
+  transform: translateX(-50%);
+  padding: 6px 14px;
+  border-radius: 999px;
+  background: rgba(8, 16, 26, 0.82);
+  border: 1px solid rgba(63, 224, 255, 0.45);
+  color: var(--cyan);
+  font-size: clamp(11px, 2.9vw, 13px);
+  font-weight: 600;
+  white-space: nowrap;
+  max-width: 92vw;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 .overlay {
   position: fixed; inset: 0; z-index: 10; display: flex; align-items: center; justify-content: center;
   background: rgba(4, 6, 10, 0.72); padding: 16px; overflow-y: auto;
@@ -93,30 +179,6 @@ canvas#game { position: fixed; inset: 0; width: 100%; height: 100%; display: blo
 .btn.danger { border-color: var(--crim); }
 #howTips { margin: 12px 0; padding-left: 18px; font-size: 0.88rem; line-height: 1.5; color: #b8c4d4; }
 .how-controls { list-style: none; margin-left: -18px; margin-bottom: 10px; color: var(--gold); font-size: 0.85rem; }
-#controlHint {
-  position: fixed; z-index: 6;
-  left: max(8px, env(safe-area-inset-left));
-  right: max(8px, env(safe-area-inset-right));
-  bottom: calc(max(10px, env(safe-area-inset-bottom)) + 70px);
-  max-width: min(420px, 96vw); margin: 0 auto;
-  padding: 8px 14px; text-align: center;
-  font-size: clamp(12px, 3.2vw, 14px); font-weight: 600; line-height: 1.35;
-  color: #e8f8ff;
-  background: rgba(8, 16, 28, 0.88);
-  border: 1px solid rgba(63, 224, 255, 0.45);
-  border-radius: 999px;
-  box-shadow: 0 4px 20px rgba(63, 224, 255, 0.12);
-  pointer-events: none;
-}
-#controlHint[hidden] { display: none; }
-#controlHint.compact {
-  font-size: clamp(10px, 2.6vw, 12px);
-  padding: 5px 12px;
-  opacity: 0.85;
-}
-@media (orientation: landscape) and (max-height: 500px) {
-  #controlHint { bottom: max(8px, env(safe-area-inset-bottom)); }
-}
 </style>
 </head>
 <body>
@@ -128,10 +190,20 @@ canvas#game { position: fixed; inset: 0; width: 100%; height: 100%; display: blo
   <button type="button" class="hud-btn" id="btnReset" aria-label="Reset Room"><svg viewBox="0 0 24 24"><path d="M12 5V1L7 6l5 5V7a5 5 0 11-5 5H5a7 7 0 107-7z"/></svg></button>
   <button type="button" class="hud-btn" id="btnMute" aria-label="Mute" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M3 10v4h4l5 5V5L7 10H3zm13.5 2a4.5 4.5 0 00-2.5-4v8a4.5 4.5 0 002.5-4z"/></svg></button>
 </header>
-<div id="controlHint" hidden aria-live="polite"></div>
 <div id="comms" hidden>
   <div class="badge" id="commsBadge">AI</div>
   <div><div id="commsWho">WARDEN-IX</div><div id="commsLine"></div></div>
+</div>
+<div id="shearFx" hidden>
+  <div id="shearVignette" aria-hidden="true"></div>
+  <p id="shearPrompt">Swipe across deck to slice</p>
+</div>
+<div id="touchUi" hidden>
+  <div id="stickZone" aria-label="Move">
+    <div id="stickBase"></div>
+    <div id="stickKnob"></div>
+  </div>
+  <button type="button" id="btnShear" aria-label="Slow-motion shear">SHEAR</button>
 </div>
 
 <div class="overlay" id="overlayTitle">
@@ -178,6 +250,6 @@ canvas#game { position: fixed; inset: 0; width: 100%; height: 100%; display: blo
   </div>
 </div>
 
-<script type="module" src="main.js?v=shear-ch1-2"></script>
+<script type="module" src="main.js?v=shear-ch1-3"></script>
 </body>
 </html>
