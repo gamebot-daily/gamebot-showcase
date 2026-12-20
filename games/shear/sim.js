@@ -466,7 +466,7 @@ export function createSim(audio) {
     state.slide.dist = clamped;
     state.slide.dragging = true;
     const axis = state.cut.slideAxis || cutSlideAxis(state.cut.dx, state.cut.dz);
-    let off = (side === 'A' ? -1 : 1) * slideWorldOffset(clamped);
+    let off = slideWorldOffset(clamped);
     for (const s of state.slabs) {
       const c = slabCenter(s);
       const sd = signedSide(c.x, c.z);
@@ -486,6 +486,10 @@ export function createSim(audio) {
   function signedSide(x, z) {
     if (!state.cut) return 0;
     return (x - state.cut.cx) * state.cut.nx + (z - state.cut.cz) * state.cut.nz;
+  }
+
+  function defaultSlideSide() {
+    return signedSide(state.kael.x, state.kael.z) > 0 ? 'B' : 'A';
   }
 
   function entityOnSlidingSide(ex, ez, side) {
@@ -959,6 +963,7 @@ export function createSim(audio) {
     cancelShearMode,
     cut,
     slide,
+    defaultSlideSide,
     snap,
     step,
     pause,
