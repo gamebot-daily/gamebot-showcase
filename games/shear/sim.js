@@ -8,6 +8,7 @@ const SLIDE_SNAP = 12;
 const SLIDE_DRAG_CLAMP = 28;
 const SLIDE_WORLD_MAX = 5.5;
 const CATWALK_ALIGN_TOL = 2.2;
+const ROOM3_DROP_SLIDE = 2.0;
 
 export function createSim(audio) {
   const state = {
@@ -65,9 +66,9 @@ export function createSim(audio) {
     state.snapAnim = 0;
     state.hitstop = 0;
     state.missiles = [];
-    state.turrets = state.roomData.turrets.map((t) => ({ ...t, alive: true, cd: 1.5 }));
-    state.mechs = state.roomData.mechs.map((m) => ({ ...m, alive: true, falling: false, fallZ: m.z }));
-    state.lasers = state.roomData.lasers.map((l) => ({ ...l, charge: 0, firing: false, sweepT: 0 }));
+    state.turrets = state.roomData.turrets.map((t) => ({ ...t, alive: true, cd: 4.2 }));
+    state.mechs = state.roomData.mechs.map((m) => ({ ...m, alive: true, falling: false, fallZ: m.z, _ox: m.x, _oz: m.z }));
+    state.lasers = state.roomData.lasers.map((l) => ({ ...l, charge: n === 3 ? 1.6 : 0, firing: false, sweepT: 0 }));
     state.slabs = state.roomData.slabs.map((s) => ({
       ...s,
       ox: s.x,
@@ -75,6 +76,14 @@ export function createSim(audio) {
       slideOff: 0,
       half: null,
     }));
+    if (n === 3 && state.roomData.elevator) {
+      const up = state.slabs.find((s) => s.id === 'upper');
+      if (up) {
+        state.roomData.elevator.lx = state.roomData.elevator.x - up.x;
+        state.roomData.elevator.lz = state.roomData.elevator.z - up.z;
+      }
+    }
+    state.kael.path = null;
     state.missileCd = 2;
     state.laserPhase = 0;
     state.salvoFired = false;
@@ -88,7 +97,7 @@ export function createSim(audio) {
     queueComms(ROOM_COMMS[n]);
     if (n === 3) state.salvoTimer = 0.8;
     else state.salvoTimer = -1;
-    state.spawnSafe = 1.25;
+    state.spawnSafe = 2.4;
     state.hurtCd = 0;
   }
 
@@ -140,20 +149,20 @@ export function createSim(audio) {
       if (!s.walk) continue;
       if (onSlab(x, z, s)) return true;
     }
+    if (state.room === 3 && state.roomData.reactorShaft) {
+      const rs = state.roomData.reactorShaft;
+      if (Math.abs(x - rs.x) < rs.w / 2 && Math.abs(z - rs.z) < rs.d / 2) return false;
+    }
     if (state.room === 2 && state.roomData.blastDoor && !state.doorOpen) {
       const d = state.roomData.blastDoor;
       if (z < d.z + d.h / 2 && z > d.z - 1 && Math.abs(x - d.x) < d.w / 2) return false;
     }
-    for (const ch of state.roomData.chasms || []) {
-      if (Math.abs(x - ch.x) < ch.w / 2 && Math.abs(z - ch.z) < ch.d / 2) return false;
-    }
     if (state.room === 3 && state.elevatorOpen && state.roomData.elevator) {
       const e = state.roomData.elevator;
-      if (Math.abs(x - e.x) < e.w / 2 + 0.2 && Math.abs(z - e.z) < e.d / 2 + 0.2) return true;
+      if (Math.abs(x - e.x) < e.w / 2 + 0.35 && Math.abs(z - e.z) < e.d / 2 + 0.35) return true;
     }
-    if (state.room === 3 && state.roomData.reactorShaft) {
-      const rs = state.roomData.reactorShaft;
-      if (Math.abs(x - rs.x) < rs.w / 2 && Math.abs(z - rs.z) < rs.d / 2) return false;
+    for (const ch of state.roomData.chasms || []) {
+      if (Math.abs(x - ch.x) < ch.w / 2 && Math.abs(z - ch.z) < ch.d / 2) return false;
     }
     return false;
   }
@@ -170,19 +179,71 @@ export function createSim(audio) {
 
   function clampSlabSlideOffset(s, axis, off) {
     let o = Math.max(-SLIDE_WORLD_MAX, Math.min(SLIDE_WORLD_MAX, off));
-    const base = axis === 'x' ? s.ox ?? s.x : s.oz ?? s.z;
+    const origin = axis === 'x' ? s.ox ?? s.x : s.oz ?? s.z;
     const cur = axis === 'x' ? s.x : s.z;
-    const minB = -11;
-    const maxB = 11;
+    let next = cur + o;
+    next = Math.max(origin - SLIDE_WORLD_MAX, Math.min(origin + SLIDE_WORLD_MAX, next));
+    const minB = axis === 'x' ? -11 : -10;
+    const maxB = axis === 'x' ? 11 : 10;
     const half = axis === 'x' ? s.w / 2 : s.d / 2;
-    if (cur + o - half < minB) o = minB + half - cur;
-    if (cur + o + half > maxB) o = maxB - half - cur;
-    if (state.room === 3 && s.id === 'upper' && axis === 'x') {
-      const e = state.roomData.elevator;
-      const minCx = e.x - s.w / 2 + 0.6;
-      if (s.x + o < minCx) o = minCx - s.x;
+    next = Math.max(minB + half, Math.min(maxB - half, next));
+    return next - cur;
+  }
+
+  function syncElevatorToUpper() {
+    if (state.room !== 3 || !state.roomData?.elevator) return;
+    const up = state.slabs.find((s) => s.id === 'upper');
+    const e = state.roomData.elevator;
+    if (!up) return;
+    const p = slabCenter(up);
+    e.x = p.x + (e.lx ?? 0);
+    e.z = p.z + (e.lz ?? 0);
+  }
+
+  function lineWalkable(x0, z0, x1, z1) {
+    const dist = Math.hypot(x1 - x0, z1 - z0);
+    const n = Math.max(2, Math.ceil(dist / 0.28));
+    for (let i = 0; i <= n; i++) {
+      const t = i / n;
+      if (!walkableAt(x0 + (x1 - x0) * t, z0 + (z1 - z0) * t)) return false;
     }
-    return Math.max(-SLIDE_WORLD_MAX, Math.min(SLIDE_WORLD_MAX, o));
+    return true;
+  }
+
+  function buildWalkPath(x1, z1) {
+    const k = state.kael;
+    if (lineWalkable(k.x, k.z, x1, z1)) return [{ x: x1, z: z1 }];
+    const nodes = [{ x: k.x, z: k.z }];
+    for (const s of state.slabs) {
+      if (!s.walk) continue;
+      const c = slabCenter(s);
+      nodes.push({ x: c.x, z: c.z });
+      nodes.push({ x: c.x, z: Math.max(c.z - s.d / 2 + 0.4, Math.min(c.z + s.d / 2 - 0.4, z1)) });
+      nodes.push({ x: Math.max(c.x - s.w / 2 + 0.4, Math.min(c.x + s.w / 2 - 0.4, x1)), z: c.z });
+    }
+    nodes.push({ x: x1, z: z1 });
+    const walkNodes = nodes.filter((p, i) => i === 0 || walkableAt(p.x, p.z));
+    const n = walkNodes.length;
+    const prev = new Array(n).fill(-1);
+    const seen = new Array(n).fill(false);
+    const q = [0];
+    seen[0] = true;
+    while (q.length) {
+      const i = q.shift();
+      if (i === n - 1) break;
+      for (let j = 1; j < n; j++) {
+        if (seen[j]) continue;
+        if (!lineWalkable(walkNodes[i].x, walkNodes[i].z, walkNodes[j].x, walkNodes[j].z)) continue;
+        seen[j] = true;
+        prev[j] = i;
+        q.push(j);
+      }
+    }
+    if (!seen[n - 1]) return [{ x: x1, z: z1 }];
+    const path = [];
+    for (let i = n - 1; i > 0; i = prev[i]) path.push(walkNodes[i]);
+    path.reverse();
+    return path;
   }
 
   function moveKael(x, z) {
@@ -193,8 +254,11 @@ export function createSim(audio) {
       x = goal.x;
       z = goal.z;
     }
-    state.kael.tx = x;
-    state.kael.tz = z;
+    const path = buildWalkPath(x, z);
+    state.kael.path = path;
+    const first = path[0] || { x, z };
+    state.kael.tx = first.x;
+    state.kael.tz = first.z;
     state.kael.moving = true;
   }
 
@@ -274,6 +338,7 @@ export function createSim(audio) {
     }
     const applied = state.slabs.find((s) => s.slideOff)?.slideOff ?? off;
     shiftEntitiesWithSlabs(side, applied, axis);
+    syncElevatorToUpper();
   }
 
   function signedSide(x, z) {
@@ -354,11 +419,20 @@ export function createSim(audio) {
   function checkHeavyEnforcerDrop() {
     if (state.room !== 3) return;
     const rs = state.roomData.reactorShaft;
+    const up = state.slabs.find((s) => s.id === 'upper');
+    if (!up || !rs) return;
+    const axis = Math.abs((up.x ?? 0) - (up.ox ?? up.x)) >= Math.abs((up.z ?? 0) - (up.oz ?? up.z)) ? 'x' : 'z';
+    const slid = axis === 'x' ? up.x - up.ox : up.z - up.oz;
+    const towardShaft = axis === 'x' ? Math.sign(rs.x - up.ox) : Math.sign(rs.z - up.oz);
+    if (Math.abs(slid) < ROOM3_DROP_SLIDE) return;
+    if (towardShaft !== 0 && Math.sign(slid) !== towardShaft) return;
     for (const m of state.mechs) {
       if (!m.heavy || !m.alive) continue;
       const inShaft =
-        Math.abs(m.x - rs.x) < rs.w / 2 - 0.2 && Math.abs(m.z - rs.z) < rs.d / 2 - 0.2;
-      if (inShaft || !walkableAt(m.x, m.z)) {
+        Math.abs(m.x - rs.x) < rs.w / 2 + 0.6 && Math.abs(m.z - rs.z) < rs.d / 2 + 0.6;
+      const closer =
+        Math.hypot(m.x - rs.x, m.z - rs.z) + 0.8 < Math.hypot((m._ox ?? m.x) - rs.x, (m._oz ?? m.z) - rs.z);
+      if (inShaft || closer || !walkableAt(m.x, m.z)) {
         dropHeavyIntoShaft(m);
       }
     }
@@ -370,9 +444,14 @@ export function createSim(audio) {
       else if (s.slideAxis === 'z') s.z += s.slideOff || 0;
       s.x = Math.max(-11 + s.w / 2, Math.min(11 - s.w / 2, s.x));
       s.z = Math.max(-10 + s.d / 2, Math.min(10 - s.d / 2, s.z));
+      if (state.room === 3) {
+        s.x = Math.max(s.ox - SLIDE_WORLD_MAX, Math.min(s.ox + SLIDE_WORLD_MAX, s.x));
+        s.z = Math.max(s.oz - SLIDE_WORLD_MAX, Math.min(s.oz + SLIDE_WORLD_MAX, s.z));
+      }
       s.slideOff = 0;
       s.slideAxis = null;
     }
+    syncElevatorToUpper();
     if (state.room === 1) {
       const cw = state.slabs.find((s) => s.bridge);
       const target = state.roomData.catwalkTarget;
@@ -500,6 +579,13 @@ export function createSim(audio) {
     const dz = k.tz - k.z;
     const d = Math.hypot(dx, dz);
     if (d < 0.15) {
+      if (k.path && k.path.length > 1) {
+        k.path.shift();
+        k.tx = k.path[0].x;
+        k.tz = k.path[0].z;
+        return;
+      }
+      k.path = null;
       k.moving = false;
       tryExit();
       return;
@@ -512,7 +598,15 @@ export function createSim(audio) {
       state.footCd = 0.28;
       if (audio) audio.footstep();
     }
-    if (!walkableAt(k.x, k.z) && !iFrameAfterSnap()) hurt();
+    if (!walkableAt(k.x, k.z) && !iFrameAfterSnap()) {
+      const goal = findNearestWalkable(k.x, k.z);
+      if (goal && state.room === 3 && state.elevatorOpen) {
+        k.x = goal.x;
+        k.z = goal.z;
+      } else {
+        hurt();
+      }
+    }
   }
 
   function updateMissiles(dt) {
@@ -661,6 +755,10 @@ export function createSim(audio) {
       mechs: state.mechs.filter((m) => m.alive).length,
       cleared: state.cleared,
       catwalkX: state.slabs.find((s) => s.bridge)?.x,
+      elevatorX: state.roomData?.elevator?.x,
+      elevatorZ: state.roomData?.elevator?.z,
+      upperX: state.slabs.find((s) => s.id === 'upper')?.x,
+      upperZ: state.slabs.find((s) => s.id === 'upper')?.z,
     };
   }
 
