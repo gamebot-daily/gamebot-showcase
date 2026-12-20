@@ -5,276 +5,116 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
-<meta name="theme-color" content="#0a0c12">
-<meta name="shear-version" content="shear-ch1-6">
-<title>SHEAR: Spire Escape</title>
+<meta name="theme-color" content="#070B12">
+<meta name="shear-version" content="shear-2d-1">
+<title>SHEAR</title>
 <link rel="icon" href="data:,">
 <style>
 :root {
-  --gun: #3a4350;
-  --steel: #7d8b9c;
-  --cyan: #3fe0ff;
-  --gold: #ffc857;
-  --green: #3dff9a;
-  --crim: #ff3b3b;
-  --glass: rgba(10, 14, 22, 0.78);
-  --line: rgba(255, 255, 255, 0.14);
-  --stick-size: clamp(112px, 28vw, 140px);
-  --shear-btn: clamp(84px, 22vw, 108px);
+  --void: #070b12;
+  --cyan: #00e5ff;
+  --gold: #ffd166;
+  --hud-bg: rgba(7, 11, 18, 0.82);
 }
 * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
 html, body {
-  width: 100%; height: 100%; overflow: hidden; background: #0a0c12;
+  width: 100%; height: 100%; overflow: hidden; background: var(--void);
   font-family: "Segoe UI", system-ui, sans-serif; color: #e8edf5;
   touch-action: none; user-select: none;
 }
-canvas#game { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; z-index: 0; }
-canvas#shearOverlay {
+canvas#game {
   position: fixed; inset: 0; width: 100%; height: 100%; display: block;
-  pointer-events: none; z-index: 3; touch-action: none;
+  touch-action: none; z-index: 0;
 }
 #hud {
   position: fixed; z-index: 5;
-  left: max(8px, env(safe-area-inset-left));
-  right: max(8px, env(safe-area-inset-right));
-  top: max(4px, env(safe-area-inset-top));
-  height: min(52px, 8vh);
+  left: 0; right: 0;
+  top: 0;
+  height: min(52px, 12vw);
   max-height: 52px;
+  padding: 4px 10px max(4px, env(safe-area-inset-top)) 10px;
   display: flex; align-items: center; gap: 8px;
-  padding: 4px 8px;
-  background: var(--glass); border: 1px solid var(--line); border-radius: 12px;
-  backdrop-filter: blur(12px);
+  background: var(--hud-bg);
+  border-bottom: 1px solid rgba(0, 229, 255, 0.12);
   pointer-events: auto;
 }
-@media (orientation: landscape) { #hud { height: 48px; max-height: 48px; } }
 #hud[hidden] { display: none !important; }
-#hudDeck { flex: 1 1 auto; font-size: clamp(11px, 2.8vw, 14px); white-space: nowrap; font-weight: 600; letter-spacing: 0.02em; }
-#pips { display: flex; gap: 6px; align-items: center; }
-.pip { width: 10px; height: 14px; border-radius: 3px; border: 1px solid var(--steel); background: transparent; }
-.pip.on { background: linear-gradient(180deg, var(--cyan), var(--gold)); box-shadow: 0 0 8px var(--cyan); }
+#hudScore {
+  flex: 1; font-size: 13px; font-weight: 700; letter-spacing: 0.06em;
+  font-variant-numeric: tabular-nums;
+}
+#multBadge {
+  min-width: 36px; padding: 4px 8px; text-align: center;
+  border: 1px solid var(--gold); color: var(--gold);
+  font-weight: 800; font-size: 13px; border-radius: 6px;
+  background: rgba(255, 209, 102, 0.08);
+}
+#shields { display: flex; gap: 5px; align-items: center; }
+.shield {
+  width: 22px; height: 26px;
+  border: 2px solid var(--cyan); border-radius: 4px 4px 8px 8px;
+  background: rgba(0, 229, 255, 0.15);
+  box-shadow: 0 0 8px rgba(0, 229, 255, 0.35);
+}
+.shield.off { opacity: 0.2; box-shadow: none; background: transparent; }
 .hud-btn {
-  width: 44px; height: 44px; min-width: 44px; border: 1px solid var(--line);
-  border-radius: 10px; background: rgba(58, 67, 80, 0.6); color: #fff;
+  width: 44px; height: 44px; min-width: 44px;
+  border: 1px solid rgba(255, 255, 255, 0.14); border-radius: 8px;
+  background: rgba(26, 38, 54, 0.7); color: #fff;
   display: flex; align-items: center; justify-content: center; cursor: pointer;
 }
-.hud-btn svg { width: 22px; height: 22px; fill: currentColor; }
-#comms {
-  position: fixed; z-index: 4;
-  left: max(8px, env(safe-area-inset-left));
-  right: max(8px, env(safe-area-inset-right));
-  top: calc(max(4px, env(safe-area-inset-top)) + min(52px, 8vh) + 6px);
-  max-width: 100%;
-  padding: 6px 10px; display: flex; gap: 8px; align-items: flex-start;
-  background: rgba(10, 14, 22, 0.62); border: 1px solid var(--line); border-radius: 10px;
-  backdrop-filter: blur(8px); pointer-events: none; font-size: 12px; line-height: 1.35;
-}
-#comms[hidden] { display: none; }
-.badge {
-  flex-shrink: 0; width: 28px; height: 28px; border-radius: 7px;
-  background: var(--gun); border: 1px solid var(--cyan); font-size: 8px;
-  display: flex; align-items: center; justify-content: center; text-align: center; font-weight: 700;
-}
-#commsWho { font-weight: 700; color: var(--cyan); font-size: 11px; }
-#commsLine { color: #c5d0e0; }
-#hudTip {
-  position: fixed; z-index: 4;
-  left: 50%;
-  transform: translateX(-50%);
-  top: calc(max(4px, env(safe-area-inset-top)) + min(52px, 8vh) + 8px);
-  padding: 6px 14px;
-  border-radius: 999px;
-  background: rgba(8, 16, 26, 0.82);
-  border: 1px solid rgba(255, 200, 87, 0.45);
-  color: var(--gold);
-  font-size: clamp(10px, 2.7vw, 12px);
-  font-weight: 600;
-  text-align: center;
-  max-width: min(92vw, 360px);
-  line-height: 1.3;
-  pointer-events: none;
-  backdrop-filter: blur(8px);
-}
-#hudTip[hidden] { display: none; }
-#touchUi {
-  position: fixed; inset: 0; z-index: 3; pointer-events: none;
-}
-#touchUi[hidden] { display: none; }
-#stickZone {
-  position: absolute;
-  left: max(14px, env(safe-area-inset-left));
-  bottom: max(18px, env(safe-area-inset-bottom));
-  width: calc(var(--stick-size) + 24px);
-  height: calc(var(--stick-size) + 24px);
-  pointer-events: auto;
-  touch-action: none;
-}
-#stickZone.dim { opacity: 0.45; }
-#stickBase {
-  position: absolute; left: 12px; bottom: 12px;
-  width: var(--stick-size); height: var(--stick-size); border-radius: 50%;
-  background: rgba(8, 18, 28, 0.45);
-  border: 2px solid rgba(63, 224, 255, 0.35);
-  box-shadow: inset 0 0 24px rgba(63, 224, 255, 0.12);
-}
-#stickKnob {
-  position: absolute; left: 12px; bottom: 12px;
-  width: calc(var(--stick-size) * 0.42); height: calc(var(--stick-size) * 0.42);
-  margin-left: calc(var(--stick-size) * 0.29); margin-bottom: calc(var(--stick-size) * 0.29);
-  border-radius: 50%;
-  background: radial-gradient(circle at 35% 30%, rgba(120, 240, 255, 0.9), rgba(30, 140, 180, 0.75));
-  border: 1px solid rgba(180, 245, 255, 0.5);
-  box-shadow: 0 0 14px rgba(63, 224, 255, 0.45);
-  transform: translate(0, 0);
-  will-change: transform;
-}
-#btnShear {
-  position: absolute;
-  right: max(14px, env(safe-area-inset-right));
-  bottom: max(20px, env(safe-area-inset-bottom));
-  width: var(--shear-btn); height: var(--shear-btn);
-  border-radius: 50%;
-  border: 2px solid var(--cyan);
-  background: radial-gradient(circle at 40% 35%, rgba(80, 220, 255, 0.35), rgba(10, 40, 55, 0.85));
-  color: var(--cyan);
-  font-size: clamp(13px, 3.2vw, 16px);
-  font-weight: 800; letter-spacing: 0.06em;
-  box-shadow: 0 0 28px rgba(63, 224, 255, 0.35), inset 0 0 20px rgba(63, 224, 255, 0.15);
-  pointer-events: auto;
-  cursor: pointer;
-  touch-action: manipulation;
-}
-#btnShear.cancel {
-  border-color: #ff7a7a;
-  color: #ffb0b0;
-  background: radial-gradient(circle at 40% 35%, rgba(255, 120, 120, 0.25), rgba(40, 12, 18, 0.88));
-  box-shadow: 0 0 20px rgba(255, 80, 80, 0.28);
-  font-size: clamp(12px, 3vw, 14px);
-  letter-spacing: 0.04em;
-}
-#btnShear:active { transform: scale(0.96); }
-#shearFx {
-  position: fixed; inset: 0; z-index: 2; pointer-events: none;
-}
-#shearFx[hidden] { display: none; }
-#shearVignette {
-  position: absolute; inset: 0;
-  box-shadow: inset 0 0 80px 24px rgba(63, 224, 255, 0.22);
-  border: 3px solid rgba(63, 224, 255, 0.18);
-}
-#shearPrompt {
-  position: absolute;
-  left: 50%; top: calc(max(4px, env(safe-area-inset-top)) + min(52px, 8vh) + 8px);
-  transform: translateX(-50%);
-  padding: 6px 14px;
-  border-radius: 999px;
-  background: rgba(8, 16, 26, 0.82);
-  border: 1px solid rgba(63, 224, 255, 0.45);
-  color: var(--cyan);
-  font-size: clamp(11px, 2.9vw, 13px);
-  font-weight: 600;
-  white-space: nowrap;
-  max-width: 92vw;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
+.hud-btn svg { width: 20px; height: 20px; fill: currentColor; }
 .overlay {
-  position: fixed; inset: 0; z-index: 10; display: flex; align-items: center; justify-content: center;
-  background: rgba(4, 6, 10, 0.72); padding: 16px; overflow-y: auto;
+  position: fixed; inset: 0; z-index: 10;
+  display: flex; align-items: center; justify-content: center;
+  background: rgba(4, 6, 10, 0.78); padding: 16px;
 }
 .overlay[hidden] { display: none; }
 .card {
-  width: min(340px, 92vw); max-height: 86vh; overflow-y: auto;
-  background: linear-gradient(165deg, #1a2230, #0e1218);
-  border: 1px solid var(--line); border-radius: 16px; padding: 22px 20px;
-  box-shadow: 0 20px 50px rgba(0,0,0,0.45);
+  width: min(340px, 92vw);
+  background: linear-gradient(165deg, #1a2636, #070b12);
+  border: 1px solid rgba(0, 229, 255, 0.2); border-radius: 16px;
+  padding: 24px 20px; text-align: center;
+  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.5);
 }
-.card h1 { font-size: 1.35rem; margin-bottom: 6px; color: var(--gold); }
-.card h2 { font-size: 1.1rem; margin-bottom: 10px; color: var(--cyan); }
-.card p { font-size: 0.92rem; line-height: 1.45; color: var(--steel); margin-bottom: 14px; }
-.card .sub { font-size: 0.8rem; color: #6a7a8c; margin-bottom: 12px; }
+.card h1 { font-size: 1.75rem; color: var(--gold); letter-spacing: 0.12em; margin-bottom: 8px; }
+.card p { font-size: 0.92rem; color: #8ba0b8; line-height: 1.45; margin-bottom: 16px; }
+.card .best { font-size: 0.85rem; color: var(--cyan); margin-bottom: 12px; }
 .btn {
-  display: block; width: 100%; min-height: 48px; margin-top: 10px;
-  border: 1px solid var(--line); border-radius: 12px;
-  background: linear-gradient(180deg, #3a4a5c, #2a3544); color: #fff;
-  font-size: 1rem; font-weight: 600; cursor: pointer;
+  display: block; width: 100%; min-height: 56px; margin-top: 10px;
+  border: 1px solid rgba(0, 229, 255, 0.35); border-radius: 12px;
+  background: linear-gradient(180deg, #1e4a5a, #0e2830); color: #fff;
+  font-size: 1.05rem; font-weight: 700; letter-spacing: 0.06em; cursor: pointer;
 }
-.btn.primary { background: linear-gradient(180deg, #2a7a8c, #1a4a58); border-color: var(--cyan); }
-.btn.danger { border-color: var(--crim); }
-#howTips { margin: 12px 0; padding-left: 18px; font-size: 0.88rem; line-height: 1.5; color: #b8c4d4; }
-.how-controls { list-style: none; margin-left: -18px; margin-bottom: 10px; color: var(--gold); font-size: 0.85rem; }
+.btn[hidden] { display: none !important; }
+#finalScore { font-size: 1.1rem; color: var(--gold); margin: 8px 0; }
 </style>
 </head>
 <body>
-<canvas id="game" aria-label="SHEAR gameplay"></canvas>
-<canvas id="shearOverlay" aria-hidden="true"></canvas>
+<canvas id="game" aria-label="SHEAR playfield"></canvas>
 <header id="hud" hidden>
-  <span id="hudDeck">Deck 01 · Room 1/3</span>
-  <div id="pips" aria-label="Suit integrity"></div>
+  <div id="hudScore">SCORE 00000</div>
+  <div id="multBadge" aria-label="Multiplier">x1</div>
+  <div id="shields" aria-label="Suit shields">
+    <div class="shield"></div>
+    <div class="shield"></div>
+    <div class="shield"></div>
+  </div>
   <button type="button" class="hud-btn" id="btnPause" aria-label="Pause"><svg viewBox="0 0 24 24"><path d="M6 5h4v14H6zm8 0h4v14h-4z"/></svg></button>
-  <button type="button" class="hud-btn" id="btnReset" aria-label="Reset Room"><svg viewBox="0 0 24 24"><path d="M12 5V1L7 6l5 5V7a5 5 0 11-5 5H5a7 7 0 107-7z"/></svg></button>
   <button type="button" class="hud-btn" id="btnMute" aria-label="Mute" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M3 10v4h4l5 5V5L7 10H3zm13.5 2a4.5 4.5 0 00-2.5-4v8a4.5 4.5 0 002.5-4z"/></svg></button>
 </header>
-<p id="hudTip" hidden>Chasm ahead: tap SHEAR and slide the catwalk left to cross</p>
-<div id="comms" hidden>
-  <div class="badge" id="commsBadge">AI</div>
-  <div><div id="commsWho">WARDEN-IX</div><div id="commsLine"></div></div>
-</div>
-<div id="shearFx" hidden>
-  <div id="shearVignette" aria-hidden="true"></div>
-  <p id="shearPrompt">Swipe across deck to slice</p>
-</div>
-<div id="touchUi" hidden>
-  <div id="stickZone" aria-label="Move">
-    <div id="stickBase"></div>
-    <div id="stickKnob"></div>
-  </div>
-  <button type="button" id="btnShear" aria-label="Slow-motion shear">SHEAR</button>
-</div>
 
-<div class="overlay" id="overlayTitle">
+<div class="overlay" id="overlay">
   <div class="card">
-    <p class="sub">Chapter 1 · Deck 01: Reactor Breach</p>
-    <h1>SHEAR: Spire Escape</h1>
-    <p>You are <strong>Kael</strong>, rogue Rift-Cutter. Steal the Shear Blade, slice dimensional deck plates, and breach <strong>The Spire</strong> while WARDEN-IX hunts you across three reactor rooms.</p>
-    <button type="button" class="btn primary" id="btnStart">Enter The Spire</button>
+    <h1>SHEAR</h1>
+    <p id="overlayCue">Swipe &amp; drag left or right to slide the deck</p>
+    <p class="best" id="overlayBest" hidden></p>
+    <p id="finalScore" hidden></p>
+    <button type="button" class="btn" id="btnStart">PLAY</button>
+    <button type="button" class="btn" id="btnRetry" hidden>RETRY</button>
   </div>
 </div>
 
-<div class="overlay" id="overlayPause" hidden>
-  <div class="card">
-    <h2>Paused</h2>
-    <button type="button" class="btn primary" id="btnResume">Resume</button>
-    <button type="button" class="btn" id="btnHow">How to Play</button>
-    <button type="button" class="btn" id="btnRestartRoom">Restart Room</button>
-    <button type="button" class="btn" id="btnBackTitle">Back to Title</button>
-  </div>
-</div>
-
-<div class="overlay" id="overlayHow" hidden>
-  <div class="card">
-    <h2>How to Play</h2>
-    <ul id="howTips"></ul>
-    <button type="button" class="btn" id="btnHowBack">Back</button>
-  </div>
-</div>
-
-<div class="overlay" id="overlayDowned" hidden>
-  <div class="card">
-    <h2>Suit Breach</h2>
-    <p>Kael's suit integrity failed. The Spire claims another ghost.</p>
-    <button type="button" class="btn primary" id="btnRetry">Restart Room</button>
-    <button type="button" class="btn" id="btnDownedTitle">Back to Title</button>
-  </div>
-</div>
-
-<div class="overlay" id="overlayCleared" hidden>
-  <div class="card">
-    <h2>Chapter 1 Cleared</h2>
-    <p>Deck 01 is breached. The Elevator Lift descends toward Deck 02 — but WARDEN-IX is already sealing the shaft above you.</p>
-    <button type="button" class="btn primary" id="btnCleared">Title</button>
-  </div>
-</div>
-
-<script type="module" src="main.js?v=shear-ch1-6"></script>
+<script type="module" src="main.js?v=shear-2d-1"></script>
 </body>
 </html>
