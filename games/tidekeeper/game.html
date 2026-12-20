@@ -6,7 +6,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="theme-color" content="#1a3c52">
-<meta name="tk-version" content="tk-armada11">
+<meta name="tk-version" content="tk-armada12">
 <title>Tidekeeper</title>
 <link rel="icon" href="data:,">
 <style>
@@ -132,6 +132,109 @@ canvas#view { position: fixed; inset: 0; width: 100%; height: 100%; display: blo
 #home, #homeArmada {
   width: 44px; min-width: 44px; height: 44px; min-height: 44px; padding: 0;
   font-size: 12px; letter-spacing: 0; display: grid; place-items: center;
+  color: #f0f7fa;
+}
+#home svg, #homeArmada svg { width: 16px; height: 16px; display: block; fill: #f0f7fa; }
+#top.dimmed { opacity: 0.42; }
+#pauseOverlay {
+  position: fixed; inset: 0; z-index: 9;
+  display: flex; align-items: center; justify-content: center;
+  padding:
+    max(12px, env(safe-area-inset-top))
+    max(12px, env(safe-area-inset-right))
+    max(12px, env(safe-area-inset-bottom))
+    max(12px, env(safe-area-inset-left));
+  background: rgba(6, 12, 18, 0.55);
+  overflow: hidden;
+}
+#pauseOverlay[hidden], #tipsOverlay[hidden] { display: none; }
+#pauseCard, #tipsCard {
+  width: min(380px, 100%);
+  border-radius: 22px;
+  padding: 20px 20px 20px;
+  background: rgba(13, 24, 36, 0.86);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  backdrop-filter: blur(18px);
+  text-align: center;
+}
+#pauseCard { max-height: none; overflow: visible; }
+#tipsCard { overflow: hidden; }
+#tipsCard { max-height: calc(100dvh - 32px); }
+#tipsOverlay {
+  position: fixed; inset: 0; z-index: 9;
+  display: flex; align-items: center; justify-content: center;
+  padding:
+    max(12px, env(safe-area-inset-top))
+    max(12px, env(safe-area-inset-right))
+    max(12px, env(safe-area-inset-bottom))
+    max(12px, env(safe-area-inset-left));
+  background: rgba(6, 12, 18, 0.55);
+  overflow: hidden;
+}
+.pauseKicker { font-size: 11px; font-weight: 750; letter-spacing: 0.1em; text-transform: uppercase; color: var(--muted); }
+#pauseCard h2, #tipsCard h2 { font-size: 26px; letter-spacing: -0.03em; margin: 6px 0 4px; font-weight: 720; }
+#pauseSub, #tipsGoal { font-size: 14px; color: #f3dfa2; margin-bottom: 12px; line-height: 1.35; }
+.pauseBtns { display: flex; flex-direction: column; gap: 8px; margin-top: 4px; }
+.pauseBtn {
+  width: 100%; min-height: 48px; height: 48px; border-radius: 999px;
+  font-size: 15px; font-weight: 720; border: 1px solid var(--line); cursor: pointer;
+}
+.pauseBtn.primary { background: rgba(228, 247, 239, 0.96); color: #173028; border-color: transparent; }
+.pauseBtn.cyan { background: rgba(150, 226, 255, 0.95); color: #06283a; border-color: transparent; }
+.pauseBtn.glass { background: rgba(255, 255, 255, 0.08); color: var(--ink); }
+.pauseBtn.outline { background: transparent; color: #96e2ff; border-color: rgba(150, 226, 255, 0.55); }
+#pauseTow[hidden] { display: none; }
+.pauseSound {
+  display: flex; align-items: center; justify-content: space-between;
+  margin-top: 10px; padding: 8px 12px; border-radius: 12px;
+  background: rgba(255, 255, 255, 0.06); font-size: 13px; color: var(--muted);
+}
+.pauseSound button {
+  min-height: 36px; padding: 0 14px; border-radius: 999px;
+  border: 1px solid var(--line); background: rgba(255,255,255,0.08);
+  color: var(--ink); font: inherit; font-weight: 650; cursor: pointer;
+}
+#tipsBody { text-align: left; }
+.tipsLayout { display: flex; flex-direction: column; gap: 10px; }
+.tipMechs { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-start; }
+.tipPill {
+  font-size: 10px; font-weight: 750; letter-spacing: 0.06em; text-transform: uppercase;
+  padding: 4px 8px; border-radius: 999px; border: 1px solid rgba(150, 226, 255, 0.45);
+  color: #b7e8ff;
+}
+.tipPill.cream { border-color: rgba(243, 223, 162, 0.5); color: #f3dfa2; }
+.tipPill.mint { border-color: rgba(142, 240, 200, 0.45); color: #9af0d0; }
+.tipControls {
+  font-size: 12px; line-height: 1.35; color: var(--muted);
+  padding: 8px 10px; border-radius: 12px; background: rgba(255, 255, 255, 0.06);
+}
+.tipList { list-style: none; display: flex; flex-direction: column; gap: 8px; margin: 0; padding: 0; }
+.tipList li {
+  display: grid; grid-template-columns: 26px 1fr; gap: 8px; align-items: start;
+  font-size: 13px; line-height: 1.35; color: var(--ink);
+}
+.tipNum {
+  width: 22px; height: 22px; border-radius: 8px; display: grid; place-items: center;
+  background: rgba(243, 223, 162, 0.18); color: #f3dfa2; font-size: 12px; font-weight: 780;
+}
+@media (max-height: 460px) {
+  #pauseCard, #tipsCard { padding: 14px 18px 18px; }
+  #pauseCard { max-height: none; }
+  #tipsCard { max-height: min(calc(100dvh - 16px), 370px); }
+  #pauseCard h2 { font-size: 20px; margin: 2px 0; }
+  #pauseSub { font-size: 12px; margin-bottom: 6px; }
+  .pauseBtns { gap: 6px; }
+  .pauseBtn { min-height: 44px; height: 44px; font-size: 14px; }
+  .pauseSound { margin-top: 6px; padding: 6px 10px; }
+  .pauseKicker { margin-bottom: 0; }
+  #tipsCard .tipsLayout { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 12px; align-items: start; }
+  #tipsCard .tipsColRight { display: flex; flex-direction: column; gap: 8px; }
+  #tipsCard h2 { font-size: 18px; margin: 0 0 4px; text-align: left; }
+  #tipsGoal { font-size: 11px; margin-bottom: 4px; text-align: left; line-height: 1.25; }
+  #tipsCard .tipList li { font-size: 11px; line-height: 1.28; }
+  #tipsCard .tipControls { font-size: 10px; padding: 6px 8px; line-height: 1.25; }
+  #tipsCard .tipPill { font-size: 9px; padding: 3px 6px; }
+  #tipsCard .pauseBtns { gap: 4px; }
 }
 #minimap {
   position: fixed; z-index: 5;
@@ -362,16 +465,16 @@ body.heist #yard { bottom: calc(env(safe-area-inset-bottom) + 76px); }
 #modeMenu h2 { font-size: 24px; letter-spacing: -0.03em; margin: 4px 0 8px; font-weight: 720; }
 #modeMenu p { font-size: 14px; color: var(--muted); margin-bottom: 14px; line-height: 1.4; }
 .modeBtns { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.modeBtns #heistMode { grid-column: 1 / -1; }
 .modeBtn {
   width: 100%; min-height: 48px; height: 48px; flex: 0 0 auto; border-radius: 999px; font-size: 15px; font-weight: 720;
   border: 1px solid var(--line); cursor: pointer; color: var(--ink); background: rgba(255,255,255,0.08);
 }
 #heistMode { background: rgba(232, 255, 244, 0.94); color: #173028; border-color: transparent; }
-#endlessModeBtn { background: rgba(150,226,255,0.94); color: #06283a; border-color: transparent; }
-#armadaMode, #armadaL2ModeBtn, #armadaL3ModeBtn, #armadaL4ModeBtn, #armadaL5ModeBtn, #armadaL6ModeBtn, #armadaL7ModeBtn, #armadaL8ModeBtn { background: rgba(255, 232, 170, 0.92); color: #3a2808; border-color: transparent; }
-/* Ten mode buttons fit portrait and landscape phones. Tap targets stay at least 44px. */
+#armadaMode, #armadaL2ModeBtn, #armadaL3ModeBtn, #armadaL4ModeBtn, #armadaL5ModeBtn, #armadaL6ModeBtn, #armadaL7ModeBtn, #armadaL8ModeBtn, #endlessModeBtn { background: rgba(255, 232, 170, 0.92); color: #3a2808; border-color: transparent; }
+#endlessModeBtn { grid-column: 1 / -1; }
+/* Nine mode buttons fit portrait and landscape phones. Tap targets stay at least 44px. */
 @media (max-height: 460px) {
-  #heistMode, #endlessModeBtn { grid-column: span 2; }
   #modeMenu {
     padding:
       max(8px, env(safe-area-inset-top))
@@ -435,7 +538,6 @@ body.armada #hudMain, body.armada #hudSub { display: none !important; }
 }
 /* Tide phase rides on the gun line. Keep it one row on a 360px phone. */
 #armadaGuns.tidal { font-size: clamp(11px, 2.05vw, 12px); letter-spacing: -0.05em; }
-#armadaGuns.endless { font-size: clamp(11px, 2.05vw, 12px); letter-spacing: -0.05em; }
 @media (max-width: 400px) {
   #armadaHud { gap: 3px; }
   #armadaCount { padding: 0 2px; }
@@ -446,6 +548,7 @@ body.armada #hudMain, body.armada #hudSub { display: none !important; }
 #armadaHud .armada-tools { flex: 0 0 auto; margin-left: auto; gap: 4px; }
 #victory[hidden] { display: none; }
 #victory .sheet { width: min(380px, 100%); text-align: center; padding: 22px 18px 16px; }
+#victory.endlessOver .sheet { display: flex; flex-direction: column; }
 #victory .kicker { font-size: 12px; font-weight: 750; letter-spacing: 0.12em; text-transform: uppercase; color: var(--muted); }
 #victory h2 { font-size: 28px; letter-spacing: -0.03em; margin: 6px 0 8px; font-weight: 720; }
 #victoryTides { font-size: 16px; margin-bottom: 4px; }
@@ -462,7 +565,6 @@ body.armada #hudMain, body.armada #hudSub { display: none !important; }
 #again {
   background: rgba(232, 255, 244, 0.95); color: #173028; border-color: transparent;
 }
-#victory.endlessOver .sheet { display: flex; flex-direction: column; }
 </style>
 </head>
 <body>
@@ -475,7 +577,6 @@ body.armada #hudMain, body.armada #hudSub { display: none !important; }
     <p>Sea-Chain Heist or Echo Armada — same bay, different fight.</p>
     <div class="modeBtns">
       <button id="heistMode" class="modeBtn" type="button">Heist</button>
-      <button id="endlessModeBtn" class="modeBtn" type="button">Endless</button>
       <button id="armadaMode" class="modeBtn" type="button">Armada</button>
       <button id="armadaL2ModeBtn" class="modeBtn" type="button">Armada · Level 2</button>
       <button id="armadaL3ModeBtn" class="modeBtn" type="button">Armada · Level 3</button>
@@ -484,6 +585,7 @@ body.armada #hudMain, body.armada #hudSub { display: none !important; }
       <button id="armadaL6ModeBtn" class="modeBtn" type="button">Armada · Level 6</button>
       <button id="armadaL7ModeBtn" class="modeBtn" type="button">Armada · Level 7</button>
       <button id="armadaL8ModeBtn" class="modeBtn" type="button">Armada · Level 8</button>
+      <button id="endlessModeBtn" class="modeBtn" type="button">Endless</button>
     </div>
   </div>
 </div>
@@ -532,7 +634,7 @@ body.armada #hudMain, body.armada #hudSub { display: none !important; }
         <button class="tool" id="mute" type="button" aria-label="Sound" aria-pressed="false">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 10h3.2L12 6.2v11.6L7.2 14H4v-4z"/><path d="M15.5 9.2a3.6 3.6 0 0 1 0 5.6M17.8 7a6.2 6.2 0 0 1 0 10"/></svg>
         </button>
-        <button id="home" type="button">Port</button>
+        <button id="home" type="button" aria-label="Pause"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="5" width="4.5" height="14" rx="1.2"/><rect x="13.5" y="5" width="4.5" height="14" rx="1.2"/></svg></button>
       </div>
     </div>
     <div class="hud-row" id="armadaHud" hidden>
@@ -547,7 +649,7 @@ body.armada #hudMain, body.armada #hudSub { display: none !important; }
         <button class="tool" id="muteArmada" type="button" aria-label="Sound" aria-pressed="false">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 10h3.2L12 6.2v11.6L7.2 14H4v-4z"/><path d="M15.5 9.2a3.6 3.6 0 0 1 0 5.6M17.8 7a6.2 6.2 0 0 1 0 10"/></svg>
         </button>
-        <button id="homeArmada" type="button">Port</button>
+        <button id="homeArmada" type="button" aria-label="Pause"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="5" width="4.5" height="14" rx="1.2"/><rect x="13.5" y="5" width="4.5" height="14" rx="1.2"/></svg></button>
       </div>
     </div>
   </div>
@@ -590,6 +692,46 @@ body.armada #hudMain, body.armada #hudSub { display: none !important; }
     <button id="reset" type="button">Reset voyage</button>
   </div>
 </div>
+<div id="pauseOverlay" hidden>
+  <div id="pauseCard" class="sheet" role="dialog" aria-label="Paused">
+    <p class="pauseKicker" id="pauseKicker">ECHO ARMADA · LEVEL 1</p>
+    <h2>Paused</h2>
+    <p id="pauseSub">Harbor Shallows</p>
+    <div class="pauseBtns">
+      <button id="pauseTow" class="pauseBtn outline" type="button" hidden>Tow home</button>
+      <button id="pauseResume" class="pauseBtn primary" type="button">Resume</button>
+      <button id="pauseHow" class="pauseBtn cyan" type="button">How to Play</button>
+      <button id="pauseRestart" class="pauseBtn glass" type="button">Restart</button>
+      <button id="pauseMenu" class="pauseBtn glass" type="button">Back to Menu</button>
+    </div>
+    <div class="pauseSound">
+      <span>Sound</span>
+      <button id="pauseMute" type="button">On</button>
+    </div>
+  </div>
+</div>
+<div id="tipsOverlay" hidden>
+  <div id="tipsCard" class="sheet" role="dialog" aria-label="How to play">
+    <p class="pauseKicker" id="tipsKicker">ECHO ARMADA · HOW TO PLAY</p>
+    <div id="tipsBody">
+      <div class="tipsLayout">
+        <div class="tipsColLeft">
+          <h2 id="tipsTitle">Level 1 · Harbor Shallows</h2>
+          <p id="tipsGoal"></p>
+          <div class="tipMechs" id="tipsMechs"></div>
+          <p class="tipControls" id="tipsControls"></p>
+        </div>
+        <div class="tipsColRight">
+          <ol class="tipList" id="tipsList"></ol>
+          <div class="pauseBtns" id="tipsBtns">
+            <button id="tipsPrimary" class="pauseBtn primary" type="button">Back</button>
+            <button id="tipsSecondary" class="pauseBtn glass" type="button" hidden>Back to Menu</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
 <div id="victory" hidden>
   <div class="sheet" role="dialog" aria-label="Victory">
     <p class="kicker" id="victoryKicker">Harbor Vault</p>
@@ -607,14 +749,14 @@ window.addEventListener('error', function (e) {
   b.textContent = 'The bay failed to start. ' + (e.message || '');
 });
 </script>
-<script src="sim.js?v=tk-armada11"></script>
-<script src="levels.js?v=tk-armada11"></script>
-<script src="sail.js?v=tk-armada11"></script>
-<script src="loop.js?v=tk-armada11"></script>
-<script src="armada.js?v=tk-armada11"></script>
+<script src="sim.js?v=tk-armada12"></script>
+<script src="levels.js?v=tk-armada12"></script>
+<script src="sail.js?v=tk-armada12"></script>
+<script src="loop.js?v=tk-armada12"></script>
+<script src="armada.js?v=tk-armada12"></script>
 <script type="importmap">
-{ "imports": { "three": "./vendor/three.module.min.js?v=tk-armada11" } }
+{ "imports": { "three": "./vendor/three.module.min.js?v=tk-armada12" } }
 </script>
-<script type="module" src="main.js?v=tk-armada11"></script>
+<script type="module" src="main.js?v=tk-armada12"></script>
 </body>
 </html>

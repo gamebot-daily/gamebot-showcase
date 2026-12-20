@@ -73,6 +73,7 @@ function finish(def,M){
     sunHi:def.sunHi,
     heist:def.heist||null,
     armada:def.armada||null,
+    tips:def.tips||null,
     arches:def.arches||null,
     cols:C,rows:R,
     islands:def.islands||0
@@ -187,7 +188,16 @@ function lumen(){
       patrols:[
         {x:40,z:100,x2:46,z2:68},
         {x:150,z:128,x2:162,z2:78}
-      ]
+      ],
+      tips:{
+        mechanics:['Crank Buoy','Sea-Chain Gate','Echo Tides'],
+        controls:'Drag or WASD to sail · Surge to boost · Next Tide banks your route',
+        bullets:[
+          'Park on the crank buoy to open the sea-chain gate, then sail through to the vault.',
+          'Tap Next Tide to bank your route as a golden Echo; leave an Echo on the crank while you take the vault.',
+          'You have 4 tides. Redo retries the current tide; fewer tides earns a better star.'
+        ]
+      }
     },
     armada:{
       period:20,
@@ -202,7 +212,16 @@ function lumen(){
         {band:2,x:146,z:118,x2:142,z2:84,sx:146,sz:112},
         {band:3,x:68,z:66,x2:64,z2:44,sx:68,sz:58},
         {band:3,x:122,z:64,x2:126,z2:42,sx:122,sz:56}
-      ]
+      ],
+      tips:{
+        mechanics:['Auto-Broadside','20s Loops','Echo Wakes'],
+        controls:'Drag or WASD to sail · Auto-broadside on flanks · Surge to boost',
+        bullets:[
+          'Sail alongside gunboats: your cannons fire automatically from the port and starboard flanks.',
+          'Every 20s your route becomes a golden Echo that replays and fights with you, up to 8.',
+          'Ride a fresh Echo wake for a speed boost. Sink all 5 gunboats to win.'
+        ]
+      }
     },
     base:5.85,Am:1.35,As:0,moon:0,sun:0.24,par:0,draft:1.08,
     sail:true,tideMid:5.85,tideAmp:1.35,tidePeriod:52,tideLead:2,portRadius:6,
@@ -581,7 +600,16 @@ function ironStrait(){
         {band:2,hp:72,x:154,z:108,x2:150,z2:76,sx:152,sz:98},
         {band:3,hp:96,x:56,z:56,x2:64,z2:38,sx:58,sz:48},
         {band:3,hp:96,x:130,z:56,x2:122,z2:38,sx:128,sz:48}
-      ]
+      ],
+      tips:{
+        mechanics:['Auto-Broadside','Echo Wakes','Twin Islands'],
+        controls:'Drag or WASD to sail · Auto-broadside on flanks · Surge to boost',
+        bullets:[
+          'Seven gunboats hold three channels split by two stone islands.',
+          'Ride the center strait on an Echo wake and use the islands as cover when heavy gunboats push south.',
+          'Band 2 and 3 gunboats wake when you or an Echo come within 40, so pick your route.'
+        ]
+      }
     },
     base:5.85,Am:1.35,As:0,moon:0,sun:0.72,par:0,draft:1.08,
     sail:true,tideMid:5.85,tideAmp:1.35,tidePeriod:52,tideLead:2,portRadius:6,
@@ -706,7 +734,16 @@ function beaconShoals(){
         {band:3,hp:96,x:44,z:58,x2:54,z2:40,sx:46,sz:50},
         {band:3,hp:96,x:86,z:52,x2:102,z2:38,sx:94,sz:44},
         {band:3,hp:96,x:142,z:58,x2:132,z2:40,sx:140,sz:50}
-      ]
+      ],
+      tips:{
+        mechanics:['Boost Ram','Signal Beacons','Echo Wakes'],
+        controls:'Drag or WASD to sail · Auto-broadside on flanks · Surge to boost · Ride an Echo wake to Boost Ram',
+        bullets:[
+          'Boost Ram unlocks here: while riding an Echo wake, Surge into a gunboat or beacon to ram it (48 damage).',
+          'Two signal beacons sit in the side coves and heal surviving gunboats each new loop.',
+          'Lay an Echo into a cove, ride its wake, and Boost Ram the beacon.'
+        ]
+      }
     },
     base:5.85,Am:1.35,As:0,moon:0,sun:0.24,par:0,draft:1.08,
     sail:true,tideMid:5.85,tideAmp:1.35,tidePeriod:52,tideLead:2,portRadius:6,
@@ -822,7 +859,16 @@ function tidewallCauseway(){
         {band:3,hp:96,x:86,z:68,x2:102,z2:50,sx:94,sz:60},
         {band:3,hp:96,x:132,z:52,x2:122,z2:38,sx:130,sz:46},
         {band:3,hp:96,x:90,z:36,x2:98,z2:30,sx:94,sz:34}
-      ]
+      ],
+      tips:{
+        mechanics:['Tidal Causeway','Boost Ram','Signal Beacons'],
+        controls:'Drag or WASD to sail · Auto-broadside on flanks · Surge to boost · Ride an Echo wake to Boost Ram',
+        bullets:[
+          'The center causeway is blocked at low water and opens as a shortcut at high tide.',
+          'Flank through the outer channels at low water, then Boost Ram through the center when it floods.',
+          'Watch the "Causeway open!" / "Causeway closing" toasts and the tide on the gun line.'
+        ]
+      }
     },
     /* Tide phase is sin(2πt/40 - π/2), low at t=0. Passable while L>6.53,
        absolute t mod 40 in (13.11, 26.89). tideLead 30 parks that window
@@ -928,7 +974,16 @@ function ironcladAtoll(){
         {band:3,hp:108,armored:true,x:108,z:72,x2:96,z2:62,sx:104,sz:68},
         {band:3,hp:108,armored:true,x:44,z:42,x2:62,z2:34,sx:50,sz:38},
         {band:3,hp:108,armored:true,x:136,z:42,x2:118,z2:34,sx:130,sz:38}
-      ]
+      ],
+      tips:{
+        mechanics:['Boost Ram','Ironclad Armor','Signal Beacons'],
+        controls:'Drag or WASD to sail · Auto-broadside on flanks · Surge to boost · Ride an Echo wake to Boost Ram',
+        bullets:[
+          'Plated Ironclads take half broadside damage until a Boost Ram cracks their armor for 7s.',
+          'Ride an Echo wake, Surge into an Ironclad, then let your Echoes finish it while cracked.',
+          'Shatter the two side beacons so they stop healing the fleet.'
+        ]
+      }
     },
     base:5.85,Am:1.35,As:0,moon:0,sun:0.92,par:0,draft:1.08,
     sail:true,tideMid:5.85,tideAmp:1.35,tidePeriod:52,tideLead:2,portRadius:6,
@@ -1011,7 +1066,16 @@ function twinSluices(){
         {band:3,hp:108,armored:true,x:166,z:64,x2:166,z2:40,sx:166,sz:52},
         {band:3,hp:108,armored:true,x:60,z:30,x2:78,z2:30,sx:68,sz:30},
         {band:3,hp:108,armored:true,x:120,z:30,x2:102,z2:30,sx:112,sz:30}
-      ]
+      ],
+      tips:{
+        mechanics:['Twin Sluices','Tide Timing','Ironclads'],
+        controls:'Drag or WASD to sail · Auto-broadside on flanks · Surge to boost · Ride an Echo wake to Boost Ram',
+        bullets:[
+          'Low tide closes both sluices: flank through the outer channels.',
+          'High tide opens both sluices into the north basin guarded by Ironclads.',
+          'Crack Ironclads with Boost Ram before your broadsides and Echoes strike.'
+        ]
+      }
     },
     base:5.85,Am:1.45,As:0,moon:0,sun:0.46,par:0,draft:1.08,
     sail:true,tideMid:5.85,tideAmp:1.45,tidePeriod:40,tideLead:30,portRadius:6,
@@ -1094,7 +1158,16 @@ function lanternLabyrinth(){
         {band:2,hp:108,armored:true,x:60,z:66,x2:76,z2:66,sx:68,sz:66},
         {band:2,hp:108,armored:true,x:104,z:66,x2:120,z2:66,sx:112,sz:66},
         {band:3,hp:108,armored:true,x:80,z:30,x2:100,z2:30,sx:90,sz:30}
-      ]
+      ],
+      tips:{
+        mechanics:['Island Maze','Ironclads','Three Beacons'],
+        controls:'Drag or WASD to sail · Auto-broadside on flanks · Surge to boost · Ride an Echo wake to Boost Ram',
+        bullets:[
+          'Three beacons hide among winding channels; shatter all three and sink the fleet.',
+          'Use island cover to flank Ironclads, then Boost Ram to crack their armor.',
+          'Five Ironclads patrol here, so plan each loop\'s route before the 20s clock ends.'
+        ]
+      }
     },
     base:5.85,Am:1.35,As:0,moon:0,sun:0.92,par:0,draft:1.08,
     sail:true,tideMid:5.85,tideAmp:1.35,tidePeriod:52,tideLead:2,portRadius:6,
@@ -1174,7 +1247,16 @@ function dreadnoughtReach(){
         {band:3,hp:108,armored:true,x:140,z:62,x2:140,z2:44,sx:140,sz:54},
         {band:3,hp:108,armored:true,x:56,z:32,x2:70,z2:26,sx:62,sz:30},
         {band:3,hp:108,armored:true,x:124,z:32,x2:110,z2:26,sx:118,sz:30}
-      ]
+      ],
+      tips:{
+        mechanics:['Tidal Sandbar','Ironclads','Three Beacons'],
+        controls:'Drag or WASD to sail · Auto-broadside on flanks · Surge to boost · Ride an Echo wake to Boost Ram',
+        bullets:[
+          'Six Plated Ironclads guard twin bastions; crack each with Boost Ram first.',
+          'Flank the bastions at low tide, or cross the center sandbar at high tide.',
+          'Shatter all three beacons. This reach keeps up to 10 Echoes.'
+        ]
+      }
     },
     base:5.85,Am:1.45,As:0,moon:0,sun:0.7,par:0,draft:1.08,
     sail:true,tideMid:5.85,tideAmp:1.45,tidePeriod:40,tideLead:30,portRadius:6,
@@ -1245,6 +1327,15 @@ function endlessArena(){
     islands:4,
     goal:'Survive the waves and beat your best score',
     hint:'Clear every gunboat and beacon to start the next wave. Ride Echo wakes and Boost Ram Ironclads to crack their armor.',
+    tips:{
+      mechanics:['Boost Ram','Wave Heal +25','Keep Echoes'],
+      controls:'Drag or WASD to sail · Auto-broadside on flanks · Surge to boost · Ride an Echo wake to Boost Ram',
+      bullets:[
+        'Clear every active gunboat and beacon to start the next wave: +500 x wave and +25 hull (max 100).',
+        'Ironclads appear from Wave 1; Boost Ram them on an Echo wake to crack their armor.',
+        'Echoes carry over between waves, up to 10. The run ends when your hull hits 0.'
+      ]
+    },
     armada:{
       endless:true,
       levelNum:0,

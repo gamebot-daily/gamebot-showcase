@@ -1,6 +1,6 @@
 /* Tidekeeper sailing. sim.js holds the tide plane, scene.js draws the bay,
    sail.js drives the boat, the hold, and the yard. */
-import { createView } from './scene.js?v=tk-armada11';
+import { createView } from './scene.js?v=tk-armada12';
 
 const core = window.TKCore;
 const levels = window.TK_LEVELS;
@@ -27,6 +27,13 @@ let toastSig = '';
 let wavePulse = null;
 let chartSig = '';
 let paused = false;
+let userPaused = false;
+let pauseView = 'none';
+let tipsFromPause = false;
+let briefOpen = false;
+const SEEN_TIPS_KEY = 'tk_seen_tips';
+const ENDLESS_BEST_KEY = 'tk_endless_best';
+let seenTipsSession = null;
 let surgeHeld = false;
 let surgePulse = false;
 let resetArm = 0;
@@ -37,7 +44,6 @@ let victoryOpen = false;
 let gameMode = '';
 let armadaVictory = false;
 let endlessVictory = false;
-const ENDLESS_BEST_KEY = 'tk_endless_best';
 let armadaChart = null;
 let causewayOpen = null;
 const ARMADA_HEADS = {
@@ -73,6 +79,7 @@ const CAUSEWAY_X = 90;
 const CAUSEWAY_Z = 98;
 
 function level() {
+  if (gameMode === 'endless' && window.TK_ENDLESS_LEVEL) return window.TK_ENDLESS_LEVEL;
   if (armadaChart && (gameMode === 'armada' || gameMode === 'endless')) return armadaChart;
   return levels[(run && run.bay) | 0] || levels[0];
 }
@@ -320,7 +327,265 @@ function closeCard() {
 function overlaysUp() {
   const menu = $('modeMenu');
   const vic = $('victory');
-  return !!(cardOpen || victoryOpen || (menu && !menu.hidden) || (vic && !vic.hidden));
+  const pause = $('pauseOverlay');
+  const tips = $('tipsOverlay');
+  return !!(cardOpen || victoryOpen || userPaused || briefOpen
+    || (pause && !pause.hidden) || (tips && !tips.hidden)
+    || (menu && !menu.hidden) || (vic && !vic.hidden));
+}
+
+function seenTipsStore() {
+  try {
+    const raw = localStorage.getItem(SEEN_TIPS_KEY);
+    const parsed = raw ? JSON.parse(raw) : {};
+    return parsed && typeof parsed === 'object' ? parsed : {};
+  } catch (e) {
+    if (!seenTipsSession) seenTipsSession = {};
+    return seenTipsSession;
+  }
+}
+function hasSeenTips(key) {
+  if (!key) return true;
+  return !!seenTipsStore()[key];
+}
+function markSeenTips(key) {
+  if (!key) return;
+  const store = seenTipsStore();
+  store[key] = 1;
+  try { localStorage.setItem(SEEN_TIPS_KEY, JSON.stringify(store)); } catch (e) {}
+}
+function tipsStorageKey() {
+  if (gameMode === 'heist') return 'heist';
+  if (gameMode === 'endless') return 'endless';
+  if (gameMode === 'armada') return 'armada' + currentArmadaLevel();
+  return '';
+}
+function levelTipsData() {
+  const lv = level();
+  if (!lv) return null;
+  if (gameMode === 'heist' && lv.heist && lv.heist.tips) return lv.heist.tips;
+  if (gameMode === 'endless' && lv.tips) return lv.tips;
+  if (lv.armada && lv.armada.tips) return lv.armada.tips;
+  return lv.tips || null;
+}
+function activePlay() {
+  if (!run || victoryOpen || cardOpen) return false;
+  const menu = $('modeMenu');
+  if (menu && !menu.hidden) return false;
+  return true;
+}
+function clearPauseInput() {
+  Object.keys(keys).forEach((k) => { keys[k] = false; });
+  stick.on = false;
+  const joy = $('joy');
+  if (joy) joy.classList.remove('on');
+  surgeHeld = false;
+  surgePulse = false;
+}
+function paintPauseMuteRow() {
+  const btn = $('pauseMute');
+  if (!btn) return;
+  const muted = !!audio.muted;
+  btn.textContent = muted ? 'Off' : 'On';
+  btn.setAttribute('aria-pressed', muted ? 'true' : 'false');
+}
+function pauseKickerText() {
+  if (gameMode === 'heist') return 'SEA-CHAIN HEIST';
+  if (gameMode === 'endless') {
+    const w = (run && run.armada && run.armada.wave) || 1;
+    return 'ENDLESS · WAVE ' + w;
+  }
+  return 'ECHO ARMADA · LEVEL ' + currentArmadaLevel();
+}
+function tipsKickerText() {
+  if (gameMode === 'heist') return 'SEA-CHAIN HEIST · HOW TO PLAY';
+  if (gameMode === 'endless') return 'ENDLESS · HOW TO PLAY';
+  return 'ECHO ARMADA · HOW TO PLAY';
+}
+function tipsTitleText() {
+  const lv = level();
+  if (gameMode === 'endless') return 'Endless Reef';
+  if (gameMode === 'heist') return 'Harbor Shallows';
+  return 'Level ' + currentArmadaLevel() + ' · ' + (lv.title || lv.name);
+}
+function paintPauseCard() {
+  const kick = $('pauseKicker');
+  if (kick) kick.textContent = pauseKickerText();
+  const sub = $('pauseSub');
+  if (sub) sub.textContent = bayTitle();
+  const stuck = run && run.groundedT > 0.75 && !run.inRing;
+  const tow = $('pauseTow');
+  if (tow) tow.hidden = !stuck;
+  paintPauseMuteRow();
+}
+function paintTipsCard() {
+  const tips = levelTipsData();
+  const k = $('tipsKicker');
+  if (k) k.textContent = tipsKickerText();
+  const title = $('tipsTitle');
+  if (title) title.textContent = tipsTitleText();
+  const goal = $('tipsGoal');
+  const lv = level();
+  if (goal) goal.textContent = lv.goal || '';
+  const mechs = $('tipsMechs');
+  if (mechs) {
+    mechs.innerHTML = '';
+    const list = (tips && tips.mechanics) || [];
+    const tones = ['', 'cream', 'mint'];
+    for (let i = 0; i < list.length; i++) {
+      const p = document.createElement('span');
+      p.className = 'tipPill' + (tones[i] ? ' ' + tones[i] : '');
+      p.textContent = list[i];
+      mechs.appendChild(p);
+    }
+  }
+  const ctrl = $('tipsControls');
+  if (ctrl) ctrl.textContent = (tips && tips.controls) || '';
+  const listEl = $('tipsList');
+  if (listEl) {
+    listEl.innerHTML = '';
+    const bullets = (tips && tips.bullets) || [];
+    for (let i = 0; i < bullets.length; i++) {
+      const li = document.createElement('li');
+      li.innerHTML = '<span class="tipNum">' + (i + 1) + '</span><span></span>';
+      li.lastElementChild.textContent = bullets[i];
+      listEl.appendChild(li);
+    }
+  }
+}
+function openUserPause() {
+  if (victoryOpen || cardOpen) return;
+  if (!run) return;
+  userPaused = true;
+  pauseView = 'pause';
+  tipsFromPause = false;
+  briefOpen = false;
+  clearPauseInput();
+  if (audio.suspend) audio.suspend();
+  paintPauseCard();
+  const ov = $('pauseOverlay');
+  const tips = $('tipsOverlay');
+  if (ov) ov.hidden = false;
+  if (tips) tips.hidden = true;
+  const top = $('top');
+  if (top) top.classList.add('dimmed');
+  placeNotices();
+}
+function openTipsBrief() {
+  if (!run) return;
+  userPaused = true;
+  briefOpen = true;
+  pauseView = 'brief';
+  tipsFromPause = false;
+  clearPauseInput();
+  if (audio.suspend) audio.suspend();
+  paintTipsCard();
+  const ov = $('pauseOverlay');
+  const tips = $('tipsOverlay');
+  if (ov) ov.hidden = true;
+  if (tips) tips.hidden = false;
+  const primary = $('tipsPrimary');
+  const secondary = $('tipsSecondary');
+  if (primary) primary.textContent = 'Sail!';
+  if (secondary) {
+    secondary.hidden = false;
+    secondary.textContent = 'Back to Menu';
+  }
+  const top = $('top');
+  if (top) top.classList.add('dimmed');
+  placeNotices();
+}
+function openTipsFromPause() {
+  tipsFromPause = true;
+  pauseView = 'tips';
+  paintTipsCard();
+  const ov = $('pauseOverlay');
+  const tips = $('tipsOverlay');
+  if (ov) ov.hidden = true;
+  if (tips) tips.hidden = false;
+  const primary = $('tipsPrimary');
+  const secondary = $('tipsSecondary');
+  if (primary) primary.textContent = 'Back';
+  if (secondary) secondary.hidden = true;
+}
+function closeTipsToPause() {
+  pauseView = 'pause';
+  paintPauseCard();
+  $('tipsOverlay').hidden = true;
+  $('pauseOverlay').hidden = false;
+}
+function resumePlay() {
+  userPaused = false;
+  briefOpen = false;
+  tipsFromPause = false;
+  pauseView = 'none';
+  const ov = $('pauseOverlay');
+  const tips = $('tipsOverlay');
+  if (ov) ov.hidden = true;
+  if (tips) tips.hidden = true;
+  const top = $('top');
+  if (top) top.classList.remove('dimmed');
+  last = performance.now();
+  if (audio.resumeCtx) audio.resumeCtx();
+  placeNotices();
+}
+function maybeOpenLevelBrief() {
+  const key = tipsStorageKey();
+  if (!key || hasSeenTips(key)) return;
+  openTipsBrief();
+}
+function loadEndlessBestScore() {
+  try {
+    const raw = localStorage.getItem(ENDLESS_BEST_KEY);
+    if (raw) return (JSON.parse(raw).score | 0) || 0;
+  } catch (e) {}
+  return 0;
+}
+function refreshEndlessModeLabel() {
+  const btn = $('endlessModeBtn');
+  if (!btn) return;
+  const best = loadEndlessBestScore();
+  btn.textContent = best > 0 ? ('Endless · ' + best.toLocaleString()) : 'Endless';
+}
+function backToMenuFromPause() {
+  resumePlay();
+  paused = false;
+  closeVictory();
+  closeCard();
+  showModeMenu();
+  refreshEndlessModeLabel();
+}
+function onPauseRestart() {
+  audio.tap();
+  const mode = gameMode;
+  if (mode === 'endless') {
+    resumePlay();
+    startEndlessMode();
+    return;
+  } else if (run && run.armada && window.TKArmada) {
+    TKArmada.reset(run);
+    drainNow();
+    refreshView();
+  } else if (run && run.heist && window.TKLoop) {
+    TKLoop.reset(run);
+    drainNow();
+    refreshView();
+  }
+  resumePlay();
+  setPlayChrome(true);
+}
+function onTipsSail() {
+  markSeenTips(tipsStorageKey());
+  resumePlay();
+}
+function onTipsBriefMenu() {
+  resumePlay();
+  backToMenuFromPause();
+}
+function onPauseTow() {
+  if (!run) return;
+  handleEvents(Sail.tow(run));
+  resumePlay();
 }
 const ARRIVAL_TOAST = { 'Flankers closing in': 1, 'Far gunboats incoming': 1 };
 const PRIORITY_TOAST = {
@@ -335,19 +600,6 @@ const PRIORITY_TOAST = {
 const HEAL_TOAST = 'Beacon healed gunboats';
 function toastPriority(text) {
   return !!(PRIORITY_TOAST[text] || ARRIVAL_TOAST[text] || /^Wave \d+!$/.test(text));
-}
-function loadEndlessBestScore() {
-  try {
-    const raw = localStorage.getItem(ENDLESS_BEST_KEY);
-    if (raw) return (JSON.parse(raw).score | 0) || 0;
-  } catch (e) {}
-  return 0;
-}
-function refreshEndlessModeLabel() {
-  const btn = $('endlessModeBtn');
-  if (!btn) return;
-  const best = loadEndlessBestScore();
-  btn.textContent = best > 0 ? ('Endless · ' + best.toLocaleString()) : 'Endless';
 }
 function clearQueuedToasts(includeHeal) {
   const drop = (text) => !!(ARRIVAL_TOAST[text] || (includeHeal && text === HEAL_TOAST));
@@ -534,15 +786,20 @@ function handleEvents(events) {
       showToast('Vault treasure', 1.6);
     } else if (ev.type === 'victory') {
       openVictory(ev);
-    } else if (ev.type === 'armadaVictory') {
-      openArmadaVictory(ev);
     } else if (ev.type === 'waveClear') {
       const wtext = 'Wave ' + ev.wave + '!';
       showToast(wtext, 1.6);
       showEchoBanner('Wave ' + ev.wave, 1.6);
       audio.win();
     } else if (ev.type === 'endlessOver') {
+      userPaused = false;
+      briefOpen = false;
+      pauseView = 'none';
+      $('pauseOverlay').hidden = true;
+      $('tipsOverlay').hidden = true;
       openEndlessOver(ev);
+    } else if (ev.type === 'armadaVictory') {
+      openArmadaVictory(ev);
     } else if (ev.type === 'echoSpawn') {
       audio.echoSpawn();
       showEchoBanner('Echo ' + ev.echoes, 1.2);
@@ -581,11 +838,16 @@ function shapeStick(dx, dy) {
   return { x: dx * s, y: -dy * s, visual: visual };
 }
 
-function modalOpen() { return cardOpen || victoryOpen; }
+function modalOpen() {
+  const pause = $('pauseOverlay');
+  const tips = $('tipsOverlay');
+  return !!(cardOpen || victoryOpen || userPaused || briefOpen
+    || (pause && !pause.hidden) || (tips && !tips.hidden));
+}
 function readInput() {
   const pulse = surgePulse;
   surgePulse = false;
-  if (modalOpen()) return { throttle: 0, steer: 0, boost: false };
+  if (userPaused || modalOpen()) return { throttle: 0, steer: 0, boost: false };
   if (run && run.heist && run.heist.playerDown > 0) return { throttle: 0, steer: 0, boost: false };
   if (run && run.armada && run.armada.playerDown > 0) return { throttle: 0, steer: 0, boost: false };
   const boost = !!(keys[' '] || keys['shift'] || surgeHeld || pulse);
@@ -774,11 +1036,7 @@ function paintHud(dt) {
   $('tideFill').style.width = ((run.st.tide01 || 0) * 100) + '%';
   const stuck = run.groundedT > 0.75 && !run.inRing;
   $('shallow').hidden = !(run.shallow > 0.28 && !stuck);
-  $('stuck').hidden = !stuck || cardOpen;
-  const homeLabel = stuck ? 'Tow' : 'Port';
-  $('home').textContent = homeLabel;
-  const homeA = $('homeArmada');
-  if (homeA) homeA.textContent = homeLabel;
+  $('stuck').hidden = !stuck || cardOpen || userPaused;
   $('yard').hidden = cardOpen || victoryOpen || !run.inRing;
   setCombatHudMode();
   if (run.armada) {
@@ -1169,6 +1427,46 @@ function openVictory(info) {
   placeNotices();
   audio.win();
 }
+function openEndlessOver(ev) {
+  endlessVictory = true;
+  armadaVictory = false;
+  victoryOpen = true;
+  const card = $('victory');
+  if (card) {
+    card.hidden = false;
+    card.classList.add('endlessOver');
+  }
+  $('victoryKicker').textContent = 'Endless · High Score';
+  $('victoryHead').textContent = 'Run over';
+  const tides = $('victoryTides');
+  if (tides) {
+    tides.innerHTML =
+      'Score: ' + (ev.score | 0).toLocaleString() + '<br>' +
+      'Best: ' + (ev.bestScore | 0).toLocaleString() + '<br>' +
+      'Wave reached: ' + (ev.wave | 0) + ' · Best wave: ' + (ev.bestWave | 0);
+  }
+  const star = $('victoryStar');
+  if (star) {
+    star.hidden = !ev.newBest;
+    star.textContent = 'New Best!';
+  }
+  const again = $('again');
+  if (again) {
+    again.textContent = 'Play Again';
+    again.style.order = '1';
+  }
+  const nextA = $('nextLevel');
+  if (nextA) {
+    nextA.hidden = false;
+    nextA.textContent = 'Port';
+    nextA.style.order = '2';
+    nextA.removeAttribute('data-level');
+  }
+  setPlayChrome(false);
+  const bar = $('loopBar');
+  if (bar) bar.hidden = true;
+  placeNotices();
+}
 function openArmadaVictory(info) {
   endlessVictory = false;
   restoreVictoryButtons();
@@ -1209,46 +1507,6 @@ function openArmadaVictory(info) {
   if (bar) bar.hidden = true;
   placeNotices();
   audio.win();
-}
-function openEndlessOver(ev) {
-  endlessVictory = true;
-  armadaVictory = false;
-  victoryOpen = true;
-  const card = $('victory');
-  if (card) {
-    card.hidden = false;
-    card.classList.add('endlessOver');
-  }
-  $('victoryKicker').textContent = 'Endless · High Score';
-  $('victoryHead').textContent = 'Run over';
-  const tides = $('victoryTides');
-  if (tides) {
-    tides.innerHTML =
-      'Score: ' + (ev.score | 0).toLocaleString() + '<br>' +
-      'Best: ' + (ev.bestScore | 0).toLocaleString() + '<br>' +
-      'Wave reached: ' + (ev.wave | 0) + ' · Best wave: ' + (ev.bestWave | 0);
-  }
-  const star = $('victoryStar');
-  if (star) {
-    star.hidden = !ev.newBest;
-    star.textContent = 'New Best!';
-  }
-  const again = $('again');
-  if (again) {
-    again.textContent = 'Play Again';
-    again.style.order = '1';
-  }
-  const nextA = $('nextLevel');
-  if (nextA) {
-    nextA.hidden = false;
-    nextA.textContent = 'Port';
-    nextA.style.order = '2';
-    nextA.removeAttribute('data-level');
-  }
-  setPlayChrome(false);
-  const bar = $('loopBar');
-  if (bar) bar.hidden = true;
-  placeNotices();
 }
 function closeVictory() {
   victoryOpen = false;
@@ -1313,9 +1571,8 @@ function onHome() {
   audio.unlock();
   audio.tap();
   hideHint();
-  const stuck = run.groundedT > 0.75 && !run.inRing;
-  if (stuck) handleEvents(Sail.tow(run));
-  else openCard();
+  if (!activePlay()) return;
+  openUserPause();
 }
 
 function onReset() {
@@ -1339,16 +1596,14 @@ function applyModeHint(mode) {
   const lv = level();
   const coarse = window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
   const phone = coarse || window.innerWidth < 900;
-  if (mode === 'endless') {
-    $('hint').textContent = phone
-      ? 'Drag to sail. Clear gunboats and beacons to advance waves. Beat your high score.'
-      : 'WASD to sail. Clear every gunboat and beacon to advance waves and chase a high score.';
-    return;
-  }
-  if (mode === 'armada') {
-    $('hint').textContent = phone
-      ? 'Drag to sail. Every 20s your route becomes a golden Echo. Sink all gunboats.'
-      : 'WASD to sail. Every 20 seconds your route becomes an Echo. Sink all gunboats.';
+  if (mode === 'armada' || mode === 'endless') {
+    $('hint').textContent = mode === 'endless'
+      ? (phone
+        ? 'Drag to sail. Clear gunboats and beacons to advance waves. Echoes carry over.'
+        : 'WASD to sail. Clear gunboats and beacons to advance waves. Echoes carry over.')
+      : (phone
+        ? 'Drag to sail. Every 20s your route becomes a golden Echo. Sink all gunboats.'
+        : 'WASD to sail. Every 20 seconds your route becomes an Echo. Sink all gunboats.');
     return;
   }
   const heist = !!(lv && lv.heist);
@@ -1404,6 +1659,11 @@ function bootRun(saved, mode, armadaLevelNum) {
   restoreVictoryButtons();
   run.heist = null;
   run.armada = null;
+  userPaused = false;
+  briefOpen = false;
+  pauseView = 'none';
+  $('pauseOverlay').hidden = true;
+  $('tipsOverlay').hidden = true;
   if ((gameMode === 'armada' || gameMode === 'endless') && window.TKArmada && lv.armada) {
     TKArmada.attach(run, lv);
     wireArmadaView(run);
@@ -1426,6 +1686,14 @@ function bootRun(saved, mode, armadaLevelNum) {
 function showModeMenu() {
   const menu = $('modeMenu');
   if (menu) menu.hidden = false;
+  userPaused = false;
+  briefOpen = false;
+  pauseView = 'none';
+  $('pauseOverlay').hidden = true;
+  $('tipsOverlay').hidden = true;
+  const top = $('top');
+  if (top) top.classList.remove('dimmed');
+  refreshEndlessModeLabel();
   setPlayChrome(false);
   placeNotices();
 }
@@ -1435,6 +1703,7 @@ function startHeistMode() {
   if (menu) menu.hidden = true;
   bootRun(loadSave(), 'heist');
   setPlayChrome(true);
+  maybeOpenLevelBrief();
 }
 
 function startArmadaMode(levelNum) {
@@ -1446,6 +1715,7 @@ function startArmadaMode(levelNum) {
   setPlayChrome(true);
   const startBanner = armadaBanner(n);
   if (startBanner) showEchoBanner(startBanner, 2.2);
+  maybeOpenLevelBrief();
 }
 
 function startEndlessMode() {
@@ -1455,12 +1725,21 @@ function startEndlessMode() {
   bootRun(loadSave(), 'endless');
   setPlayChrome(true);
   showEchoBanner('Endless Reef', 2.2);
+  maybeOpenLevelBrief();
 }
 
 function frame(now) {
   requestAnimationFrame(frame);
   if (!run) { last = now; view.render(); return; }
   if (victoryOpen) { last = now; view.render(); return; }
+  if (userPaused) {
+    last = now;
+    const frameDt = 0.016;
+    view.update(run.st, level(), time, frameDt);
+    view.render();
+    paintHud(frameDt);
+    return;
+  }
   if (paused) { last = now; return; }
   const raw = last ? (now - last) / 1000 : 0;
   last = now;
@@ -1489,6 +1768,7 @@ function frame(now) {
 }
 
 $('boot').hidden = true;
+refreshEndlessModeLabel();
 showModeMenu();
 
 $('home').addEventListener('click', onHome);
@@ -1512,7 +1792,11 @@ window.addEventListener('pointercancel', endSurge);
 function flushSave() { if (run && !window.__tkHoldSave) persist(); }
 window.addEventListener('pagehide', flushSave);
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'hidden') flushSave();
+  if (document.visibilityState === 'hidden') {
+    flushSave();
+    if (activePlay() && !userPaused && !briefOpen) openUserPause();
+    return;
+  }
 });
 $('yard').addEventListener('click', () => { audio.unlock(); openCard(); });
 $('close').addEventListener('click', () => { audio.tap(); closeCard(); });
@@ -1543,7 +1827,21 @@ if (armadaL7ModeBtn) armadaL7ModeBtn.addEventListener('click', () => { audio.unl
 if (armadaL8ModeBtn) armadaL8ModeBtn.addEventListener('click', () => { audio.unlock(); audio.tap(); startArmadaMode(8); });
 const endlessModeBtn = $('endlessModeBtn');
 if (endlessModeBtn) endlessModeBtn.addEventListener('click', () => { audio.unlock(); audio.tap(); startEndlessMode(); });
-refreshEndlessModeLabel();
+$('pauseResume').addEventListener('click', () => { audio.tap(); resumePlay(); });
+$('pauseHow').addEventListener('click', () => { audio.tap(); openTipsFromPause(); });
+$('pauseRestart').addEventListener('click', onPauseRestart);
+$('pauseMenu').addEventListener('click', () => { audio.tap(); backToMenuFromPause(); });
+const pauseTow = $('pauseTow');
+if (pauseTow) pauseTow.addEventListener('click', () => { audio.tap(); onPauseTow(); });
+$('pauseMute').addEventListener('click', () => { onMuteClick(); paintPauseMuteRow(); });
+$('tipsPrimary').addEventListener('click', () => {
+  audio.tap();
+  if (briefOpen) onTipsSail();
+  else if (tipsFromPause) closeTipsToPause();
+  else resumePlay();
+});
+const tipsSecondary = $('tipsSecondary');
+if (tipsSecondary) tipsSecondary.addEventListener('click', () => { audio.tap(); onTipsBriefMenu(); });
 $('card').addEventListener('pointerdown', (e) => { if (e.target.id === 'card') closeCard(); });
 function paintMute() {
   const muted = !!audio.muted;
@@ -1570,11 +1868,32 @@ paintMute();
 
 window.addEventListener('keydown', (e) => {
   const k = e.key.toLowerCase();
+  if (k === 'escape' || k === 'p') {
+    if (briefOpen) {
+      if (k === 'escape') { e.preventDefault(); onTipsSail(); }
+      return;
+    }
+  if ($('tipsOverlay') && !$('tipsOverlay').hidden && tipsFromPause) {
+      e.preventDefault();
+      closeTipsToPause();
+      return;
+    }
+    if (cardOpen || victoryOpen) return;
+    const menu = $('modeMenu');
+    if (menu && !menu.hidden) return;
+    if (run) {
+      e.preventDefault();
+      if (userPaused) resumePlay();
+      else if (activePlay()) openUserPause();
+      return;
+    }
+  }
   if (k === 'arrowup' || k === 'arrowdown' || k === 'arrowleft' || k === 'arrowright' || k === ' ') e.preventDefault();
+  if (userPaused) return;
   keys[k] = true;
   audio.unlock();
 });
-window.addEventListener('keyup', (e) => { keys[e.key.toLowerCase()] = false; });
+window.addEventListener('keyup', (e) => { if (!userPaused) keys[e.key.toLowerCase()] = false; });
 window.addEventListener('blur', () => { for (const k in keys) keys[k] = false; });
 
 function uiTarget(e) {
@@ -1726,16 +2045,12 @@ function hudAudit() {
 }
 
 window.TK = {
-  version: 'tk-armada11',
+  version: 'tk-armada12',
   gfxTier: () => view.gfxTier(),
   gameMode: () => gameMode,
   startHeist: () => { startHeistMode(); return TK.heist(); },
   startArmada: (levelNum) => { startArmadaMode(levelNum); return TK.armada(); },
   startEndless: () => { startEndlessMode(); return TK.armada(); },
-  endlessClearWave: () => {
-    if (!window.TKArmada || !run || !run.armada) return { ok: false };
-    return TKArmada.endlessClearWave(run);
-  },
   armada: () => (window.TKArmada ? TKArmada.snapshot(run) : null),
   forceLoopEnd: () => {
     if (!window.TKArmada || !run.armada) return { ok: false };
@@ -1831,7 +2146,23 @@ window.TK = {
   turn: () => turnRate(run.tiers.engine),
   cardOpen: () => cardOpen,
   toast: () => ($('toast').hidden ? '' : $('toast').textContent),
-  pause: (v) => { paused = v !== false; },
+  pause: (v) => {
+    if (v === undefined) {
+      if (!victoryOpen && run && activePlay()) openUserPause();
+      return userPaused || paused;
+    }
+    paused = v !== false;
+    if (v === false && userPaused) resumePlay();
+    return paused;
+  },
+  resume: () => { paused = false; resumePlay(); return !userPaused; },
+  openTips: () => {
+    if (!run || victoryOpen) return false;
+    openTipsFromPause();
+    userPaused = true;
+    return true;
+  },
+  backToMenu: () => { backToMenuFromPause(); },
   place: (x, z, hd, sp) => {
     const b = run.st.boats[0];
     b.x = x;
@@ -2189,12 +2520,10 @@ window.TK = {
       mode: gameMode,
       level: snap && snap.level,
       guns: guns,
-      endless: snap && snap.endless,
-      wave: snap && snap.wave,
-      score: snap && snap.score,
-      bestScore: snap && snap.bestScore,
-      bestWave: snap && snap.bestWave,
-      over: snap && snap.over
+      paused: !!(userPaused || paused),
+      pauseView: pauseView,
+      tipsKey: tipsStorageKey(),
+      seenTips: seenTipsStore()
     };
   }
 };
@@ -2289,9 +2618,19 @@ function makeAudio() {
     if (!ac || muted) return;
     try { partial(freq, when || 0, dur, peak, type || 'sine'); } catch (e) {}
   }
+  function suspendCtx() {
+    if (ac && ac.state === 'running' && ac.suspend) return ac.suspend();
+    return Promise.resolve();
+  }
+  function resumeCtx() {
+    if (ac && ac.state === 'suspended' && ac.resume) return ac.resume();
+    return Promise.resolve();
+  }
   return {
     get muted() { return muted; },
     unlock: unlock,
+    suspend: suspendCtx,
+    resumeCtx: resumeCtx,
     toggle() { muted = !muted; persistMute(); if (master) master.gain.value = muted ? 0 : 0.8; },
     tap() { bell(494, 0, 0.09, 0.03); },
     chime() {
