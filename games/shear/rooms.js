@@ -1,4 +1,4 @@
-/** Handcrafted room layouts for shear-ch1-3 */
+/** Handcrafted room layouts for shear-ch1-4 */
 export const ROOM_COMMS = {
   1: { who: 'WARDEN-IX', line: 'Deck 01 breach. Align the catwalk if you dare, fugitive.' },
   2: { who: 'KAEL', line: 'Severed power line, locked blast door, and an Enforcer. Let\'s rearrange the deck.' },
@@ -43,7 +43,7 @@ function room1() {
     chasms: [{ x: -5, z: -0.5, w: 14, d: 3 }],
     turrets: [],
     tutorialCutGuide: { x1: -9.5, z1: 3.2, x2: 3.5, z2: 3.2 },
-    tutorialShearPlane: { x1: -0.5, z1: 6, x2: -0.5, z2: -6 },
+    tutorialShearPlane: { x1: -10, z1: 3.2, x2: 10, z2: 3.2 },
     tutorialSlideAxis: 'x',
     tutorialSlideDir: -1,
     missiles: [],

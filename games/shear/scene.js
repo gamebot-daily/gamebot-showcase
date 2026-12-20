@@ -1,5 +1,5 @@
 import * as THREE from './vendor/three.module.min.js';
-import { emberParticleTex, glowSprite } from './textures.js?v=shear-ch1-3';
+import { emberParticleTex, glowSprite } from './textures.js?v=shear-ch1-4';
 import {
   buildKael,
   animateKael,
@@ -15,7 +15,7 @@ import {
   buildShaftHazardRing,
   buildElevatorLift,
   buildAirlock,
-} from './models.js?v=shear-ch1-3';
+} from './models.js?v=shear-ch1-4';
 
 const GLOW_ORANGE = glowSprite('rgba(255,240,200,1)', 'rgba(255,130,30,0.75)');
 const GLOW_GOLD = glowSprite('rgba(255,250,220,1)', 'rgba(255,200,87,0.8)');
@@ -97,6 +97,9 @@ export function createView(canvas) {
   let airlockMesh = null;
   let tutorialGroup = null;
   let guideAnimT = 0;
+  let shearPreviewMesh = null;
+  let shearPreviewSparks = [];
+  let shearPreviewT = 0;
 
   function updateRoomFraming(sim) {
     const st = sim?.state;
@@ -261,6 +264,7 @@ export function createView(canvas) {
     entityMeshes.weld = null;
     conduitMeshes = [];
     kaelMesh = null;
+    clearShearPreview();
     kaelRing = null;
     liftMesh = null;
     airlockMesh = null;
@@ -459,16 +463,69 @@ export function createView(canvas) {
 
     if (kaelMesh) {
       kaelMesh.position.set(st.kael.x, 0.02, st.kael.z);
+      const mx = st.kael.mx ?? 0;
+      const mz = st.kael.mz ?? 0;
       const dx = st.kael.tx - st.kael.x;
       const dz = st.kael.tz - st.kael.z;
-      if (Math.hypot(dx, dz) > 0.2) kaelMesh.rotation.y = Math.atan2(dx, dz);
+      if (Math.hypot(mx, mz) > 0.12) {
+        kaelMesh.rotation.y = Math.atan2(mx, mz);
+      } else if (Math.hypot(dx, dz) > 0.2) {
+        kaelMesh.rotation.y = Math.atan2(dx, dz);
+      }
       animateKael(kaelMesh, 0.016, st.kael.moving);
     }
 
     for (const { mesh, data: s } of entityMeshes.slabs) {
       const p = slabWorld(s);
       mesh.position.set(p.x, 0, p.z);
+      let showRim = false;
+      if (st.riftActive && st.cut) {
+        const c = st.cut;
+        const sd = (p.x - c.cx) * c.nx + (p.z - c.cz) * c.nz;
+        const onSide = st.slide.side === 'A' ? sd > 0 : sd <= 0;
+        showRim = onSide && (st.slide?.dragging || Math.abs(st.slide?.dist || 0) > 1);
+      }
+      if (showRim) {
+        if (!mesh.userData.slideRim) {
+          const rimG = new THREE.Group();
+          const pulseMat = new THREE.MeshBasicMaterial({
+            color: 0x5cf4ff,
+            transparent: true,
+            opacity: 0.55,
+            blending: THREE.AdditiveBlending,
+            depthWrite: false,
+            side: THREE.BackSide,
+          });
+          const bw = s.w + 0.22;
+          const bd = s.d + 0.22;
+          const rimBox = new THREE.Mesh(new THREE.BoxGeometry(bw, 0.08, bd), pulseMat);
+          rimBox.position.y = 0.42;
+          rimG.add(rimBox);
+          const sp = new THREE.Sprite(
+            new THREE.SpriteMaterial({
+              map: glowSprite('rgba(200,255,255,1)', 'rgba(63,224,255,0.85)'),
+              transparent: true,
+              opacity: 0.9,
+              blending: THREE.AdditiveBlending,
+              depthWrite: false,
+            })
+          );
+          sp.scale.set(s.w * 0.55, s.d * 0.55, 1);
+          sp.position.y = 0.55;
+          rimG.add(sp);
+          rimG.name = 'slideRim';
+          mesh.add(rimG);
+          mesh.userData.slideRim = rimG;
+        }
+        mesh.userData.slideRim.visible = true;
+        const pulse = 0.82 + Math.sin(guideAnimT * 7) * 0.18;
+        mesh.userData.slideRim.scale.set(pulse, 1, pulse);
+      } else if (mesh.userData.slideRim) {
+        mesh.userData.slideRim.visible = false;
+      }
     }
+
+    updateShearPreview(st);
 
     syncList(entityMeshes.turrets, st.turrets, (t) => {
       const m = buildTurret();
@@ -555,6 +612,156 @@ export function createView(canvas) {
     updateRoomFraming(sim);
     if (camSnapNext && viewAspect < 1) snapPortraitCam(sim);
     else if (viewAspect >= 1) frameCamera(camera);
+  }
+
+  function clearShearPreview() {
+    if (shearPreviewMesh) {
+      roomRoot.remove(shearPreviewMesh);
+      shearPreviewMesh.traverse((n) => {
+        if (n.geometry) n.geometry.dispose();
+        if (n.material) {
+          if (Array.isArray(n.material)) n.material.forEach((m) => m.dispose());
+          else n.material.dispose();
+        }
+      });
+      shearPreviewMesh = null;
+    }
+    for (const sp of shearPreviewSparks) {
+      if (sp.parent) sp.parent.remove(sp);
+      sp.material?.dispose();
+    }
+    shearPreviewSparks = [];
+  }
+
+  function previewCutEndpoints(p) {
+    if (!p) return null;
+    const dx = p.x2 - p.x1;
+    const dz = p.z2 - p.z1;
+    const ah = Math.abs(p.screenDx ?? dx);
+    const av = Math.abs(p.screenDy ?? dz);
+    let x1 = p.x1;
+    let z1 = p.z1;
+    let x2 = p.x2;
+    let z2 = p.z2;
+    if (p.screenDx != null && p.screenDy != null) {
+      if (ah >= av * 1.15) {
+        const z = (z1 + z2) / 2;
+        let xMin = Math.min(x1, x2);
+        let xMax = Math.max(x1, x2);
+        if (xMax - xMin < 3) {
+          const cx = (x1 + x2) / 2;
+          xMin = cx - 6;
+          xMax = cx + 6;
+        }
+        x1 = xMin;
+        z1 = z;
+        x2 = xMax;
+        z2 = z;
+      } else if (av > ah * 1.15) {
+        const x = (x1 + x2) / 2;
+        let zMin = Math.min(z1, z2);
+        let zMax = Math.max(z1, z2);
+        if (zMax - zMin < 3) {
+          const cz = (z1 + z2) / 2;
+          zMin = cz - 6;
+          zMax = cz + 6;
+        }
+        x1 = x;
+        z1 = zMin;
+        x2 = x;
+        z2 = zMax;
+      }
+    }
+    return { x1, z1, x2, z2 };
+  }
+
+  function updateShearPreview(st) {
+    shearPreviewT += 0.016;
+    const p = st.shearPreview;
+    if (!p || st.riftActive) {
+      if (shearPreviewMesh) shearPreviewMesh.visible = false;
+      return;
+    }
+    const ep = previewCutEndpoints(p);
+    if (!ep) return;
+    const { x1, z1, x2, z2 } = ep;
+    const len = Math.hypot(x2 - x1, z2 - z1);
+    if (len < 0.15) return;
+    const cx = (x1 + x2) / 2;
+    const cz = (z1 + z2) / 2;
+    if (!shearPreviewMesh) {
+      const g = new THREE.Group();
+      const coreGeo = new THREE.BoxGeometry(0.12, 0.14, 1);
+      const coreMat = new THREE.MeshBasicMaterial({
+        color: 0xe8ffff,
+        transparent: true,
+        opacity: 0.98,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      });
+      const core = new THREE.Mesh(coreGeo, coreMat);
+      g.add(core);
+      const haloGeo = new THREE.BoxGeometry(0.28, 0.08, 1);
+      const haloMat = new THREE.MeshBasicMaterial({
+        color: 0x3fe0ff,
+        transparent: true,
+        opacity: 0.55,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      });
+      g.add(new THREE.Mesh(haloGeo, haloMat));
+      for (const oz of [-0.48, 0.48]) {
+        const flare = new THREE.Sprite(
+          new THREE.SpriteMaterial({
+            map: glowSprite('rgba(255,255,255,1)', 'rgba(120,245,255,0.9)'),
+            transparent: true,
+            opacity: 0.95,
+            blending: THREE.AdditiveBlending,
+            depthWrite: false,
+          })
+        );
+        flare.scale.set(1.4, 1.4, 1);
+        flare.position.set(0, 0.35, oz);
+        flare.name = 'flare';
+        g.add(flare);
+      }
+      g.name = 'shearPreview';
+      roomRoot.add(g);
+      shearPreviewMesh = g;
+    }
+    shearPreviewMesh.visible = true;
+    shearPreviewMesh.position.set(cx, 0.06, cz);
+    shearPreviewMesh.rotation.y = Math.atan2(x2 - x1, z2 - z1);
+    shearPreviewMesh.scale.set(1, 1, Math.max(1, len));
+    const pulse = 0.85 + Math.sin(shearPreviewT * 9) * 0.15;
+    shearPreviewMesh.traverse((n) => {
+      if (n.name === 'flare') {
+        n.material.opacity = pulse;
+        n.scale.setScalar(1.1 + Math.sin(shearPreviewT * 11) * 0.25);
+      }
+    });
+    while (shearPreviewSparks.length < 6) {
+      const sp = new THREE.Sprite(
+        new THREE.SpriteMaterial({
+          map: GLOW_GOLD,
+          color: 0xafffff,
+          transparent: true,
+          opacity: 0.85,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+        })
+      );
+      sp.scale.set(0.35, 0.35, 1);
+      roomRoot.add(sp);
+      shearPreviewSparks.push(sp);
+    }
+    for (let i = 0; i < shearPreviewSparks.length; i++) {
+      const t = (i + 0.5) / shearPreviewSparks.length;
+      const sp = shearPreviewSparks[i];
+      sp.visible = true;
+      sp.position.set(x1 + (x2 - x1) * t, 0.2 + Math.sin(shearPreviewT * 8 + i) * 0.08, z1 + (z2 - z1) * t);
+      sp.material.opacity = 0.55 + pulse * 0.35;
+    }
   }
 
   function clearTutorialGuides() {
