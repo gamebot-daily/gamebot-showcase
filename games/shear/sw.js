@@ -1,17 +1,17 @@
-const CACHE = 'shear-2d-1';
+const CACHE = 'shear-2d-2';
 const ASSETS = [
   './',
   'index.html',
   'game.html',
-  'game.html?v=shear-2d-1',
+  'game.html?v=shear-2d-2',
   'main.js',
-  'main.js?v=shear-2d-1',
+  'main.js?v=shear-2d-2',
   'sim.js',
-  'sim.js?v=shear-2d-1',
+  'sim.js?v=shear-2d-2',
   'render.js',
-  'render.js?v=shear-2d-1',
+  'render.js?v=shear-2d-2',
   'audio.js',
-  'audio.js?v=shear-2d-1',
+  'audio.js?v=shear-2d-2',
   'manifest.webmanifest',
   '../../styles.css?v=play-fill',
   '../../favicon.svg',

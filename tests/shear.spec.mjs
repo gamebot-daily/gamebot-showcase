@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Playwright V1 gate for SHEAR 2D Runner (shear-2d-1) — standalone with Cloud Agent artifacts.
+ * Playwright V1 gate for SHEAR 2D Runner (shear-2d-2) — standalone with Cloud Agent artifacts.
  */
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
@@ -8,11 +8,12 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 import { runShearV1 } from './shear-v1.mjs';
+import { runShearRegressionSim, runShearRegressionBrowser } from './shear-regression.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.join(__dirname, '..');
 const PORT = 8790 + ((Math.random() * 200) | 0);
-const GAME_VER = 'shear-2d-1';
+const GAME_VER = 'shear-2d-2';
 const GAME_URL = (port) => `http://127.0.0.1:${port}/games/shear/game.html?v=${GAME_VER}`;
 const ARTIFACTS = '/opt/cursor/artifacts';
 
@@ -78,15 +79,23 @@ async function main() {
   assert(badRequests.length === 0, `failed/bad requests: ${badRequests.join('; ')}`);
   console.log('✓ 1) Clean load (0 console/page/network errors)');
 
+  runShearRegressionSim({ ok: assert });
+  console.log('✓ 2) Regression sim: endless upper deck + permanent baked shear');
+
+  await page.goto(GAME_URL(PORT), { waitUntil: 'networkidle' });
+  await runShearRegressionBrowser(page, { ok: assert });
+  console.log('✓ 3) Regression browser: 6s upper deck + baked shear');
+
+  await page.goto(GAME_URL(PORT), { waitUntil: 'networkidle' });
   await runShearV1(page, {
     assert: { ok: assert },
     shot: (name, opts = {}) => page.screenshot({ path: `${ARTIFACTS}/${name}`, ...opts }),
   });
 
-  console.log('✓ 2) PLAY starts run on center lane at 3 HP');
-  console.log('✓ 3) Horizontal drag activates Shear slow-mo and lane shift');
-  console.log('✓ 4) Release welds deck (flash + normal time)');
-  console.log('✓ 5) 3 hits -> Game Over -> RETRY resets');
+  console.log('✓ 4) PLAY starts run on center lane at 3 HP');
+  console.log('✓ 5) Horizontal drag activates Shear slow-mo and lane shift');
+  console.log('✓ 6) Release welds deck (flash + normal time)');
+  console.log('✓ 7) 3 hits -> Game Over -> RETRY resets');
   console.log('\nAll SHEAR 2D V1 checks passed.');
   await browser.close();
   server.close();

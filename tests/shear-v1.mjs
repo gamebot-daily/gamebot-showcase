@@ -1,11 +1,9 @@
 /** SHEAR 2D Runner V1 done-list steps (shared by smoke.test.mjs and shear.spec.mjs). */
 export async function runShearV1(page, { assert, shot }) {
-  await page.waitForTimeout(400);
-
-  await shot('shear-2d-title.png', { fullPage: true });
-
   await page.click('#btnStart');
-  await page.waitForTimeout(300);
+  await page.waitForTimeout(500);
+  await shot('shear-2d-start.png', { fullPage: true });
+
   let st = await page.evaluate(() => window.SHEAR.state());
   assert.ok(st.screen === 'play', `expected play, got ${st.screen}`);
   assert.ok(st.hp === 3, `expected hp 3, got ${st.hp}`);
@@ -38,10 +36,25 @@ export async function runShearV1(page, { assert, shot }) {
   assert.ok(st.timeScale === 1, `timeScale should be 1, got ${st.timeScale}`);
   assert.ok(st.weldFlash > 0, `weldFlash expected > 0, got ${st.weldFlash}`);
 
-  await page.waitForTimeout(800);
-  st = await page.evaluate(() => window.SHEAR.state());
-  assert.ok(st.screen === 'play' && st.hp === 3, 'still running at 3 HP after weld');
-  await shot('shear-2d-gameplay.png', { fullPage: true });
+  for (let i = 0; i < 4; i++) {
+    await page.waitForTimeout(1500);
+    await page.evaluate(() => {
+      const dbg = window.SHEAR.getDebug();
+      const lay = window.SHEAR.layout();
+      dbg.beginShear();
+      dbg.updateShearDrag(80);
+      dbg.releaseShear(lay);
+    });
+    await page.waitForTimeout(100);
+  }
+  await page.waitForTimeout(200);
+  const upperRows = await page.evaluate(() => {
+    const dbg = window.SHEAR.getDebug();
+    const lay = window.SHEAR.layout();
+    return dbg.countUpperSolidRows(lay.playTop, lay.playH);
+  });
+  assert.ok(upperRows >= 6, `upper deck packed after 6s (rows=${upperRows})`);
+  await shot('shear-2d-after-6s.png', { fullPage: true });
 
   await page.evaluate(() => {
     window.SHEAR.applyHit();
