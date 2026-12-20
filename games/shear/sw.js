@@ -1,24 +1,17 @@
-const CACHE = 'shear-ch1-6';
+const CACHE = 'shear-2d-1';
 const ASSETS = [
   './',
   'index.html',
   'game.html',
-  'game.html?v=shear-ch1-6',
+  'game.html?v=shear-2d-1',
   'main.js',
-  'main.js?v=shear-ch1-6',
+  'main.js?v=shear-2d-1',
   'sim.js',
-  'sim.js?v=shear-ch1-6',
-  'scene.js',
-  'scene.js?v=shear-ch1-6',
+  'sim.js?v=shear-2d-1',
+  'render.js',
+  'render.js?v=shear-2d-1',
   'audio.js',
-  'audio.js?v=shear-ch1-6',
-  'textures.js',
-  'textures.js?v=shear-ch1-6',
-  'models.js',
-  'models.js?v=shear-ch1-6',
-  'rooms.js',
-  'rooms.js?v=shear-ch1-6',
-  'vendor/three.module.min.js',
+  'audio.js?v=shear-2d-1',
   'manifest.webmanifest',
   '../../styles.css?v=play-fill',
   '../../favicon.svg',
@@ -28,7 +21,10 @@ self.addEventListener('install', (e) => {
 });
 self.addEventListener('activate', (e) => {
   e.waitUntil(
-    caches.keys().then((ks) => Promise.all(ks.filter((k) => k.startsWith('shear-') && k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim())
+    caches
+      .keys()
+      .then((ks) => Promise.all(ks.filter((k) => k.startsWith('shear-') && k !== CACHE).map((k) => caches.delete(k))))
+      .then(() => self.clients.claim())
   );
 });
 self.addEventListener('fetch', (e) => {

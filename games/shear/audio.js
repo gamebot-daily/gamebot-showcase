@@ -1,14 +1,15 @@
-/** Web Audio API synth for SHEAR */
+/** Web Audio procedural synth for SHEAR 2D */
 export function createAudio() {
   let ctx = null;
   let master = null;
   let muted = false;
+  let humNode = null;
 
   function ensure() {
     if (ctx) return ctx;
     ctx = new (window.AudioContext || window.webkitAudioContext)();
     master = ctx.createGain();
-    master.gain.value = 0.35;
+    master.gain.value = 0.38;
     master.connect(ctx.destination);
     return ctx;
   }
@@ -44,7 +45,7 @@ export function createAudio() {
     g.gain.value = vol;
     const f = c.createBiquadFilter();
     f.type = 'bandpass';
-    f.frequency.value = 800;
+    f.frequency.value = 1200;
     src.connect(f);
     f.connect(g);
     g.connect(master);
@@ -58,56 +59,69 @@ export function createAudio() {
     },
     setMuted(m) {
       muted = m;
+      if (humNode) {
+        try {
+          humNode.stop();
+        } catch (_) {
+          /* ignore */
+        }
+        humNode = null;
+      }
     },
-    footstep() {
-      tone(80 + Math.random() * 40, 0.06, 'triangle', 0.08);
-      noise(0.04, 0.04);
+    shearSlice() {
+      tone(520, 0.08, 'sawtooth', 0.14);
+      noise(0.06, 0.12);
     },
-    shearFlash() {
-      tone(440, 0.15, 'sawtooth', 0.12);
-      tone(880, 0.2, 'sine', 0.08, 12);
+    slowMoHum() {
+      if (muted) return;
+      const c = ensure();
+      if (humNode) return;
+      const o = c.createOscillator();
+      const g = c.createGain();
+      o.type = 'sine';
+      o.frequency.value = 62;
+      g.gain.value = 0.06;
+      o.connect(g);
+      g.connect(master);
+      o.start();
+      humNode = o;
     },
-    riftHum() {
-      tone(120, 2.2, 'sine', 0.06);
+    stopHum() {
+      if (humNode) {
+        try {
+          humNode.stop();
+        } catch (_) {
+          /* ignore */
+        }
+        humNode = null;
+      }
     },
-    snapSlam() {
-      tone(55, 0.35, 'sine', 0.35);
-      noise(0.12, 0.2);
+    weldSnap() {
+      tone(48, 0.4, 'sine', 0.38);
+      noise(0.1, 0.22);
     },
-    subBassDrop() {
-      tone(40, 0.5, 'sine', 0.4);
+    coreChime() {
+      tone(660, 0.12, 'sine', 0.12);
+      tone(990, 0.18, 'sine', 0.1);
+    },
+    hitThud() {
+      tone(90, 0.2, 'square', 0.18);
+      noise(0.08, 0.14);
     },
     hitstop() {
       tone(30, 0.12, 'square', 0.25);
     },
-    laserCharge() {
-      tone(200, 0.3, 'sawtooth', 0.1);
+    shearFlash() {
+      tone(440, 0.15, 'sawtooth', 0.12);
     },
-    laserSweep() {
-      tone(320, 0.4, 'sawtooth', 0.12);
+    snapSlam() {
+      tone(55, 0.35, 'sine', 0.35);
     },
-    missileLaunch() {
-      tone(150, 0.2, 'triangle', 0.15);
-      noise(0.08, 0.1);
-    },
-    explosion() {
-      noise(0.25, 0.25);
-      tone(70, 0.3, 'sine', 0.2);
-    },
-    doorOpen() {
-      tone(260, 0.2, 'sine', 0.1);
-      tone(390, 0.25, 'sine', 0.08);
-    },
-    commsBeep() {
-      tone(520, 0.05, 'square', 0.05);
+    riftHum() {
+      tone(120, 2.2, 'sine', 0.06);
     },
     downed() {
       tone(180, 0.6, 'sawtooth', 0.15);
-    },
-    cleared() {
-      tone(330, 0.3, 'sine', 0.12);
-      tone(440, 0.4, 'sine', 0.1);
-      tone(550, 0.5, 'sine', 0.08);
     },
   };
 }
