@@ -1,7 +1,17 @@
 import { runShearV1 } from '../../tests/shear-v1.mjs';
+import { runShearRegressionSim, runShearRegressionBrowser } from '../../tests/shear-regression.mjs';
+
+const GAME_VER = 'shear-2d-2';
 
 export async function run({ page, url, assert, screenshot }) {
-  const gameUrl = url.includes('?') ? `${url.split('?')[0]}?v=shear-2d-1` : `${url}?v=shear-2d-1`;
+  const base = url.includes('?') ? url.split('?')[0] : url;
+  const gameUrl = `${base}?v=${GAME_VER}`;
+  await page.goto(gameUrl, { waitUntil: 'networkidle', timeout: 60_000 });
+
+  runShearRegressionSim(assert);
+
+  await runShearRegressionBrowser(page, assert);
+
   await page.goto(gameUrl, { waitUntil: 'networkidle', timeout: 60_000 });
   await runShearV1(page, {
     assert,

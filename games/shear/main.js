@@ -1,8 +1,8 @@
-import { createAudio } from './audio.js?v=shear-2d-1';
-import { createSim } from './sim.js?v=shear-2d-1';
-import { createRenderer } from './render.js?v=shear-2d-1';
+import { createAudio } from './audio.js?v=shear-2d-2';
+import { createSim } from './sim.js?v=shear-2d-2';
+import { createRenderer } from './render.js?v=shear-2d-2';
 
-const VER = 'shear-2d-1';
+const VER = 'shear-2d-2';
 const SWIPE_MIN = 24;
 const TAP_MAX = 18;
 
@@ -140,7 +140,7 @@ function onPointerUp(e) {
   const dy = pointer.y - pointer.y0;
   const dist = Math.hypot(dx, dy);
   if (pointer.shearing) {
-    sim.releaseShear();
+    sim.releaseShear(layout());
   } else if (dist < TAP_MAX) {
     sim.cancelShear();
   }
@@ -159,12 +159,12 @@ function bindInput() {
     if (e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A') {
       sim.beginShear();
       sim.updateShearDrag(-80);
-      sim.releaseShear();
+      sim.releaseShear(layout());
     }
     if (e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D') {
       sim.beginShear();
       sim.updateShearDrag(80);
-      sim.releaseShear();
+      sim.releaseShear(layout());
     }
   });
 }
@@ -200,3 +200,13 @@ onResize();
 sim.state.screen = 'title';
 updateOverlay();
 requestAnimationFrame(frame);
+
+window.SHEAR = {
+  version: VER,
+  state: () => sim.publicState(),
+  applyHit: () => sim.applyHit('test'),
+  getDebug: () => sim.exportDebug(),
+  layout,
+  SWIPE_MIN,
+  TAP_MAX,
+};
