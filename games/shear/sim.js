@@ -1,4 +1,4 @@
-import { createRoomData, ROOM_COMMS } from './rooms.js?v=shear-ch1';
+import { createRoomData, ROOM_COMMS } from './rooms.js?v=shear-ch1-3';
 
 const SNAP_DIST = 12;
 const WELD_DUR = 5.0;
@@ -15,7 +15,8 @@ export function createSim(audio) {
     screen: 'title',
     room: 0,
     suitHp: 3,
-    kael: { x: 0, z: 0, tx: 0, tz: 0, moving: false, speed: 5.5 },
+    kael: { x: 0, z: 0, tx: 0, tz: 0, moving: false, speed: 5.5, mx: 0, mz: 0 },
+    shearMode: false,
     riftActive: false,
     riftTimer: 0,
     weldScarActive: false,
@@ -56,6 +57,7 @@ export function createSim(audio) {
     state.conduitAligned = false;
     state.doorOpen = n > 2;
     state.elevatorOpen = false;
+    state.shearMode = false;
     state.riftActive = false;
     state.riftTimer = 0;
     state.weldScarActive = false;
@@ -93,6 +95,8 @@ export function createSim(audio) {
     state.kael.tx = k.x;
     state.kael.tz = k.z;
     state.kael.moving = false;
+    state.kael.mx = 0;
+    state.kael.mz = 0;
     if (n === 2) state.doorOpen = false;
     queueComms(ROOM_COMMS[n]);
     if (n === 3) state.salvoTimer = 0.8;
@@ -246,8 +250,24 @@ export function createSim(audio) {
     return path;
   }
 
+  function setMoveInput(mx, mz) {
+    if (state.screen !== 'play' || state.paused || state.riftActive || state.shearMode) {
+      state.kael.mx = 0;
+      state.kael.mz = 0;
+      return;
+    }
+    const len = Math.hypot(mx, mz);
+    if (len > 1) {
+      mx /= len;
+      mz /= len;
+    }
+    state.kael.mx = mx;
+    state.kael.mz = mz;
+    state.kael.moving = len > 0.12;
+  }
+
   function moveKael(x, z) {
-    if (state.screen !== 'play' || state.paused || state.riftActive) return;
+    if (state.screen !== 'play' || state.paused || state.riftActive || state.shearMode) return;
     if (!walkableAt(x, z)) {
       const goal = findNearestWalkable(x, z);
       if (!goal) return;
@@ -287,8 +307,50 @@ export function createSim(audio) {
     return best;
   }
 
+  function enterShearMode() {
+    if (state.screen !== 'play' || state.paused || state.weldScarActive || state.riftActive || state.shearMode) return false;
+    state.shearMode = true;
+    state.timeScale = RIFT_SCALE;
+    state.kael.mx = 0;
+    state.kael.mz = 0;
+    state.kael.path = null;
+    state.kael.moving = false;
+    if (audio) audio.riftHum();
+    return true;
+  }
+
+  function cancelShearMode() {
+    if (!state.shearMode && !state.riftActive) return false;
+    if (state.riftActive) {
+      const base = state._slideBase;
+      if (base) {
+        for (let i = 0; i < state.turrets.length; i++) {
+          state.turrets[i].x = base.turrets[i].x;
+          state.turrets[i].z = base.turrets[i].z;
+        }
+        for (let i = 0; i < state.mechs.length; i++) {
+          state.mechs[i].x = base.mechs[i].x;
+          state.mechs[i].z = base.mechs[i].z;
+        }
+      }
+      for (const s of state.slabs) {
+        s.slideOff = 0;
+        s.slideAxis = null;
+      }
+      state._slideBase = null;
+      state.cut = null;
+      state.riftActive = false;
+      state.riftTimer = 0;
+      state.slide = { side: null, dist: 0, dragging: false };
+    }
+    state.shearMode = false;
+    state.timeScale = 1;
+    return true;
+  }
+
   function cut(x1, z1, x2, z2) {
     if (state.screen !== 'play' || state.paused || state.weldScarActive || state.riftActive) return false;
+    if (!state.shearMode) return false;
     const dx = x2 - x1;
     const dz = z2 - z1;
     const len = Math.hypot(dx, dz);
@@ -306,6 +368,7 @@ export function createSim(audio) {
       cz: (z1 + z2) / 2,
     };
     state.riftActive = true;
+    state.shearMode = true;
     state.riftTimer = RIFT_DUR;
     state.timeScale = RIFT_SCALE;
     state.slide = { side: 'A', dist: 0, dragging: false };
@@ -388,6 +451,7 @@ export function createSim(audio) {
     const d = Math.abs(state.slide.dist);
     if (d < SLIDE_SNAP) return false;
     state.riftActive = false;
+    state.shearMode = false;
     state.timeScale = 1;
     state.weldScarActive = true;
     state.weldTimer = WELD_DUR;
@@ -573,8 +637,45 @@ export function createSim(audio) {
     return false;
   }
 
+  function moveKaelAnalog(dt) {
+    const k = state.kael;
+    const mx = k.mx;
+    const mz = k.mz;
+    if (Math.hypot(mx, mz) < 0.08) {
+      if (!k.path || k.path.length === 0) {
+        k.moving = false;
+        tryExit();
+      }
+      return false;
+    }
+    const step = k.speed * dt;
+    let nx = k.x + mx * step;
+    let nz = k.z + mz * step;
+    if (walkableAt(nx, nz)) {
+      k.x = nx;
+      k.z = nz;
+    } else if (walkableAt(nx, k.z)) {
+      k.x = nx;
+    } else if (walkableAt(k.x, nz)) {
+      k.z = nz;
+    } else if (!iFrameAfterSnap()) {
+      hurt();
+    }
+    k.moving = true;
+    state.footCd -= dt;
+    if (state.footCd <= 0) {
+      state.footCd = 0.28;
+      if (audio) audio.footstep();
+    }
+    return true;
+  }
+
   function updateKael(dt) {
     const k = state.kael;
+    if (state.shearMode || state.riftActive) return;
+    if (Math.hypot(k.mx, k.mz) >= 0.08) {
+      if (moveKaelAnalog(dt)) return;
+    }
     const dx = k.tx - k.x;
     const dz = k.tz - k.z;
     const d = Math.hypot(dx, dz);
@@ -696,6 +797,7 @@ export function createSim(audio) {
       state.riftTimer -= dt;
       if (state.riftTimer <= 0) {
         state.riftActive = false;
+        state.shearMode = false;
         state.timeScale = 1;
       }
     }
@@ -744,6 +846,7 @@ export function createSim(audio) {
       room: state.room,
       kael: { x: state.kael.x, z: state.kael.z, moving: state.kael.moving },
       suitHp: state.suitHp,
+      shearMode: state.shearMode,
       riftActive: state.riftActive,
       weldScarActive: state.weldScarActive,
       catwalkAligned: state.catwalkAligned,
@@ -767,6 +870,9 @@ export function createSim(audio) {
     start,
     loadRoom,
     moveKael,
+    setMoveInput,
+    enterShearMode,
+    cancelShearMode,
     cut,
     slide,
     snap,

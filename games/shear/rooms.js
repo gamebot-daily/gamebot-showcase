@@ -1,15 +1,15 @@
-/** Handcrafted room layouts for shear-ch1 */
+/** Handcrafted room layouts for shear-ch1-3 */
 export const ROOM_COMMS = {
-  1: { who: 'WARDEN-IX', line: 'Containment breach on Deck 01. Drop the catwalk. Keep him on the far side.' },
+  1: { who: 'WARDEN-IX', line: 'Deck 01 breach. Align the catwalk if you dare, fugitive.' },
   2: { who: 'KAEL', line: 'Severed power line, locked blast door, and an Enforcer. Let\'s rearrange the deck.' },
   3: { who: 'WARDEN-IX', line: 'You\'re not leaving Deck 01 alive, Kael. Full salvo.' },
 };
 
 export const ROOM_TIPS = {
   1: [
-    'Swipe a line across the chasm to shear the deck.',
-    'Drag a deck half along the seam to align the catwalk.',
-    'Snap shut, then tap the green Airlock to exit.',
+    'Tap SHEAR, then swipe along the glowing cut guide.',
+    'Drag the catwalk half along the arrows to bridge your deck.',
+    'Release to weld, then walk to the green Airlock exit.',
   ],
   2: [
     'Shear to join the yellow power conduit halves.',
@@ -38,10 +38,13 @@ function room1() {
     slabs: [
       { id: 'south', w: 8, d: 6, x: -5, z: 5, walk: true },
       { id: 'north', w: 10, d: 6, x: -3, z: -5, walk: true },
-      { id: 'catwalk', w: 3, d: 8, x: 1.5, z: 0, walk: true, bridge: true },
+      { id: 'catwalk', w: 3, d: 8, x: 1.5, z: 0, walk: false, bridge: true },
     ],
     chasms: [{ x: -5, z: -0.5, w: 14, d: 3 }],
-    turrets: [{ id: 't1', x: 0, z: -4, side: 'north' }],
+    turrets: [],
+    tutorialCutGuide: { x1: -0.5, z1: 6, x2: -0.5, z2: -6 },
+    tutorialSlideAxis: 'x',
+    tutorialSlideDir: -1,
     missiles: [],
     mechs: [],
     lasers: [],
