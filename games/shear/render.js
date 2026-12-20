@@ -118,41 +118,49 @@ export function createRenderer(canvas) {
     ctx.strokeRect(x + 3, y + 3, tw - 6, th - 6);
   }
 
-  function drawDeckRow(row, scrollY, playTop, playH, lanes, shearY, upperShift, shearActive, slideLanes) {
+  function tileSolid(row, lane, playTop, scrollY, shearY, upperShift, shearActive, slideLanes, lanes) {
+    if (lane < 0 || lane >= lanes) return false;
+    const screenY = playTop + row.y + scrollY;
+    const isUpper = screenY + ROW_H * 0.5 < shearY;
+    let src = lane;
+    if (isUpper) src = lane - Math.round(upperShift + (shearActive ? slideLanes : 0));
+    return src >= 0 && src < lanes && !!row.solid[src];
+  }
+
+  function findRowAtWorldY(rows, worldY) {
+    return rows.find((r) => Math.abs(r.y - worldY) < ROW_H * 0.45);
+  }
+
+  function drawDeckRow(row, rows, scrollY, playTop, playH, lanes, shearY, upperShift, shearActive, slideLanes) {
     const screenY = playTop + row.y + scrollY;
     if (screenY < playTop - ROW_H || screenY > playTop + playH + ROW_H) return;
     const lw = laneW(lanes);
-    const totalShift = upperShift + (shearActive ? slideLanes : 0);
-    const solids = [];
+    const hz = 8;
+    const isSolid = (r, lane) =>
+      tileSolid(r, lane, playTop, scrollY, shearY, upperShift, shearActive, slideLanes, lanes);
 
     for (let lane = 0; lane < lanes; lane++) {
-      let src = lane;
-      const isUpper = screenY + ROW_H * 0.5 < shearY;
-      if (isUpper) src = lane - Math.round(totalShift);
-      const solid = src >= 0 && src < lanes && row.solid[src];
-      solids.push(solid);
+      const solid = isSolid(row, lane);
       const x = lane * lw;
       if (solid) {
         drawSteelTile(x + 1, screenY + 1, lw - 2, ROW_H - 2);
+        if (!isSolid(row, lane - 1)) {
+          drawHazardStripes(x, screenY, x + hz, screenY + ROW_H);
+        }
+        if (!isSolid(row, lane + 1)) {
+          drawHazardStripes(x + lw - hz, screenY, x + lw, screenY + ROW_H);
+        }
+        const rowAbove = findRowAtWorldY(rows, row.y - ROW_H);
+        const rowBelow = findRowAtWorldY(rows, row.y + ROW_H);
+        if (!rowAbove || !isSolid(rowAbove, lane)) {
+          drawHazardStripes(x, screenY, x + lw, screenY + hz);
+        }
+        if (!rowBelow || !isSolid(rowBelow, lane)) {
+          drawHazardStripes(x, screenY + ROW_H - hz, x + lw, screenY + ROW_H);
+        }
       } else {
         ctx.fillStyle = VOID;
         ctx.fillRect(x, screenY, lw, ROW_H);
-      }
-    }
-
-    for (let lane = 0; lane < lanes; lane++) {
-      const x = lane * lw;
-      const leftVoid = !solids[lane];
-      const rightVoid = lane < lanes - 1 && !solids[lane] && !solids[lane + 1];
-      if (lane > 0 && (solids[lane] !== solids[lane - 1])) {
-        drawHazardStripes(x - 4, screenY, x + 4, screenY + ROW_H);
-      }
-      if (leftVoid) {
-        drawHazardStripes(x, screenY, x + lw, screenY + 8);
-        drawHazardStripes(x, screenY + ROW_H - 8, x + lw, screenY + ROW_H);
-      }
-      if (lane === lanes - 1 && !solids[lane]) {
-        drawHazardStripes(x + lw - 4, screenY, x + lw + 4, screenY + ROW_H);
       }
     }
   }
@@ -339,6 +347,7 @@ export function createRenderer(canvas) {
     for (const row of st.rows) {
       drawDeckRow(
         row,
+        st.rows,
         st.scrollY,
         playTop,
         playH,
