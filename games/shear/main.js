@@ -1,9 +1,9 @@
-import { createAudio } from './audio.js?v=shear-ch1-4';
-import { createSim } from './sim.js?v=shear-ch1-4';
-import { createView } from './scene.js?v=shear-ch1-4';
-import { ROOM_TIPS } from './rooms.js?v=shear-ch1-4';
+import { createAudio } from './audio.js?v=shear-ch1-5';
+import { createSim } from './sim.js?v=shear-ch1-5';
+import { createView } from './scene.js?v=shear-ch1-5';
+import { ROOM_TIPS } from './rooms.js?v=shear-ch1-5';
 
-const VER = 'shear-ch1-4';
+const VER = 'shear-ch1-5';
 const SWIPE_MIN = 32;
 
 const canvas = document.getElementById('game');

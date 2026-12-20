@@ -2,7 +2,7 @@
   "name": "SHEAR: Spire Escape",
   "short_name": "SHEAR",
   "description": "Slice dimensional deck plates and escape The Spire. Chapter 1 vertical slice.",
-  "start_url": "./game.html?v=shear-ch1-4",
+  "start_url": "./game.html?v=shear-ch1-5",
   "scope": "./",
   "id": "./",
   "display": "fullscreen",
