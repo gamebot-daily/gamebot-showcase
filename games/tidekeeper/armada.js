@@ -1,4 +1,4 @@
-/* Echo Armada (tk-armada11): 20s loops, each finished run becomes a golden Echo.
+/* Echo Armada (tk-armada12): 20s loops, each finished run becomes a golden Echo.
    Up to 8 Echoes replay together and fire port/starboard broadsides. Gunboats
    that sink stay sunk across loops. Level 1 spawns five gunboats; Level 2
    (Iron Strait) spawns seven; Level 3 (Beacon Shoals) spawns eight. All use
