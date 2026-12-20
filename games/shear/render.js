@@ -201,20 +201,29 @@ export function createRenderer(canvas) {
 
   function drawDragHint(playTop, shearLineY, shearsDone, anim) {
     if (shearsDone > 0) return;
-    const fadeIn = Math.min(1, anim * 0.35);
-    const y = playTop + shearLineY - 36;
-    const pulse = 0.7 + Math.sin(anim * 5) * 0.3;
-    const arrow = Math.sin(anim * 7) * 6;
+    const fadeIn = Math.min(1, anim * 0.4);
+    const lineScreenY = playTop + shearLineY;
+    const pillCenterY = lineScreenY - 30;
+    const pillH = 34;
+    const pillW = Math.min(w - 24, 360);
+    const pillX = (w - pillW) / 2;
+    const pulse = 0.85 + Math.sin(anim * 5) * 0.15;
+    const label = '◀ DRAG LEFT / RIGHT TO SLIDE UPPER DECK ▶';
     ctx.save();
-    ctx.globalAlpha = 0.92 * fadeIn * pulse;
-    ctx.fillStyle = 'rgba(0, 229, 255, 0.12)';
-    ctx.fillRect(8, y - 22, w - 16, 44);
-    ctx.fillStyle = CYAN;
-    ctx.font = 'bold 12px system-ui';
+    ctx.globalAlpha = fadeIn * pulse;
+    const r = 17;
+    ctx.fillStyle = 'rgba(7, 13, 22, 0.9)';
+    ctx.strokeStyle = '#00E5FF';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.roundRect(pillX, pillCenterY - pillH / 2, pillW, pillH, r);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#F0FAFF';
+    ctx.font = 'bold 13px system-ui, sans-serif';
     ctx.textAlign = 'center';
-    ctx.fillText('DRAG LEFT OR RIGHT TO SLIDE UPPER DECK', w / 2, y);
-    ctx.font = 'bold 16px system-ui';
-    ctx.fillText(`<< ${' '.repeat(3)}>>`, w / 2 + arrow, y + 18);
+    ctx.textBaseline = 'middle';
+    ctx.fillText(label, w / 2, pillCenterY);
     ctx.restore();
   }
 

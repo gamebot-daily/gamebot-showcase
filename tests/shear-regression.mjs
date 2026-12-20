@@ -20,7 +20,24 @@ function mockAudio() {
   };
 }
 
+function assertKaelLane2Solid(sim, dbg, assert, elapsedSeconds, label) {
+  if (elapsedSeconds > 0) {
+    const steps = Math.round(elapsedSeconds * 60);
+    for (let i = 0; i < steps; i++) dbg.tick(1 / 60, LAYOUT);
+  }
+  assert.ok(
+    sim.laneSolidUnderKael(LAYOUT),
+    `at t=${elapsedSeconds}s: Kael feet lane 2 must be solid (${label})`
+  );
+}
+
 export function runShearRegressionSim(assert) {
+  const simBoot = createSim(mockAudio());
+  const boot = simBoot.exportDebug();
+  boot.startPlay(LAYOUT);
+  assertKaelLane2Solid(simBoot, boot, assert, 0, 'frame 1');
+  assertKaelLane2Solid(simBoot, boot, assert, 0.5, 'after 0.5s');
+
   const sim = createSim(mockAudio());
   const dbg = sim.exportDebug();
   dbg.startPlay(LAYOUT);
