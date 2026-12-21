@@ -87,6 +87,7 @@
           <span id="zoom-val">1.0x</span>
           <button id="btn-zoom-in" class="mini-btn" title="Zoom In">+</button>
           <button id="btn-audio" class="mini-btn" title="Mute Audio">SFX ON</button>
+          <button id="btn-guide" class="mini-btn guide-toggle-btn" type="button" aria-pressed="true" title="Toggle in-game guide">Guide: ON</button>
           <button id="btn-pause" class="mini-btn" title="Menu">MENU</button>
         </div>
       </div>
@@ -114,6 +115,11 @@
           <span>CHRONO</span>
         </button>
       </div>
+    </div>
+
+    <!-- Live onboarding guide (toggle via HUD) -->
+    <div id="guide-banner" class="hidden" aria-live="polite">
+      <div id="guide-text"></div>
     </div>
 
     <!-- Tactical Sector Briefing Toast -->

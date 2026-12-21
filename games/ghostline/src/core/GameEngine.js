@@ -119,6 +119,12 @@ export class GameEngine {
     this.groundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
 
     this._touchPointerId = null;
+
+    const storedGuide = localStorage.getItem('ghostline_guide_enabled');
+    this.guideEnabled = storedGuide === null ? true : storedGuide === 'true';
+    this.sectorSlingshotDashed = false;
+    this.sectorKills = 0;
+
     this._bindInputs();
 
     // Load Sector 1 live behind Title Screen!
@@ -158,7 +164,8 @@ export class GameEngine {
     this.aimLine.visible = false;
     this.sceneMgr.scene.add(this.aimLine);
 
-    const cancelGeo = new THREE.RingGeometry(1.15, 1.45, 24);
+    const dz = GAME_CONFIG.slingshotDeadzone;
+    const cancelGeo = new THREE.RingGeometry(dz - 0.2, dz + 0.2, 28);
     cancelGeo.rotateX(-Math.PI * 0.5);
     const cancelMat = new THREE.MeshBasicMaterial({
       color: COLORS.red,
@@ -191,7 +198,8 @@ export class GameEngine {
       const dx = this.dragStartWorld.x - this.dragCurrentWorld.x;
       const dz = this.dragStartWorld.z - this.dragCurrentWorld.z;
       const dragDist = Math.hypot(dx, dz);
-      if (dragDist > 1.2) {
+      const deadzone = GAME_CONFIG.slingshotDeadzone;
+      if (dragDist >= deadzone) {
         this.aimDir.x = dx / dragDist;
         this.aimDir.z = dz / dragDist;
         this.aimCancelled = false;
@@ -212,18 +220,13 @@ export class GameEngine {
       const pullX = this.dragStartWorld.x - endW.x;
       const pullZ = this.dragStartWorld.z - endW.z;
       const pullLen = Math.hypot(pullX, pullZ);
+      const deadzone = GAME_CONFIG.slingshotDeadzone;
 
-      if (pullLen >= 1.3) {
+      if (pullLen >= deadzone) {
         const power = clamp(pullLen / 7.0, 0.45, 1.0);
         this.launchDash(pullX / pullLen, pullZ / pullLen, power);
-      } else {
-        const tx = endW.x - this.player.x;
-        const tz = endW.z - this.player.z;
-        const td = Math.hypot(tx, tz);
-        if (td > 1.4) {
-          this.launchDash(tx / td, tz / td, clamp(td / 12, 0.55, 1.0));
-        }
       }
+      // Inside deadzone: cancel — no dash, no charge spent
     };
 
     const beginCanvasAim = (clientX, clientY) => {
@@ -378,6 +381,37 @@ export class GameEngine {
     window.addEventListener('pointerup', () => { this.chronoBtnHeld = false; });
 
     document.getElementById('btn-skip-replay').onclick = () => this._finishReplay();
+
+    const btnGuide = document.getElementById('btn-guide');
+    if (btnGuide) {
+      btnGuide.onclick = () => {
+        this.guideEnabled = !this.guideEnabled;
+        localStorage.setItem('ghostline_guide_enabled', String(this.guideEnabled));
+        this.hud.syncGuideToggle(this.guideEnabled);
+        this.hud.updateGuide(this._computeGuideText());
+      };
+    }
+  }
+
+  _computeGuideText() {
+    const enemiesAlive = this.enemies.filter((e) => e.alive).length;
+    const terminalsLeft = this.props.filter(
+      (p) => !p.destroyed && (p.type === 'power_node' || p.type === 'data_vault')
+    ).length;
+
+    if (!this.sectorSlingshotDashed) {
+      return 'Pull back anywhere to aim in slow-mo, release to dash. Release inside the ring to cancel.';
+    }
+    if (this.extractUnlocked) {
+      return 'Dash into the glowing green Exit Portal to clear the sector!';
+    }
+    if (this.sectorKills === 0 && enemiesAlive > 0) {
+      return 'Dash through a red guard to slash them, or loop your wire around enemies to snap-kill them.';
+    }
+    if (enemiesAlive > 0 || terminalsLeft > 0) {
+      return 'Clear remaining enemies & yellow terminals to unlock the green Exit Portal.';
+    }
+    return 'Clear remaining enemies & yellow terminals to unlock the green Exit Portal.';
   }
 
   _showTitleMenu() {
@@ -421,6 +455,8 @@ export class GameEngine {
     this.hud.setVisible(true);
     this.hud.updateMods(this.runState.ownedMods);
     this.hud.showBriefing(`${sectorData.code} // ${sectorData.name}`, sectorData.briefing);
+    this.hud.syncGuideToggle(this.guideEnabled);
+    this.hud.updateGuide(this._computeGuideText());
     this.replaySystem.startRecording();
   }
 
@@ -503,6 +539,8 @@ export class GameEngine {
     this.linkLines = [];
     this.decoy = null;
     this.extractUnlocked = false;
+    this.sectorSlingshotDashed = false;
+    this.sectorKills = 0;
     this.sectorScore = 0;
     this.combo = 0;
     this.comboTimer = 0;
@@ -653,6 +691,7 @@ export class GameEngine {
     this.player.hitIds.clear();
 
     this.sound.playDash();
+    this.sectorSlingshotDashed = true;
     this._breakStealth();
   }
 
@@ -970,6 +1009,7 @@ export class GameEngine {
     // Kill enemy
     enemy.alive = false;
     enemy.mesh.visible = false;
+    this.sectorKills++;
     if (isBisect || wasFrozen) {
       spawnBisectedHalves(this.fxGroup, enemy.x, enemy.z, fxColor, this.debris);
     }
@@ -1168,9 +1208,17 @@ export class GameEngine {
   }
 
   _updateAimPreview() {
-    if (!this.pointerDown || this.aimCancelled || this.mode !== 'playing') {
+    if (!this.pointerDown || this.mode !== 'playing' || !this.dragStartWorld) {
       this.aimLine.visible = false;
       this.cancelRing.visible = false;
+      return;
+    }
+
+    this.cancelRing.position.set(this.dragStartWorld.x, 0.14, this.dragStartWorld.z);
+    this.cancelRing.visible = true;
+
+    if (this.aimCancelled) {
+      this.aimLine.visible = false;
       return;
     }
 
@@ -1192,9 +1240,6 @@ export class GameEngine {
 
     this.aimLine.geometry.setFromPoints(pts);
     this.aimLine.visible = true;
-
-    this.cancelRing.position.set(this.dragStartWorld.x, 0.14, this.dragStartWorld.z);
-    this.cancelRing.visible = true;
   }
 
   _loop(now) {
@@ -1293,6 +1338,7 @@ export class GameEngine {
       pendingPolys: this.wireSystem.pendingPolygons.length
     };
     this.hud.update(uiState, this.sceneMgr.camera);
+    this.hud.updateGuide(this._computeGuideText());
     this.minimap.render(uiState);
   }
 

@@ -486,6 +486,35 @@ html, body, #game-root {
   color: #fff;
 }
 
+/* In-game onboarding guide */
+#guide-banner {
+  position: fixed;
+  left: 50%;
+  bottom: calc(112px + env(safe-area-inset-bottom));
+  transform: translateX(-50%);
+  pointer-events: none;
+  z-index: 11;
+  max-width: min(520px, 92vw);
+  text-align: center;
+  background: rgba(6, 12, 24, 0.88);
+  border: 1px solid rgba(0, 240, 255, 0.45);
+  border-radius: 4px;
+  padding: 8px 16px;
+  backdrop-filter: blur(8px);
+  box-shadow: 0 4px 18px rgba(0, 0, 0, 0.35);
+}
+
+#guide-text {
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--text);
+  letter-spacing: 0.02em;
+}
+
+.guide-toggle-btn {
+  min-height: 44px;
+}
+
 /* Briefing Toast */
 #briefing-banner {
   position: fixed;
@@ -993,6 +1022,20 @@ html, body, #game-root {
 
   .key-hint {
     display: none;
+  }
+
+  #guide-banner {
+    bottom: calc(96px + env(safe-area-inset-bottom));
+    padding: 8px 12px;
+  }
+
+  #guide-text {
+    font-size: 11px;
+  }
+
+  .guide-toggle-btn {
+    min-height: 44px;
+    min-width: 44px;
   }
 
   #briefing-banner {
