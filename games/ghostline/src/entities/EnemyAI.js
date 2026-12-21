@@ -27,9 +27,9 @@ export function createEnemyState(id, spec, mesh, disabledBossPylon = false) {
     falling: false,
     stunTimer: 0,
     freezeTimer: 0,
-    fireCooldown: 0.9 + Math.random() * 1.1,
+    fireCooldown: 1.15 + Math.random() * 1.45,
     patrolDir: Math.random() * Math.PI * 2,
-    patrolTimer: 1.5 + Math.random() * 2,
+    patrolTimer: 2.0 + Math.random() * 2.5,
     rebootTimer: 0,
     bossPhase: 1,
     pylons: [],
@@ -121,7 +121,7 @@ export function updateEnemyAI(enemy, dt, ctx) {
     const dx = mx - enemy.x;
     const dz = mz - enemy.z;
     const d = Math.max(0.01, Math.hypot(dx, dz));
-    const spd = 8.4;
+    const spd = 6.0;
     enemy.x += (dx / d) * spd * dt;
     enemy.z += (dz / d) * spd * dt;
     enemy.yaw = Math.atan2(dx, dz);
@@ -140,7 +140,7 @@ export function updateEnemyAI(enemy, dt, ctx) {
   if (enemy.type === 'boss_archon') {
     const livePylons = enemy.pylons.filter((p) => p.alive);
     enemy.bossPhase = enemy.hp <= enemy.maxHp * 0.5 ? 2 : 1;
-    const orbitSpeed = enemy.bossPhase === 2 ? 2.1 : 1.3;
+    const orbitSpeed = enemy.bossPhase === 2 ? 1.55 : 0.95;
     for (const p of livePylons) {
       p.angle += orbitSpeed * dt;
       p.mesh.position.set(
@@ -156,7 +156,7 @@ export function updateEnemyAI(enemy, dt, ctx) {
     const dz = target.z - enemy.z;
     enemy.yaw = Math.atan2(dx, dz);
     if (dist > 8) {
-      const spd = enemy.bossPhase === 2 ? 4.2 : 2.6;
+      const spd = enemy.bossPhase === 2 ? 3.0 : 1.9;
       enemy.x += (dx / dist) * spd * dt;
       enemy.z += (dz / dist) * spd * dt;
     }
@@ -168,9 +168,9 @@ export function updateEnemyAI(enemy, dt, ctx) {
       for (let i = 0; i < count; i++) {
         const offset = (i / (count - 1) - 0.5) * spread;
         const a = enemy.yaw + offset;
-        ctx.spawnProjectile(enemy.x, enemy.z, Math.sin(a), Math.cos(a), 17, COLORS.magenta, enemy);
+        ctx.spawnProjectile(enemy.x, enemy.z, Math.sin(a), Math.cos(a), 12, COLORS.magenta, enemy);
       }
-      enemy.fireCooldown = enemy.bossPhase === 2 ? 1.45 : 2.1;
+      enemy.fireCooldown = enemy.bossPhase === 2 ? 1.9 : 2.75;
     }
 
     ctx.resolveEnemyBounds(enemy);
@@ -185,15 +185,15 @@ export function updateEnemyAI(enemy, dt, ctx) {
       enemy.patrolTimer -= dt;
       if (enemy.patrolTimer <= 0) {
         enemy.patrolDir += Math.PI * 0.65 + Math.random();
-        enemy.patrolTimer = 2.0 + Math.random() * 2.0;
+        enemy.patrolTimer = 2.6 + Math.random() * 2.6;
       }
-      const spd = 2.2;
+      const spd = 1.6;
       enemy.x += Math.sin(enemy.patrolDir) * spd * dt;
       enemy.z += Math.cos(enemy.patrolDir) * spd * dt;
       enemy.yaw = enemy.patrolDir;
       ctx.resolveEnemyBounds(enemy);
     } else {
-      enemy.yaw += dt * 0.7;
+      enemy.yaw += dt * 0.5;
     }
     enemy.mesh.position.set(enemy.x, 0, enemy.z);
     enemy.mesh.rotation.y = enemy.yaw;
@@ -208,7 +208,7 @@ export function updateEnemyAI(enemy, dt, ctx) {
   if (enemy.type === 'striker' || enemy.type === 'enforcer' || enemy.type === 'link_twin' || enemy.type === 'shield') {
     const desired = enemy.type === 'enforcer' ? 5.5 : 7.5;
     if (dist > desired) {
-      const spd = enemy.type === 'enforcer' ? 4.8 : enemy.type === 'shield' ? 3.5 : 5.4;
+      const spd = enemy.type === 'enforcer' ? 3.4 : enemy.type === 'shield' ? 2.5 : 3.8;
       enemy.x += (dx / dist) * spd * dt;
       enemy.z += (dz / dist) * spd * dt;
       ctx.resolveEnemyBounds(enemy);
@@ -217,17 +217,17 @@ export function updateEnemyAI(enemy, dt, ctx) {
 
   enemy.fireCooldown -= dt;
   if (enemy.fireCooldown <= 0 && hasLineOfSight(enemy.x, enemy.z, target.x, target.z, ctx.solidBoxes)) {
-    const speed = enemy.type === 'sniper' ? 31 : enemy.type === 'enforcer' ? 19 : 16;
+    const speed = enemy.type === 'sniper' ? 22 : enemy.type === 'enforcer' ? 14 : 12;
     const color = enemy.type === 'sniper' ? COLORS.gold : COLORS.magenta;
     if (enemy.type === 'enforcer') {
       for (const ang of [-0.16, 0, 0.16]) {
         const a = enemy.yaw + ang;
         ctx.spawnProjectile(enemy.x, enemy.z, Math.sin(a), Math.cos(a), speed, color, enemy);
       }
-      enemy.fireCooldown = 1.9;
+      enemy.fireCooldown = 2.5;
     } else {
       ctx.spawnProjectile(enemy.x, enemy.z, dx / dist, dz / dist, speed, color, enemy);
-      enemy.fireCooldown = enemy.type === 'sniper' ? 2.4 : enemy.type === 'turret' ? 1.45 : 1.75;
+      enemy.fireCooldown = enemy.type === 'sniper' ? 3.1 : enemy.type === 'turret' ? 1.9 : 2.3;
     }
   }
 

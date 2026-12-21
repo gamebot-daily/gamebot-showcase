@@ -33,8 +33,8 @@ export class Overlays {
 
       <div class="controls-grid">
         <div class="ctrl-card">
-          <strong>SLINGSHOT / TAP / WASD</strong>
-          Drag anywhere on the floor to engage Chrono Bullet-Time & slingshot dash, click to instant-dash, or move with WASD.
+          <strong>SLINGSHOT & WASD</strong>
+          Pull back anywhere to aim in slow-mo, release to dash; release inside the ring to cancel. Use WASD to walk on desktop.
         </div>
         <div class="ctrl-card">
           <strong>ELEMENTAL VECTOR SNAP</strong>

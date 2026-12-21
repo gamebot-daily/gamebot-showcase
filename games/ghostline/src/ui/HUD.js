@@ -41,6 +41,10 @@ export class HUD {
     this.elEmpLabel = document.getElementById('btn-emp-label');
     this.elWebLabel = document.getElementById('btn-web-label');
     this.btnWebSnap = document.getElementById('btn-web-snap');
+    this.elGuideBanner = document.getElementById('guide-banner');
+    this.elGuideText = document.getElementById('guide-text');
+    this.btnGuide = document.getElementById('btn-guide');
+    this.guideVisible = true;
 
     this.briefTimer = null;
     this._projVec = new THREE.Vector3();
@@ -48,6 +52,22 @@ export class HUD {
 
   setVisible(v) {
     this.elHud.classList.toggle('hidden', !v);
+    if (!v && this.elGuideBanner) this.elGuideBanner.classList.add('hidden');
+  }
+
+  syncGuideToggle(enabled) {
+    if (!this.btnGuide) return;
+    this.btnGuide.textContent = enabled ? 'Guide: ON' : 'Guide: OFF';
+    this.btnGuide.setAttribute('aria-pressed', enabled ? 'true' : 'false');
+  }
+
+  updateGuide(text) {
+    if (!this.elGuideBanner || !this.elGuideText) return;
+    const game = window.__GHOSTLINE__;
+    const enabled = game?.guideEnabled !== false;
+    this.guideVisible = enabled;
+    this.elGuideText.textContent = text;
+    this.elGuideBanner.classList.toggle('hidden', !enabled);
   }
 
   showBriefing(title, sub, durationMs = 4600) {
