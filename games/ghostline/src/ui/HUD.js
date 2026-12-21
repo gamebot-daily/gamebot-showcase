@@ -1,0 +1,231 @@
+import * as THREE from 'three';
+import { STYLE_RANKS } from '../config/constants.js';
+import { CYBERWARE_CATALOG } from '../config/cyberware.js';
+
+export class HUD {
+  constructor() {
+    this.elHud = document.getElementById('hud');
+    this.elSector = document.getElementById('hud-sector');
+    this.elPhase = document.getElementById('hud-phase-pill');
+    this.elCredits = document.getElementById('hud-credits');
+    this.elHostiles = document.getElementById('hud-hostiles');
+    this.elAlarmWrap = document.getElementById('alarm-bar-wrap');
+    this.elAlarmFill = document.getElementById('alarm-bar-fill');
+    this.elShields = document.getElementById('hud-shields');
+    this.elDashes = document.getElementById('hud-dashes');
+    this.elChrono = document.getElementById('hud-chrono-fill');
+    this.elEchoFill = document.getElementById('hud-echo-fill');
+    this.elMods = document.getElementById('hud-mods-strip');
+
+    this.elStyleBox = document.getElementById('style-box');
+    this.elStyleRank = document.getElementById('style-rank');
+    this.elStyleCombo = document.getElementById('style-combo');
+    this.elStyleScore = document.getElementById('style-score');
+
+    this.elBossWrap = document.getElementById('boss-bar-wrap');
+    this.elBossPhase = document.getElementById('boss-phase-tag');
+    this.elBossFill = document.getElementById('boss-hp-fill');
+
+    this.elCallout = document.getElementById('callout-feed');
+    this.elBriefing = document.getElementById('briefing-banner');
+    this.elBriefTitle = document.getElementById('briefing-title');
+    this.elBriefSub = document.getElementById('briefing-sub');
+    this.elEdges = document.getElementById('edge-indicators');
+
+    this.btnCam = document.getElementById('btn-cam-mode');
+    this.elZoom = document.getElementById('zoom-val');
+    this.btnAudio = document.getElementById('btn-audio');
+    this.btnEcho = document.getElementById('btn-echo');
+    this.elEchoLabel = document.getElementById('btn-echo-label');
+    this.btnEmp = document.getElementById('btn-emp');
+    this.elEmpLabel = document.getElementById('btn-emp-label');
+    this.elWebLabel = document.getElementById('btn-web-label');
+    this.btnWebSnap = document.getElementById('btn-web-snap');
+
+    this.briefTimer = null;
+    this._projVec = new THREE.Vector3();
+  }
+
+  setVisible(v) {
+    this.elHud.classList.toggle('hidden', !v);
+  }
+
+  showBriefing(title, sub, durationMs = 4600) {
+    this.elBriefTitle.textContent = title;
+    this.elBriefSub.textContent = sub;
+    this.elBriefing.classList.remove('hidden');
+    clearTimeout(this.briefTimer);
+    this.briefTimer = setTimeout(() => {
+      this.elBriefing.classList.add('hidden');
+    }, durationMs);
+  }
+
+  pushCallout(text, cls = '') {
+    const div = document.createElement('div');
+    div.className = `callout-item ${cls}`;
+    div.textContent = text;
+    this.elCallout.appendChild(div);
+    while (this.elCallout.children.length > 4) {
+      this.elCallout.removeChild(this.elCallout.firstChild);
+    }
+    setTimeout(() => {
+      if (div.parentNode) div.parentNode.removeChild(div);
+    }, 1500);
+  }
+
+  updateMods(ownedIds) {
+    this.elMods.innerHTML = '';
+    for (const id of ownedIds) {
+      const m = CYBERWARE_CATALOG.find((c) => c.id === id);
+      if (!m) continue;
+      const chip = document.createElement('span');
+      chip.className = 'mod-chip';
+      chip.textContent = m.name;
+      this.elMods.appendChild(chip);
+    }
+  }
+
+  update(state, camera) {
+    if (!state.sector) return;
+
+    this.elSector.textContent = `${state.sector.code} // ${state.sector.name}`;
+    this.elCredits.textContent = `₵ ${state.credits}`;
+
+    const aliveCount = state.enemies.filter((e) => e.alive).length;
+    this.elHostiles.textContent = state.extractUnlocked ? 'EXTRACT READY' : `HOSTILES: ${aliveCount}`;
+
+    if (state.isLoud) {
+      this.elPhase.textContent = 'LOUD PHASE';
+      this.elPhase.classList.add('loud');
+    } else {
+      this.elPhase.textContent = 'GHOST PHASE';
+      this.elPhase.classList.remove('loud');
+    }
+
+    // Alarm countdown bar
+    if (state.alarmActive && !state.isLoud) {
+      this.elAlarmWrap.classList.remove('hidden');
+      const pct = Math.max(0, (state.alarmTimer / state.alarmMax) * 100);
+      this.elAlarmFill.style.width = `${pct}%`;
+    } else {
+      this.elAlarmWrap.classList.add('hidden');
+    }
+
+    // Shields & Dash pips
+    this._renderPips(this.elShields, state.player.shields, state.player.maxShields, 'shield-on');
+    this._renderPips(this.elDashes, state.player.dashes, state.player.maxDashes, 'dash-on');
+
+    this.elChrono.style.width = `${Math.round(state.player.chrono * 100)}%`;
+    this.elEchoFill.style.width = `${Math.round(state.echoCharge * 100)}%`;
+
+    // Echo button dynamic state (DEPLOY vs PHASE-SWAP)
+    if (state.echoCanSwap) {
+      this.btnEcho.classList.remove('disabled');
+      this.btnEcho.classList.add('active');
+      this.elEchoLabel.textContent = 'PHASE-SWAP!';
+    } else if (state.echoCanDeploy) {
+      this.btnEcho.classList.remove('disabled', 'active');
+      this.elEchoLabel.textContent = 'TIME-ECHO';
+    } else {
+      this.btnEcho.classList.add('disabled');
+      this.btnEcho.classList.remove('active');
+      this.elEchoLabel.textContent = state.echoHasHistory ? `ECHO ${Math.round(state.echoCharge * 100)}%` : 'DASH FIRST';
+    }
+
+    // EMP button
+    if (state.empCooldown <= 0) {
+      this.btnEmp.classList.remove('disabled');
+      this.elEmpLabel.textContent = 'EMP PULSE';
+    } else {
+      this.btnEmp.classList.add('disabled');
+      this.elEmpLabel.textContent = `EMP ${state.empCooldown.toFixed(1)}s`;
+    }
+
+    // Manual web controls
+    this.elWebLabel.textContent = state.manualWeb ? 'WEB: MANUAL' : 'WEB: AUTO';
+    this.btnWebSnap.classList.toggle('hidden', !state.manualWeb || state.pendingPolys === 0);
+
+    // Style rank
+    if (state.score > 0 || state.combo > 1) {
+      this.elStyleBox.classList.remove('hidden');
+      let rank = STYLE_RANKS[0];
+      for (const r of STYLE_RANKS) {
+        if (state.score >= r.min) rank = r;
+      }
+      this.elStyleRank.textContent = rank.label;
+      this.elStyleRank.className = rank.cls;
+      this.elStyleCombo.textContent = `x${Math.max(1, state.combo)} CHAIN`;
+      this.elStyleScore.textContent = String(Math.floor(state.score)).padStart(6, '0');
+    } else {
+      this.elStyleBox.classList.add('hidden');
+    }
+
+    // Boss bar
+    const boss = state.enemies.find((e) => e.type === 'boss_archon' && e.alive);
+    if (boss) {
+      this.elBossWrap.classList.remove('hidden');
+      this.elBossPhase.textContent = boss.bossPhase === 2 ? 'PHASE II // OVERDRIVE' : 'PHASE I';
+      this.elBossFill.style.width = `${Math.max(0, (boss.hp / boss.maxHp) * 100)}%`;
+    } else {
+      this.elBossWrap.classList.add('hidden');
+    }
+
+    // Off-screen Threat & Extraction Chevrons
+    this._updateEdgeIndicators(state, camera);
+  }
+
+  _renderPips(container, cur, max, onClass) {
+    if (container.childElementCount !== max) {
+      container.innerHTML = '';
+      for (let i = 0; i < max; i++) {
+        const d = document.createElement('div');
+        d.className = 'pip';
+        container.appendChild(d);
+      }
+    }
+    for (let i = 0; i < max; i++) {
+      container.children[i].className = i < cur ? `pip ${onClass}` : 'pip';
+    }
+  }
+
+  _updateEdgeIndicators(state, camera) {
+    this.elEdges.innerHTML = '';
+    const w = window.innerWidth;
+    const h = window.innerHeight;
+    const margin = 34;
+
+    const targets = [];
+    if (state.extractUnlocked && state.extract) {
+      targets.push({ x: state.extract.x, z: state.extract.z, cls: 'extract' });
+    } else {
+      for (const e of state.enemies) {
+        if (e.alive) targets.push({ x: e.x, z: e.z, cls: '' });
+      }
+    }
+
+    for (const t of targets) {
+      this._projVec.set(t.x, 1.0, t.z).project(camera);
+      const behind = this._projVec.z > 1;
+      let sx = (this._projVec.x * 0.5 + 0.5) * w;
+      let sy = (-this._projVec.y * 0.5 + 0.5) * h;
+      if (behind) {
+        sx = w - sx;
+        sy = h - sy;
+      }
+      if (!behind && sx > 24 && sx < w - 24 && sy > 24 && sy < h - 24) continue;
+
+      const cx = w * 0.5;
+      const cy = h * 0.5;
+      const ang = Math.atan2(sy - cy, sx - cx);
+      const rx = Math.max(margin, Math.min(w - margin, cx + Math.cos(ang) * (w * 0.46)));
+      const ry = Math.max(margin, Math.min(h - margin, cy + Math.sin(ang) * (h * 0.44)));
+
+      const chev = document.createElement('div');
+      chev.className = `edge-chevron ${t.cls}`;
+      chev.style.left = `${rx}px`;
+      chev.style.top = `${ry}px`;
+      chev.style.transform = `rotate(${ang + Math.PI * 0.25}rad)`;
+      this.elEdges.appendChild(chev);
+    }
+  }
+}

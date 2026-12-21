@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="theme-color" content="#050810" />
+  <title>GHOSTLINE 3D // OVERDRIVE</title>
+</head>
+<body>
+  <div id="game-root">
+    <canvas id="webgl-canvas"></canvas>
+
+    <!-- VHS Action Replay Overlay -->
+    <div id="replay-overlay" class="hidden">
+      <div class="vhs-scanlines"></div>
+      <div class="replay-hud">
+        <div class="rec-badge"><span class="rec-dot"></span> REAL-TIME PLAYBACK // 100% SPEED</div>
+        <div id="replay-timer">00:00.00</div>
+      </div>
+      <button id="btn-skip-replay" class="ghost-btn">SKIP REPLAY [SPACE]</button>
+    </div>
+
+    <!-- Offscreen Threat & Extraction Chevrons -->
+    <div id="edge-indicators"></div>
+
+    <!-- Top Tactical HUD -->
+    <div id="hud" class="hidden">
+      <div class="hud-top-left">
+        <div class="sector-tag" id="hud-sector">SECTOR 01 // SKYLINE HELIPAD</div>
+        <div class="status-row">
+          <div class="pill" id="hud-phase-pill">GHOST PHASE</div>
+          <div class="pill credits" id="hud-credits">₵ 0</div>
+          <div class="pill hostiles" id="hud-hostiles">HOSTILES: 0</div>
+        </div>
+        <div id="alarm-bar-wrap" class="hidden">
+          <div class="alarm-label">ALARM RELAY COUNTDOWN</div>
+          <div class="alarm-track"><div id="alarm-bar-fill"></div></div>
+        </div>
+        <div class="bars-grid">
+          <div class="bar-group">
+            <span class="bar-lbl">SHIELD</span>
+            <div id="hud-shields" class="pip-row"></div>
+          </div>
+          <div class="bar-group">
+            <span class="bar-lbl">DASH</span>
+            <div id="hud-dashes" class="pip-row"></div>
+          </div>
+          <div class="bar-group">
+            <span class="bar-lbl">CHRONO</span>
+            <div class="meter-track"><div id="hud-chrono-fill"></div></div>
+          </div>
+          <div class="bar-group">
+            <span class="bar-lbl">ECHO [R]</span>
+            <div class="meter-track echo-track"><div id="hud-echo-fill"></div></div>
+          </div>
+        </div>
+        <div id="hud-mods-strip"></div>
+      </div>
+
+      <!-- Center Boss & Style Banner -->
+      <div class="hud-top-center">
+        <div id="style-box" class="hidden">
+          <div id="style-rank">S</div>
+          <div class="style-meta">
+            <div id="style-combo">x4 CHAIN</div>
+            <div id="style-score">00000</div>
+          </div>
+        </div>
+        <div id="boss-bar-wrap" class="hidden">
+          <div class="boss-title">ARCHON-IX // ORBITAL WARDEN <span id="boss-phase-tag">PHASE I</span></div>
+          <div class="boss-track"><div id="boss-hp-fill"></div></div>
+        </div>
+        <div id="callout-feed"></div>
+      </div>
+
+      <!-- Top Right Minimap + Camera Controls -->
+      <div class="hud-top-right">
+        <div class="minimap-frame">
+          <canvas id="minimap-canvas" width="156" height="156"></canvas>
+          <div class="minimap-label">TACTICAL RADAR</div>
+        </div>
+        <div class="cam-controls">
+          <button id="btn-cam-mode" class="mini-btn" title="Cycle Camera [C]">CAM: ACTION</button>
+          <button id="btn-zoom-out" class="mini-btn" title="Zoom Out">−</button>
+          <span id="zoom-val">1.0x</span>
+          <button id="btn-zoom-in" class="mini-btn" title="Zoom In">+</button>
+          <button id="btn-audio" class="mini-btn" title="Mute Audio">SFX ON</button>
+          <button id="btn-pause" class="mini-btn" title="Menu">MENU</button>
+        </div>
+      </div>
+
+      <!-- Bottom Action Controls (Touch & Quick Click) -->
+      <div class="hud-bottom">
+        <button id="btn-echo" class="action-btn echo-btn">
+          <span class="key-hint">R</span>
+          <span id="btn-echo-label">TIME-ECHO</span>
+        </button>
+        <button id="btn-emp" class="action-btn emp-btn">
+          <span class="key-hint">E</span>
+          <span id="btn-emp-label">EMP PULSE</span>
+        </button>
+        <button id="btn-web-mode" class="action-btn web-btn">
+          <span class="key-hint">Q</span>
+          <span id="btn-web-label">WEB: AUTO</span>
+        </button>
+        <button id="btn-web-snap" class="action-btn snap-btn hidden">
+          <span class="key-hint">F</span>
+          <span>DETONATE</span>
+        </button>
+        <button id="btn-chrono" class="action-btn chrono-btn">
+          <span class="key-hint">SPC</span>
+          <span>CHRONO</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- Tactical Sector Briefing Toast -->
+    <div id="briefing-banner" class="hidden">
+      <div id="briefing-title">SECTOR 01</div>
+      <div id="briefing-sub">TIP</div>
+    </div>
+
+    <!-- Modal Overlays (Title, Sector Select, Tower Map, Cyberware, Ripperdoc, Debrief, Game Over) -->
+    <div id="overlay-backdrop">
+      <div id="overlay-content"></div>
+    </div>
+  </div>
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>
