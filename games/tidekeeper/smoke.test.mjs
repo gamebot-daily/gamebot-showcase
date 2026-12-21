@@ -55,6 +55,27 @@ export async function run({ page, url, assert, screenshot }) {
   assert.ok(!guideToggle.off.guideOn && guideToggle.off.coachHidden && guideToggle.off.arrowHidden, 'guide OFF hides coach and arrow');
   assert.ok(guideToggle.on.guideOn && guideToggle.on.pressed === 'true', 'guide should toggle back ON');
 
+  const heistGuideEarly = await page.evaluate(() => {
+    window.TK.setGuide(true);
+    window.TK.primeGuideSteer();
+    const obj = window.TK.guideObjective();
+    const h = window.TK.heist();
+    const coach = window.TK.guideCoach();
+    return {
+      blocking: h && h.blocking,
+      vaultTaken: h && h.vaultTaken,
+      objLabel: obj && obj.label,
+      coach,
+    };
+  });
+  assert.ok(heistGuideEarly.blocking, 'heist gate should start locked');
+  assert.ok(!heistGuideEarly.vaultTaken, 'vault prize should start uncollected');
+  assert.equal(heistGuideEarly.objLabel, 'crank', 'heist guide arrow should target crank/gate flow before side loot');
+  assert.ok(
+    /gate|crank/.test((heistGuideEarly.coach || '').toLowerCase()),
+    'heist coach should mention opening the gate via crank',
+  );
+
   const pickupFx = await page.evaluate(() => window.TK.pickupDemo());
   assert.ok(pickupFx.ok && pickupFx.floaters >= 1, 'pickup demo should spawn floating reward text');
 
@@ -121,6 +142,30 @@ export async function run({ page, url, assert, screenshot }) {
   const dist =
     Math.hypot(afterMove.x - beforeBoat.x, afterMove.z - beforeBoat.z);
   assert.ok(dist > 0.22, `ship should move from touch steering (moved ${dist.toFixed(2)})`);
+
+  const armadaGuide = await page.evaluate(async () => {
+    window.TK.startArmada(3);
+    await new Promise((r) => setTimeout(r, 1400));
+    const tips = document.getElementById('tipsOverlay');
+    if (tips && !tips.hidden) document.getElementById('tipsPrimary')?.click();
+    await new Promise((r) => setTimeout(r, 300));
+    window.TK.setGuide(true);
+    window.TK.primeGuideSteer();
+    const a = window.TK.armada();
+    const obj = window.TK.guideObjective();
+    const coach = window.TK.guideCoach();
+    return {
+      beaconsAlive: a && a.beaconsAlive,
+      objLabel: obj && obj.label,
+      coach,
+    };
+  });
+  assert.ok((armadaGuide.beaconsAlive | 0) >= 1, 'Beacon Shoals should have live beacons');
+  assert.equal(armadaGuide.objLabel, 'beacon', 'armada guide should prioritize beacons over gunboats');
+  const armCoach = (armadaGuide.coach || '').toLowerCase();
+  assert.ok(/beacon/.test(armCoach), 'armada coach should explain beacons');
+  assert.ok(/heal|broadside|ram|cannon/.test(armCoach), 'armada coach should say how to destroy beacons');
+  assert.ok(/wake|broadside|cannon/.test(armCoach), 'armada coach should mention wakes or cannons');
 
   await page.evaluate(({ x, y }) => {
     const canvas = document.querySelector('canvas#view');

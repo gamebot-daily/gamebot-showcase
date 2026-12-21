@@ -1,6 +1,6 @@
 /* Tidekeeper sailing. sim.js holds the tide plane, scene.js draws the bay,
    sail.js drives the boat, the hold, and the yard. */
-import { createView } from './scene.js?v=tk-armada14b';
+import { createView } from './scene.js?v=tk-armada15';
 
 const core = window.TKCore;
 const levels = window.TK_LEVELS;
@@ -427,25 +427,66 @@ function paintGuideUi() {
   }
   paintGuideArrow();
 }
-function guideObjective() {
-  if (!run) return null;
-  const b = run.st.boats[0];
-  if (run.armada && run.armada.guns) {
-    let gun = null;
-    let gunD = 1e9;
-    const guns = run.armada.guns;
-    for (let i = 0; i < guns.length; i++) {
-      if (!guns[i].alive || guns[i].inactive) continue;
-      const d = Math.hypot(guns[i].x - b.x, guns[i].z - b.y);
-      if (d < gunD) { gunD = d; gun = guns[i]; }
-    }
-    if (gun) return { x: gun.x, z: gun.z, label: 'gunboat' };
-    const beacons = run.armada.beacons || [];
-    for (let i = 0; i < beacons.length; i++) {
-      if (!beacons[i].alive || beacons[i].inactive) continue;
-      return { x: beacons[i].x, z: beacons[i].z, label: 'beacon' };
-    }
+const WAKE_GUIDE_LIFE = 2.5;
+const WAKE_GUIDE_REACH = 1.5;
+
+function heistGuideObjective() {
+  const h = run.heist;
+  if (!h || !h.layout) return null;
+  const lay = h.layout;
+  if (h.blocking) {
+    return { x: lay.crank.x, z: lay.crank.z, label: 'crank' };
   }
+  if (!h.vaultTaken) {
+    return { x: lay.vault.x, z: lay.vault.z, label: 'vault' };
+  }
+  if (run.port) return { x: run.port.x, z: run.port.y, label: 'port' };
+  return null;
+}
+function nearestArmadaBeacon() {
+  const a = run.armada;
+  if (!a) return null;
+  const list = a.beacons || [];
+  for (let i = 0; i < list.length; i++) {
+    const b = list[i];
+    if (b.alive && !b.inactive) return { x: b.x, z: b.z, label: 'beacon', index: i };
+  }
+  return null;
+}
+function nearestArmadaGun(boat) {
+  const guns = run.armada.guns || [];
+  let gun = null;
+  let gunD = 1e9;
+  for (let i = 0; i < guns.length; i++) {
+    if (!guns[i].alive || guns[i].inactive) continue;
+    const d = Math.hypot(guns[i].x - boat.x, guns[i].z - boat.y);
+    if (d < gunD) { gunD = d; gun = guns[i]; }
+  }
+  if (!gun) return null;
+  return { x: gun.x, z: gun.z, label: 'gunboat' };
+}
+function nearestEchoWake(boat) {
+  const wakes = run.armada && run.armada.wakes;
+  if (!wakes || !boat) return null;
+  let best = null;
+  let bestD = 1e9;
+  for (let i = 0; i < wakes.length; i++) {
+    const w = wakes[i];
+    if (!w.on || w.age >= WAKE_GUIDE_LIFE) continue;
+    const d = Math.hypot(w.x - boat.x, w.z - boat.y);
+    if (d < bestD) { bestD = d; best = w; }
+  }
+  if (!best || bestD > WAKE_GUIDE_REACH * 3.2) return null;
+  return { x: best.x, z: best.z, label: 'wake' };
+}
+function armadaWakeCoachWindow() {
+  const a = run.armada;
+  if (!a) return false;
+  if (a.loop === 1 && a.time < 16) return true;
+  const boat = run.st.boats[0];
+  return !!(nearestEchoWake(boat) && !run.wakeOn);
+}
+function salvageGuideObjective(boat) {
   let marked = null;
   let best = null;
   let bestD = 1e9;
@@ -453,13 +494,29 @@ function guideObjective() {
     const it = run.loot[i];
     if (!it.alive) continue;
     if (it.marked) marked = it;
-    const d = Math.hypot(it.x - b.x, it.z - b.y);
+    const d = Math.hypot(it.x - boat.x, it.z - boat.y);
     if (d < bestD) { bestD = d; best = it; }
   }
   if (marked) return { x: marked.x, z: marked.z, label: 'wreck' };
   if (best) return { x: best.x, z: best.z, label: best.kind || 'loot' };
   if (run.inRing && run.port) return { x: run.port.x, z: run.port.y, label: 'port' };
   return null;
+}
+function guideObjective() {
+  if (!run) return null;
+  const b = run.st.boats[0];
+  if (run.heist && run.heist.layout) {
+    const primary = heistGuideObjective();
+    if (primary) return primary;
+  }
+  if (run.armada && run.armada.guns) {
+    const beacon = nearestArmadaBeacon();
+    if (beacon) return beacon;
+    const gun = nearestArmadaGun(b);
+    if (gun) return gun;
+    return null;
+  }
+  return salvageGuideObjective(b);
 }
 function guideCoachText() {
   if (!run) return PLAYER_STEPS.steer;
@@ -468,18 +525,68 @@ function guideCoachText() {
   const b = run.st.boats[0];
   const sp = Math.hypot(b.vx, b.vy);
   if (run.shallow > 0.35 && (run.boostCd || 0) <= 0.2) return 'Tap Surge to push through the current';
+  if (run.heist && run.heist.layout) {
+    const h = run.heist;
+    if (h.blocking) {
+      if (h.held) return 'Hold the crank — sea-chain Gate opening!';
+      return 'Park on the crank buoy to open the Gate!';
+    }
+    if (!h.vaultTaken) return 'Gate open! Sail in and grab the Big Prize!';
+    const phase = run.st && run.st.phase;
+    if (phase === 'Rising' || phase === 'High') return 'Watch the rising tide — dash back to Harbor!';
+    if (run.inRing && run.hold.length) return 'Finish at the Harbor beacon!';
+    return 'Sail back to Port with the treasure!';
+  }
   if (run.armada) {
+    const a = run.armada;
     const obj = guideObjective();
-    if (obj && obj.label === 'beacon') return 'Sail to the glowing beacon';
-    if (obj && obj.label === 'gunboat') return 'Sail alongside gunboats to sink them';
-    return 'Clear targets before the loop ends';
+    if (obj && obj.label === 'beacon') {
+      if (a.ramUnlocked && (run.wakeT || 0) > 0) {
+        return 'Beacons heal gunboats — Surge ram or flank with cannons!';
+      }
+      if (a.ramUnlocked) {
+        return 'Beacons heal gunboats — broadside or Surge ram in an Echo wake!';
+      }
+      return 'Beacons heal gunboats each loop — sail alongside to broadside!';
+    }
+    if (obj && obj.label === 'gunboat') {
+      if (armadaWakeCoachWindow() && !run.wakeOn) {
+        return 'Slip into a glowing Echo wake to draft and gain speed!';
+      }
+      if (a.ramUnlocked && run.wakeOn) return 'Sail alongside — cannons fire; Surge rams while boosted!';
+      return 'Sail alongside gunboats — your cannons fire from the flanks!';
+    }
+    if (armadaWakeCoachWindow()) {
+      if (run.wakeOn && a.ramUnlocked) return 'Wake boost active — Surge to ram beacons and gunboats!';
+      if (run.wakeOn) return 'Wake boost! Keep drafting the Echo trail for speed!';
+      return 'Slip into a glowing Echo wake to draft and gain speed!';
+    }
+    if (a.endless) return 'Sink every target before the next wave!';
+    return 'Sink all gunboats and beacons to clear the sector!';
   }
   if (run.inRing && run.hold.length) return 'Head to the finish beacon at Port';
   const obj = guideObjective();
-  if (obj && obj.label === 'wreck') return 'Sail to the glowing wreck (2× gold)';
-  if (obj) return 'Sail to the glowing salvage';
+  if (obj && obj.label === 'wreck') return 'Optional: glowing wreck (2× gold)';
+  if (obj) return 'Optional bonus salvage under the tides';
   if (sp < 0.5) return 'Drag to pick up speed';
   return 'Follow the guide arrow';
+}
+function modeTipsQuickRef() {
+  if (gameMode === 'heist') {
+    return [
+      'Gate: park on the crank buoy (or leave an Echo there) to open the sea-chain.',
+      'Big Prize: sail through the open Gate to the vault chest north.',
+      'Tides: Next Tide banks your route · Surge bursts through shoals · return to Port.',
+    ];
+  }
+  if (gameMode === 'armada' || gameMode === 'endless') {
+    return [
+      'Wakes: cross a fresh golden Echo trail within ~1.5 hull lengths for +35% speed.',
+      'Beacons: heal living gunboats every new loop — broadside them or Surge ram (in a wake).',
+      'Cannons: sail alongside enemies; auto broadside from port and starboard · Surge boosts.',
+    ];
+  }
+  return PLAYER_STEPS_SHORT.slice();
 }
 function paintGuideArrow() {
   const arrow = $('guideArrow');
@@ -636,12 +743,24 @@ function paintTipsCard() {
   if (k) k.textContent = tipsKickerText();
   const title = $('tipsTitle');
   if (title) title.textContent = tipsTitleText();
+  const data = levelTipsData();
   const goal = $('tipsGoal');
-  if (goal) goal.textContent = PLAYER_STEPS.boost;
+  if (goal) {
+    if (gameMode === 'heist') {
+      goal.textContent = 'Open the Gate, grab the Big Prize in the vault, sail home to Port.';
+    } else if (gameMode === 'armada' || gameMode === 'endless') {
+      goal.textContent = 'Clear gunboats and beacons each loop; ride Echo wakes and use Surge.';
+    } else {
+      goal.textContent = PLAYER_STEPS.boost;
+    }
+  }
   const mechs = $('tipsMechs');
   if (mechs) {
     mechs.innerHTML = '';
-    ['Steer', 'Collect', 'Surge'].forEach((txt, i) => {
+    const pills = data && data.mechanics && data.mechanics.length
+      ? data.mechanics
+      : ['Steer', 'Collect', 'Surge'];
+    pills.forEach((txt, i) => {
       const p = document.createElement('span');
       p.className = 'tipPill' + (i === 1 ? ' mint' : i === 2 ? ' cream' : '');
       p.textContent = txt;
@@ -649,11 +768,15 @@ function paintTipsCard() {
     });
   }
   const ctrl = $('tipsControls');
-  if (ctrl) ctrl.textContent = 'Phone: drag to steer · Tap Surge · Guide ON shows live tips';
+  if (ctrl) {
+    ctrl.textContent = (data && data.controls)
+      || 'Phone: drag to steer · Tap Surge · Guide ON shows live tips';
+  }
   const listEl = $('tipsList');
   if (listEl) {
     listEl.innerHTML = '';
-    PLAYER_STEPS_SHORT.forEach((line, i) => {
+    const lines = modeTipsQuickRef();
+    lines.forEach((line, i) => {
       const li = document.createElement('li');
       li.innerHTML = '<span class="tipNum">' + (i + 1) + '</span><span></span>';
       li.lastElementChild.textContent = line;
@@ -2351,9 +2474,20 @@ function hudAudit() {
 }
 
 window.TK = {
-  version: 'tk-armada14b',
+  version: 'tk-armada15',
   guideOn: () => guideOn,
   setGuide: (on) => { setGuideOn(on); return guideOn; },
+  guideCoach: () => guideCoachText(),
+  primeGuideSteer: () => {
+    guideSteered = true;
+    paintGuideUi();
+    return guideCoachText();
+  },
+  guideObjective: () => {
+    const obj = guideObjective();
+    if (!obj) return null;
+    return { x: obj.x, z: obj.z, label: obj.label };
+  },
   pickupDemo: () => {
     if (!run) return { ok: false };
     const b = run.st.boats[0];
