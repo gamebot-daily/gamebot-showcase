@@ -1,0 +1,18 @@
+{
+  "name": "ghostline-3d-overdrive",
+  "version": "2.0.0",
+  "private": true,
+  "type": "module",
+  "description": "GHOSTLINE 3D: OVERDRIVE — Modular Three.js + Vite neo-noir kinetic stealth-action heist game",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build && node scripts/prepare-pages.mjs",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "three": "^0.169.0"
+  },
+  "devDependencies": {
+    "vite": "^5.4.10"
+  }
+}

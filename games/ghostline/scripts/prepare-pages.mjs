@@ -1,0 +1,19 @@
+#!/usr/bin/env node
+/** Copy Vite dist output to game.html + assets/ for static GitHub Pages. */
+import { cp, rm, stat } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const root = dirname(dirname(fileURLToPath(import.meta.url)));
+const dist = join(root, 'dist');
+
+const distIndex = join(dist, 'index.html');
+if (!(await stat(distIndex).catch(() => null))?.isFile()) {
+  console.error('Run vite build first — dist/index.html missing');
+  process.exit(1);
+}
+
+await cp(distIndex, join(root, 'game.html'));
+await rm(join(root, 'assets'), { recursive: true, force: true });
+await cp(join(dist, 'assets'), join(root, 'assets'), { recursive: true });
+console.log('Prepared games/ghostline/game.html and assets/ for GitHub Pages');

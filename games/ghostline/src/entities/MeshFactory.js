@@ -1,0 +1,512 @@
+import * as THREE from 'three';
+import { COLORS } from '../config/constants.js';
+
+let cachedFloorTex = null;
+let cachedGlowTex = null;
+
+export function getFloorTexture() {
+  if (cachedFloorTex) return cachedFloorTex;
+  const canvas = document.createElement('canvas');
+  canvas.width = 512;
+  canvas.height = 512;
+  const ctx = canvas.getContext('2d');
+
+  ctx.fillStyle = '#101a2e';
+  ctx.fillRect(0, 0, 512, 512);
+
+  // Subtle brushed metal grain
+  for (let i = 0; i < 650; i++) {
+    ctx.fillStyle = `rgba(120, 175, 220, ${0.02 + Math.random() * 0.035})`;
+    ctx.fillRect(Math.random() * 512, Math.random() * 512, 24 + Math.random() * 50, 2);
+  }
+
+  // Tactical plate seams
+  ctx.strokeStyle = 'rgba(0, 225, 255, 0.16)';
+  ctx.lineWidth = 2;
+  for (let i = 0; i <= 512; i += 64) {
+    ctx.beginPath(); ctx.moveTo(i, 0); ctx.lineTo(i, 512); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(0, i); ctx.lineTo(512, i); ctx.stroke();
+  }
+
+  // Corner tech bolts
+  ctx.fillStyle = 'rgba(0, 240, 255, 0.25)';
+  for (let x = 8; x < 512; x += 64) {
+    for (let y = 8; y < 512; y += 64) {
+      ctx.fillRect(x, y, 4, 4);
+    }
+  }
+
+  cachedFloorTex = new THREE.CanvasTexture(canvas);
+  cachedFloorTex.wrapS = THREE.RepeatWrapping;
+  cachedFloorTex.wrapT = THREE.RepeatWrapping;
+  return cachedFloorTex;
+}
+
+export function getGlowSpriteTexture() {
+  if (cachedGlowTex) return cachedGlowTex;
+  const canvas = document.createElement('canvas');
+  canvas.width = 128;
+  canvas.height = 128;
+  const ctx = canvas.getContext('2d');
+  const grad = ctx.createRadialGradient(64, 64, 4, 64, 64, 62);
+  grad.addColorStop(0, 'rgba(255,255,255,1)');
+  grad.addColorStop(0.3, 'rgba(255,255,255,0.55)');
+  grad.addColorStop(1, 'rgba(255,255,255,0)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 128, 128);
+  cachedGlowTex = new THREE.CanvasTexture(canvas);
+  return cachedGlowTex;
+}
+
+export function createGlowSprite(color, scale = 3.2, opacity = 0.65) {
+  const mat = new THREE.SpriteMaterial({
+    map: getGlowSpriteTexture(),
+    color,
+    transparent: true,
+    opacity,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false
+  });
+  const sprite = new THREE.Sprite(mat);
+  sprite.scale.set(scale, scale, 1);
+  return sprite;
+}
+
+export function createPlayerMesh() {
+  const root = new THREE.Group();
+
+  const bodyMat = new THREE.MeshStandardMaterial({
+    color: 0x101c30,
+    roughness: 0.35,
+    metalness: 0.78
+  });
+  const neonMat = new THREE.MeshStandardMaterial({
+    color: COLORS.cyan,
+    emissive: COLORS.cyan,
+    emissiveIntensity: 1.8,
+    roughness: 0.15
+  });
+
+  // Torso
+  const torso = new THREE.Mesh(new THREE.ConeGeometry(0.62, 1.55, 6), bodyMat);
+  torso.position.y = 0.95;
+  torso.castShadow = true;
+  root.add(torso);
+
+  // Head + Neon Visor
+  const head = new THREE.Mesh(new THREE.OctahedronGeometry(0.36, 1), bodyMat);
+  head.position.y = 1.85;
+  root.add(head);
+
+  const visor = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.15, 0.34), neonMat);
+  visor.position.set(0, 1.88, 0.22);
+  root.add(visor);
+
+  // Cyber Katana
+  const blade = new THREE.Mesh(
+    new THREE.BoxGeometry(0.08, 0.12, 1.75),
+    new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      emissive: COLORS.cyan,
+      emissiveIntensity: 2.0
+    })
+  );
+  blade.position.set(0.58, 1.05, 0.55);
+  blade.rotation.y = 0.12;
+  root.add(blade);
+
+  // Floor tactical halo
+  const halo = new THREE.Mesh(
+    new THREE.RingGeometry(0.75, 0.95, 24),
+    new THREE.MeshBasicMaterial({
+      color: COLORS.cyan,
+      side: THREE.DoubleSide,
+      transparent: true,
+      opacity: 0.7
+    })
+  );
+  halo.rotation.x = -Math.PI * 0.5;
+  halo.position.y = 0.08;
+  root.add(halo);
+
+  const glow = createGlowSprite(COLORS.cyan, 2.8, 0.42);
+  glow.position.y = 1.1;
+  root.add(glow);
+
+  return root;
+}
+
+export function createEchoMesh() {
+  const root = new THREE.Group();
+  const holoMat = new THREE.MeshBasicMaterial({
+    color: COLORS.violet,
+    transparent: true,
+    opacity: 0.72,
+    wireframe: false
+  });
+  const wireMat = new THREE.MeshBasicMaterial({
+    color: 0xff66f0,
+    wireframe: true,
+    transparent: true,
+    opacity: 0.9
+  });
+
+  const torso = new THREE.Mesh(new THREE.ConeGeometry(0.62, 1.55, 6), holoMat);
+  torso.position.y = 0.95;
+  root.add(torso);
+
+  const shell = new THREE.Mesh(new THREE.ConeGeometry(0.72, 1.65, 6), wireMat);
+  shell.position.y = 0.95;
+  root.add(shell);
+
+  const head = new THREE.Mesh(new THREE.OctahedronGeometry(0.36, 1), holoMat);
+  head.position.y = 1.85;
+  root.add(head);
+
+  const glow = createGlowSprite(COLORS.violet, 3.6, 0.6);
+  glow.position.y = 1.1;
+  root.add(glow);
+
+  return root;
+}
+
+const ENEMY_PALETTE = {
+  turret:      { color: 0xff4d4d, scale: 1.0,  ring: 0xff3b55 },
+  striker:     { color: 0xff2b75, scale: 1.05, ring: 0xff1e7a },
+  shield:      { color: 0x389bff, scale: 1.15, ring: 0x38b6ff },
+  sniper:      { color: 0xffbe2e, scale: 1.05, ring: 0xffbe2e },
+  wire_cutter: { color: 0x2bff88, scale: 0.92, ring: 0x2bff88 },
+  link_twin:   { color: 0xff7b29, scale: 1.12, ring: 0xff7b29 },
+  enforcer:    { color: 0xe6194b, scale: 1.38, ring: 0xff1e50 },
+  boss_archon: { color: 0xff1e7a, scale: 2.35, ring: 0xff1e7a }
+};
+
+export function createEnemyMesh(type) {
+  const cfg = ENEMY_PALETTE[type] || ENEMY_PALETTE.striker;
+  const root = new THREE.Group();
+
+  const hullMat = new THREE.MeshStandardMaterial({
+    color: 0x1a2234,
+    roughness: 0.4,
+    metalness: 0.72
+  });
+  const accentMat = new THREE.MeshStandardMaterial({
+    color: cfg.color,
+    emissive: cfg.color,
+    emissiveIntensity: 1.6,
+    roughness: 0.2
+  });
+
+  if (type === 'turret') {
+    const base = new THREE.Mesh(new THREE.CylinderGeometry(0.7, 0.88, 0.9, 8), hullMat);
+    base.position.y = 0.45;
+    base.castShadow = true;
+    root.add(base);
+    const head = new THREE.Mesh(new THREE.BoxGeometry(0.85, 0.62, 1.05), hullMat);
+    head.position.y = 1.25;
+    root.add(head);
+    const eye = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.24, 0.5), accentMat);
+    eye.position.set(0, 1.28, 0.45);
+    root.add(eye);
+  } else if (type === 'wire_cutter') {
+    const body = new THREE.Mesh(new THREE.OctahedronGeometry(0.65, 0), hullMat);
+    body.scale.set(1.1, 0.65, 1.35);
+    body.position.y = 0.8;
+    root.add(body);
+    const bladeL = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.14, 1.1), accentMat);
+    bladeL.position.set(-0.32, 0.78, 0.65);
+    bladeL.rotation.y = 0.22;
+    const bladeR = bladeL.clone();
+    bladeR.position.x = 0.32;
+    bladeR.rotation.y = -0.22;
+    root.add(bladeL, bladeR);
+  } else if (type === 'boss_archon') {
+    const core = new THREE.Mesh(new THREE.CylinderGeometry(1.4, 1.9, 3.0, 8), hullMat);
+    core.position.y = 1.5;
+    core.castShadow = true;
+    root.add(core);
+    const crown = new THREE.Mesh(new THREE.TorusGeometry(1.6, 0.22, 8, 24), accentMat);
+    crown.rotation.x = Math.PI * 0.5;
+    crown.position.y = 2.6;
+    root.add(crown);
+    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.62, 12, 12), accentMat);
+    eye.position.set(0, 2.0, 1.35);
+    root.add(eye);
+  } else {
+    const body = new THREE.Mesh(new THREE.BoxGeometry(0.9 * cfg.scale, 1.5 * cfg.scale, 0.85 * cfg.scale), hullMat);
+    body.position.y = 0.85 * cfg.scale;
+    body.castShadow = true;
+    root.add(body);
+
+    const visor = new THREE.Mesh(new THREE.BoxGeometry(0.68 * cfg.scale, 0.22 * cfg.scale, 0.4), accentMat);
+    visor.position.set(0, 1.28 * cfg.scale, 0.36 * cfg.scale);
+    root.add(visor);
+
+    if (type === 'shield') {
+      const shield = new THREE.Mesh(
+        new THREE.BoxGeometry(1.6, 1.5, 0.2),
+        new THREE.MeshBasicMaterial({
+          color: 0x38b6ff,
+          transparent: true,
+          opacity: 0.45
+        })
+      );
+      shield.position.set(0, 1.0, 0.95);
+      shield.name = 'frontShield';
+      root.add(shield);
+    }
+  }
+
+  // Ground identification ring
+  const ringRad = type === 'boss_archon' ? 2.5 : 0.85 * cfg.scale;
+  const ring = new THREE.Mesh(
+    new THREE.RingGeometry(ringRad * 0.82, ringRad, 20),
+    new THREE.MeshBasicMaterial({
+      color: cfg.ring,
+      side: THREE.DoubleSide,
+      transparent: true,
+      opacity: 0.72
+    })
+  );
+  ring.rotation.x = -Math.PI * 0.5;
+  ring.position.y = 0.08;
+  ring.name = 'enemyRing';
+  root.add(ring);
+
+  // Cryo freeze cube (hidden until frozen)
+  const ice = new THREE.Mesh(
+    new THREE.BoxGeometry(1.7 * cfg.scale, 2.1 * cfg.scale, 1.7 * cfg.scale),
+    new THREE.MeshBasicMaterial({
+      color: COLORS.ice,
+      transparent: true,
+      opacity: 0.42
+    })
+  );
+  ice.position.y = 1.05 * cfg.scale;
+  ice.visible = false;
+  ice.name = 'iceBlock';
+  root.add(ice);
+
+  return root;
+}
+
+export function createWallMesh(wall) {
+  const group = new THREE.Group();
+  const h = wall.type === 'railing' ? 1.05 : wall.type === 'glass' ? 2.2 : 2.1;
+
+  if (wall.type === 'glass' || wall.type === 'railing') {
+    const mat = new THREE.MeshPhysicalMaterial({
+      color: wall.type === 'railing' ? COLORS.railing : COLORS.glass,
+      transparent: true,
+      opacity: wall.type === 'railing' ? 0.5 : 0.36,
+      roughness: 0.1,
+      metalness: 0.2,
+      emissive: COLORS.cyan,
+      emissiveIntensity: 0.25
+    });
+    const pane = new THREE.Mesh(new THREE.BoxGeometry(wall.w, h, wall.d), mat);
+    pane.position.y = h * 0.5;
+    group.add(pane);
+
+    const rail = new THREE.Mesh(
+      new THREE.BoxGeometry(wall.w + 0.06, 0.12, wall.d + 0.06),
+      new THREE.MeshBasicMaterial({ color: COLORS.cyan })
+    );
+    rail.position.y = h;
+    group.add(rail);
+  } else {
+    const mat = new THREE.MeshStandardMaterial({
+      color: COLORS.wallBase,
+      roughness: 0.45,
+      metalness: 0.65
+    });
+    const body = new THREE.Mesh(new THREE.BoxGeometry(wall.w, h, wall.d), mat);
+    body.position.y = h * 0.5;
+    body.castShadow = true;
+    body.receiveShadow = true;
+    group.add(body);
+
+    const trim = new THREE.Mesh(
+      new THREE.BoxGeometry(wall.w + 0.06, 0.12, wall.d + 0.06),
+      new THREE.MeshBasicMaterial({ color: COLORS.wallTrim })
+    );
+    trim.position.y = h + 0.04;
+    group.add(trim);
+  }
+
+  group.position.set(wall.x, 0, wall.z);
+  return group;
+}
+
+export function createPropMesh(prop) {
+  const g = new THREE.Group();
+  g.position.set(prop.x, 0, prop.z);
+
+  if (prop.type === 'cryo_conduit') {
+    const cyl = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.65, 0.78, 2.3, 10),
+      new THREE.MeshStandardMaterial({
+        color: COLORS.ice,
+        emissive: COLORS.ice,
+        emissiveIntensity: 1.35,
+        roughness: 0.2
+      })
+    );
+    cyl.position.y = 1.15;
+    g.add(cyl);
+    const halo = new THREE.Mesh(
+      new THREE.RingGeometry(2.6, 2.85, 28),
+      new THREE.MeshBasicMaterial({ color: COLORS.ice, transparent: true, opacity: 0.32, side: THREE.DoubleSide })
+    );
+    halo.rotation.x = -Math.PI * 0.5;
+    halo.position.y = 0.07;
+    g.add(halo);
+  } else if (prop.type === 'volt_server') {
+    const box = new THREE.Mesh(
+      new THREE.BoxGeometry(1.3, 2.4, 1.3),
+      new THREE.MeshStandardMaterial({
+        color: 0x241d10,
+        emissive: COLORS.gold,
+        emissiveIntensity: 0.9,
+        roughness: 0.3,
+        metalness: 0.8
+      })
+    );
+    box.position.y = 1.2;
+    g.add(box);
+    const halo = new THREE.Mesh(
+      new THREE.RingGeometry(2.6, 2.85, 28),
+      new THREE.MeshBasicMaterial({ color: COLORS.gold, transparent: true, opacity: 0.35, side: THREE.DoubleSide })
+    );
+    halo.rotation.x = -Math.PI * 0.5;
+    halo.position.y = 0.07;
+    g.add(halo);
+  } else if (prop.type === 'alarm') {
+    const post = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.28, 0.42, 2.2, 8),
+      new THREE.MeshStandardMaterial({ color: 0x2a141c, roughness: 0.4, metalness: 0.7 })
+    );
+    post.position.y = 1.1;
+    g.add(post);
+    const beacon = new THREE.Mesh(
+      new THREE.SphereGeometry(0.45, 10, 10),
+      new THREE.MeshBasicMaterial({ color: COLORS.red })
+    );
+    beacon.position.y = 2.3;
+    beacon.name = 'beacon';
+    g.add(beacon);
+  } else if (prop.type === 'cryo_canister') {
+    const barrel = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.45, 0.45, 1.35, 10),
+      new THREE.MeshStandardMaterial({
+        color: 0x2088bb,
+        emissive: COLORS.ice,
+        emissiveIntensity: 0.7
+      })
+    );
+    barrel.position.y = 0.68;
+    g.add(barrel);
+  } else if (prop.type === 'power_node') {
+    const core = new THREE.Mesh(
+      new THREE.OctahedronGeometry(0.7, 0),
+      new THREE.MeshStandardMaterial({
+        color: COLORS.magenta,
+        emissive: COLORS.magenta,
+        emissiveIntensity: 1.5
+      })
+    );
+    core.position.y = 1.1;
+    core.name = 'spinner';
+    g.add(core);
+  } else if (prop.type === 'data_vault') {
+    const vault = new THREE.Mesh(
+      new THREE.BoxGeometry(1.5, 1.8, 1.5),
+      new THREE.MeshStandardMaterial({
+        color: 0x1a2818,
+        emissive: COLORS.gold,
+        emissiveIntensity: 1.1,
+        metalness: 0.85,
+        roughness: 0.2
+      })
+    );
+    vault.position.y = 0.9;
+    g.add(vault);
+    const spr = createGlowSprite(COLORS.gold, 3.4, 0.55);
+    spr.position.y = 1.6;
+    g.add(spr);
+  }
+  return g;
+}
+
+export function createExtractionPad(x, z) {
+  const g = new THREE.Group();
+  g.position.set(x, 0, z);
+
+  const disc = new THREE.Mesh(
+    new THREE.CylinderGeometry(2.1, 2.3, 0.16, 24),
+    new THREE.MeshStandardMaterial({
+      color: 0x0d261a,
+      emissive: COLORS.green,
+      emissiveIntensity: 0.35,
+      metalness: 0.6
+    })
+  );
+  disc.position.y = 0.08;
+  disc.name = 'padDisc';
+  g.add(disc);
+
+  const ring = new THREE.Mesh(
+    new THREE.RingGeometry(1.9, 2.25, 28),
+    new THREE.MeshBasicMaterial({
+      color: COLORS.green,
+      side: THREE.DoubleSide,
+      transparent: true,
+      opacity: 0.25
+    })
+  );
+  ring.rotation.x = -Math.PI * 0.5;
+  ring.position.y = 0.19;
+  ring.name = 'padRing';
+  g.add(ring);
+
+  const beam = new THREE.Mesh(
+    new THREE.CylinderGeometry(1.8, 1.8, 9, 20, 1, true),
+    new THREE.MeshBasicMaterial({
+      color: COLORS.green,
+      transparent: true,
+      opacity: 0.0,
+      side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false
+    })
+  );
+  beam.position.y = 4.6;
+  beam.name = 'padBeam';
+  g.add(beam);
+
+  return g;
+}
+
+export function spawnBisectedHalves(scene, x, z, color, debrisList) {
+  for (const side of [-1, 1]) {
+    const mesh = new THREE.Mesh(
+      new THREE.BoxGeometry(0.65, 0.85, 0.65),
+      new THREE.MeshStandardMaterial({
+        color: 0x1c2538,
+        emissive: color,
+        emissiveIntensity: 1.4
+      })
+    );
+    mesh.position.set(x + side * 0.35, 0.9, z);
+    scene.add(mesh);
+    debrisList.push({
+      mesh,
+      vx: side * (5 + Math.random() * 4),
+      vy: 4 + Math.random() * 3,
+      vz: (Math.random() - 0.5) * 6,
+      rx: (Math.random() - 0.5) * 12,
+      rz: (Math.random() - 0.5) * 12,
+      life: 1.15
+    });
+  }
+}

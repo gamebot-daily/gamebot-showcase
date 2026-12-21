@@ -1,0 +1,58 @@
+export const COLORS = {
+  bg: 0x060b16,
+  fog: 0x0b1526,
+  cyan: 0x00f0ff,
+  magenta: 0xff1e7a,
+  violet: 0xb64dff,
+  gold: 0xffbe2e,
+  ice: 0x72e8ff,
+  red: 0xff3355,
+  green: 0x2bff88,
+  wallBase: 0x162238,
+  wallTrim: 0x00e8ff,
+  glass: 0x62d9ff,
+  railing: 0x45c8ff
+};
+
+export const CAMERA_PRESETS = [
+  { name: 'ACTION', height: 24.5, zOffset: 16.8, fov: 47 },
+  { name: 'CLOSE',  height: 18.0, zOffset: 12.8, fov: 44 },
+  { name: 'WIDE',   height: 32.0, zOffset: 20.5, fov: 50 }
+];
+
+export const GAME_CONFIG = {
+  playerRadius: 0.72,
+  playerWalkSpeed: 10.5,
+  dashSpeed: 44.0,
+  dashDuration: 0.34,
+  dashMinDist: 3.5,
+  dashMaxDist: 17.5,
+  slashRadius: 2.35,
+  parryRadius: 2.6,
+  baseMaxDashes: 2,
+  baseMaxShields: 3,
+  dashRechargeTime: 1.55,
+  chronoDrainRate: 0.42,
+  chronoRegenRate: 0.28,
+  chronoTimeScale: 0.14,
+  empRadius: 9.5,
+  empCooldown: 7.5,
+  echoCooldown: 6.0,
+  echoDuration: 3.8,
+  echoMaxSegments: 2,
+  wireMaxAnchors: 10,
+  alarmCountdown: 3.8,
+  hitstopSnap: 0.085,
+  hitstopParry: 0.055,
+  hitstopKill: 0.032,
+  gravityFallThreshold: 1.4
+};
+
+export const STYLE_RANKS = [
+  { min: 0,    label: 'D',     cls: '' },
+  { min: 300,  label: 'C',     cls: '' },
+  { min: 800,  label: 'B',     cls: '' },
+  { min: 1600, label: 'A',     cls: '' },
+  { min: 2800, label: 'S',     cls: '' },
+  { min: 4500, label: 'GHOST', cls: 'rank-ghost' }
+];

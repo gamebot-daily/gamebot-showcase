@@ -1,0 +1,1724 @@
+import * as THREE from 'three';
+import { COLORS, GAME_CONFIG } from '../config/constants.js';
+import { CYBERWARE_CATALOG } from '../config/cyberware.js';
+import { getSectorById, generateEndlessSector } from '../config/levels.js';
+import { SoundEngine } from '../audio/SoundEngine.js';
+import { SceneManager } from './SceneManager.js';
+import { WireSystem } from '../systems/WireSystem.js';
+import { EchoSystem } from '../systems/EchoSystem.js';
+import { ReplaySystem } from '../systems/ReplaySystem.js';
+import {
+  clamp,
+  dist2D,
+  pointInPolygon,
+  raycastAABBs,
+  resolveCircleAABB
+} from '../systems/Collision.js';
+import {
+  getFloorTexture,
+  createPlayerMesh,
+  createEnemyMesh,
+  createWallMesh,
+  createPropMesh,
+  createExtractionPad,
+  spawnBisectedHalves
+} from '../entities/MeshFactory.js';
+import { createEnemyState, updateEnemyAI, resolveWallCollisions } from '../entities/EnemyAI.js';
+import { HUD } from '../ui/HUD.js';
+import { Minimap } from '../ui/Minimap.js';
+import { Overlays } from '../ui/Overlays.js';
+
+export class GameEngine {
+  constructor() {
+    this.canvas = document.getElementById('webgl-canvas');
+    this.sceneMgr = new SceneManager(this.canvas);
+    this.sound = new SoundEngine();
+    this.wireSystem = new WireSystem(this.sceneMgr.scene);
+    this.echoSystem = new EchoSystem(this.sceneMgr.scene);
+    this.replaySystem = new ReplaySystem();
+    this.hud = new HUD();
+    this.minimap = new Minimap(document.getElementById('minimap-canvas'));
+    this.overlays = new Overlays();
+
+    this.replayOverlay = document.getElementById('replay-overlay');
+    this.replayTimerEl = document.getElementById('replay-timer');
+
+    // Arena dynamic groups
+    this.levelGroup = new THREE.Group();
+    this.fxGroup = new THREE.Group();
+    this.sceneMgr.scene.add(this.levelGroup);
+    this.sceneMgr.scene.add(this.fxGroup);
+
+    // Player mesh & aim preview
+    this.playerMesh = createPlayerMesh();
+    this.sceneMgr.scene.add(this.playerMesh);
+    this._initAimVisuals();
+
+    // Persistent campaign run state
+    this.runState = this._freshRunState();
+    this.mode = 'title'; // 'title' | 'playing' | 'paused' | 'replay' | 'overlay'
+    this.sector = null;
+    this.walls = [];
+    this.laserGates = [];
+    this.props = [];
+    this.enemies = [];
+    this.projectiles = [];
+    this.debris = [];
+    this.shockwaves = [];
+    this.linkLines = [];
+    this.decoy = null;
+    this.extractPad = null;
+    this.extractUnlocked = false;
+
+    // Sector stats
+    this.sectorScore = 0;
+    this.combo = 0;
+    this.comboTimer = 0;
+    this.sectorSnaps = 0;
+    this.sectorGravityKills = 0;
+    this.isLoud = false;
+    this.alarmActive = false;
+    this.alarmTimer = GAME_CONFIG.alarmCountdown;
+    this.hitstop = 0;
+    this.empCooldown = 0;
+
+    // Player physics & state
+    this.player = {
+      x: 0,
+      z: 0,
+      vx: 0,
+      vz: 0,
+      yaw: 0,
+      radius: GAME_CONFIG.playerRadius,
+      shields: GAME_CONFIG.baseMaxShields,
+      maxShields: GAME_CONFIG.baseMaxShields,
+      dashes: GAME_CONFIG.baseMaxDashes,
+      maxDashes: GAME_CONFIG.baseMaxDashes,
+      dashRecharge: 0,
+      chrono: 1.0,
+      dashTime: 0,
+      dashVx: 0,
+      dashVz: 0,
+      dashStartX: 0,
+      dashStartZ: 0,
+      dashElement: 'normal',
+      dashBounces: 0,
+      invuln: 0,
+      hitIds: new Set()
+    };
+
+    // Input state
+    this.keys = new Set();
+    this.chronoBtnHeld = false;
+    this.pointerDown = false;
+    this.dragStartWorld = null;
+    this.dragCurrentWorld = null;
+    this.aimDir = { x: 0, z: 0 };
+    this.aimCancelled = false;
+    this.raycaster = new THREE.Raycaster();
+    this.groundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+
+    this._touchPointerId = null;
+    this._bindInputs();
+
+    // Load Sector 1 live behind Title Screen!
+    this.loadSector(getSectorById('skyline_helipad'), true);
+    this._showTitleMenu();
+
+    this.lastTime = performance.now();
+    requestAnimationFrame((t) => this._loop(t));
+  }
+
+  _freshRunState() {
+    return {
+      isCampaign: true,
+      isEndless: false,
+      endlessWave: 1,
+      currentTier: 1,
+      clearedIds: [],
+      ownedMods: [],
+      credits: 150,
+      totalScore: 0,
+      bossPylonDisabled: false
+    };
+  }
+
+  hasMod(id) {
+    return this.runState.ownedMods.includes(id);
+  }
+
+  _initAimVisuals() {
+    const lineGeo = new THREE.BufferGeometry().setFromPoints([
+      new THREE.Vector3(0, 0.4, 0),
+      new THREE.Vector3(0, 0.4, 1),
+      new THREE.Vector3(0, 0.4, 2)
+    ]);
+    const lineMat = new THREE.LineBasicMaterial({ color: COLORS.cyan, transparent: true, opacity: 0.9 });
+    this.aimLine = new THREE.Line(lineGeo, lineMat);
+    this.aimLine.visible = false;
+    this.sceneMgr.scene.add(this.aimLine);
+
+    const cancelGeo = new THREE.RingGeometry(1.15, 1.45, 24);
+    cancelGeo.rotateX(-Math.PI * 0.5);
+    const cancelMat = new THREE.MeshBasicMaterial({
+      color: COLORS.red,
+      transparent: true,
+      opacity: 0.55,
+      side: THREE.DoubleSide
+    });
+    this.cancelRing = new THREE.Mesh(cancelGeo, cancelMat);
+    this.cancelRing.position.y = 0.14;
+    this.cancelRing.visible = false;
+    this.sceneMgr.scene.add(this.cancelRing);
+  }
+
+  _bindInputs() {
+    const getWorldPoint = (clientX, clientY) => {
+      const rect = this.canvas.getBoundingClientRect();
+      const ndc = new THREE.Vector2(
+        ((clientX - rect.left) / rect.width) * 2 - 1,
+        -((clientY - rect.top) / rect.height) * 2 + 1
+      );
+      this.raycaster.setFromCamera(ndc, this.sceneMgr.camera);
+      const out = new THREE.Vector3();
+      this.raycaster.ray.intersectPlane(this.groundPlane, out);
+      return out;
+    };
+
+    const onAimMove = (clientX, clientY) => {
+      if (!this.pointerDown || this.mode !== 'playing') return;
+      this.dragCurrentWorld = getWorldPoint(clientX, clientY);
+      const dx = this.dragStartWorld.x - this.dragCurrentWorld.x;
+      const dz = this.dragStartWorld.z - this.dragCurrentWorld.z;
+      const dragDist = Math.hypot(dx, dz);
+      if (dragDist > 1.2) {
+        this.aimDir.x = dx / dragDist;
+        this.aimDir.z = dz / dragDist;
+        this.aimCancelled = false;
+      } else {
+        this.aimCancelled = true;
+      }
+    };
+
+    const onAimEnd = (clientX, clientY) => {
+      if (!this.pointerDown) return;
+      this.pointerDown = false;
+      this._touchPointerId = null;
+      this.aimLine.visible = false;
+      this.cancelRing.visible = false;
+      if (this.mode !== 'playing') return;
+
+      const endW = getWorldPoint(clientX, clientY);
+      const pullX = this.dragStartWorld.x - endW.x;
+      const pullZ = this.dragStartWorld.z - endW.z;
+      const pullLen = Math.hypot(pullX, pullZ);
+
+      if (pullLen >= 1.3) {
+        const power = clamp(pullLen / 7.0, 0.45, 1.0);
+        this.launchDash(pullX / pullLen, pullZ / pullLen, power);
+      } else {
+        const tx = endW.x - this.player.x;
+        const tz = endW.z - this.player.z;
+        const td = Math.hypot(tx, tz);
+        if (td > 1.4) {
+          this.launchDash(tx / td, tz / td, clamp(td / 12, 0.55, 1.0));
+        }
+      }
+    };
+
+    const beginCanvasAim = (clientX, clientY) => {
+      if (this.mode !== 'playing') return;
+      this.sound.init();
+      this.pointerDown = true;
+      this.dragStartWorld = getWorldPoint(clientX, clientY);
+      this.dragCurrentWorld = this.dragStartWorld.clone();
+      this.aimCancelled = false;
+    };
+
+    const touchOpts = { passive: false };
+
+    const onTouchStart = (e) => {
+      if (e.target !== this.canvas) return;
+      if (this.mode !== 'playing') return;
+      if (this._touchPointerId != null) return;
+      const t = e.changedTouches[0];
+      if (!t) return;
+      e.preventDefault();
+      this._touchPointerId = t.identifier;
+      beginCanvasAim(t.clientX, t.clientY);
+    };
+
+    const onTouchMove = (e) => {
+      if (this._touchPointerId == null) return;
+      const t = [...e.changedTouches].find((ct) => ct.identifier === this._touchPointerId)
+        ?? [...e.touches].find((ct) => ct.identifier === this._touchPointerId);
+      if (!t) return;
+      e.preventDefault();
+      onAimMove(t.clientX, t.clientY);
+    };
+
+    const onTouchEnd = (e) => {
+      if (this._touchPointerId == null) return;
+      const t = [...e.changedTouches].find((ct) => ct.identifier === this._touchPointerId);
+      if (!t) return;
+      e.preventDefault();
+      onAimEnd(t.clientX, t.clientY);
+    };
+
+    const onTouchCancel = (e) => {
+      if (this._touchPointerId == null) return;
+      e.preventDefault();
+      this.pointerDown = false;
+      this._touchPointerId = null;
+      this.aimLine.visible = false;
+      this.cancelRing.visible = false;
+    };
+
+    this.canvas.addEventListener('touchstart', onTouchStart, touchOpts);
+    this.canvas.addEventListener('touchmove', onTouchMove, touchOpts);
+    this.canvas.addEventListener('touchend', onTouchEnd, touchOpts);
+    this.canvas.addEventListener('touchcancel', onTouchCancel, touchOpts);
+
+    this.canvas.addEventListener('pointerdown', (e) => {
+      if (e.pointerType === 'touch') return;
+      if (this.mode !== 'playing') return;
+      this.sound.init();
+      if (e.button === 2) {
+        this.triggerEMP();
+        return;
+      }
+      beginCanvasAim(e.clientX, e.clientY);
+    });
+
+    window.addEventListener('pointermove', (e) => {
+      if (e.pointerType === 'touch') return;
+      onAimMove(e.clientX, e.clientY);
+    });
+
+    window.addEventListener('pointerup', (e) => {
+      if (e.pointerType === 'touch') return;
+      onAimEnd(e.clientX, e.clientY);
+    });
+
+    this.canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+    this.canvas.addEventListener('wheel', (e) => {
+      if (this.mode !== 'playing') return;
+      e.preventDefault();
+      const z = this.sceneMgr.adjustZoom(e.deltaY > 0 ? 0.08 : -0.08);
+      this.hud.elZoom.textContent = `${z.toFixed(1)}x`;
+    }, { passive: false });
+
+    window.addEventListener('keydown', (e) => {
+      const k = e.key.toLowerCase();
+      this.keys.add(k);
+
+      if (this.mode === 'replay' && (k === ' ' || k === 'escape' || k === 'enter')) {
+        e.preventDefault();
+        this._finishReplay();
+        return;
+      }
+      if (k === 'escape') {
+        if (this.mode === 'playing') this._pauseGame();
+        else if (this.mode === 'paused') this._resumeGame();
+        return;
+      }
+      if (this.mode !== 'playing') return;
+
+      this.sound.init();
+      if (k === 'e') this.triggerEMP();
+      if (k === 'r') this.triggerEchoOrSwap();
+      if (k === 'q') this._toggleWebMode();
+      if (k === 'f') this._detonateManualWeb();
+      if (k === 'c') {
+        const name = this.sceneMgr.cycleCameraPreset();
+        this.hud.btnCam.textContent = `CAM: ${name}`;
+      }
+    });
+
+    window.addEventListener('keyup', (e) => {
+      this.keys.delete(e.key.toLowerCase());
+    });
+
+    // HUD buttons
+    document.getElementById('btn-cam-mode').onclick = () => {
+      const name = this.sceneMgr.cycleCameraPreset();
+      this.hud.btnCam.textContent = `CAM: ${name}`;
+    };
+    document.getElementById('btn-zoom-in').onclick = () => {
+      const z = this.sceneMgr.adjustZoom(-0.1);
+      this.hud.elZoom.textContent = `${z.toFixed(1)}x`;
+    };
+    document.getElementById('btn-zoom-out').onclick = () => {
+      const z = this.sceneMgr.adjustZoom(0.1);
+      this.hud.elZoom.textContent = `${z.toFixed(1)}x`;
+    };
+    document.getElementById('btn-audio').onclick = () => {
+      this.sound.init();
+      const muted = this.sound.toggleMute();
+      this.hud.btnAudio.textContent = muted ? 'SFX OFF' : 'SFX ON';
+    };
+    document.getElementById('btn-pause').onclick = () => {
+      if (this.mode === 'playing') this._pauseGame();
+    };
+    document.getElementById('btn-echo').onclick = () => {
+      if (this.mode === 'playing') this.triggerEchoOrSwap();
+    };
+    document.getElementById('btn-emp').onclick = () => {
+      if (this.mode === 'playing') this.triggerEMP();
+    };
+    document.getElementById('btn-web-mode').onclick = () => {
+      if (this.mode === 'playing') this._toggleWebMode();
+    };
+    document.getElementById('btn-web-snap').onclick = () => {
+      if (this.mode === 'playing') this._detonateManualWeb();
+    };
+
+    const btnChrono = document.getElementById('btn-chrono');
+    btnChrono.addEventListener('pointerdown', () => { this.chronoBtnHeld = true; });
+    window.addEventListener('pointerup', () => { this.chronoBtnHeld = false; });
+
+    document.getElementById('btn-skip-replay').onclick = () => this._finishReplay();
+  }
+
+  _showTitleMenu() {
+    this.mode = 'title';
+    this.hud.setVisible(false);
+    this.overlays.showTitle({
+      onStartCampaign: () => {
+        this.sound.init();
+        this.runState = this._freshRunState();
+        this.runState.isCampaign = true;
+        this.overlays.showTowerMap(this.runState, (id) => this._deploySector(getSectorById(id)));
+      },
+      onLaunchSector: (id) => {
+        this.sound.init();
+        this.runState = this._freshRunState();
+        this.runState.isCampaign = false;
+        this.runState.credits = 650;
+        this._deploySector(getSectorById(id));
+      },
+      onStartEndless: () => {
+        this.sound.init();
+        this.runState = this._freshRunState();
+        this.runState.isCampaign = false;
+        this.runState.isEndless = true;
+        this.runState.endlessWave = 1;
+        this._deploySector(generateEndlessSector(1));
+      }
+    });
+  }
+
+  _deploySector(sectorData) {
+    if (sectorData.isShop) {
+      this.mode = 'overlay';
+      this.hud.setVisible(false);
+      this._openRipperdoc();
+      return;
+    }
+    this.overlays.hide();
+    this.loadSector(sectorData, false);
+    this.mode = 'playing';
+    this.hud.setVisible(true);
+    this.hud.updateMods(this.runState.ownedMods);
+    this.hud.showBriefing(`${sectorData.code} // ${sectorData.name}`, sectorData.briefing);
+    this.replaySystem.startRecording();
+  }
+
+  _openRipperdoc() {
+    const refresh = () => {
+      this.overlays.showRipperdoc(
+        this.runState,
+        (modId) => {
+          const mod = CYBERWARE_CATALOG.find((m) => m.id === modId);
+          if (!mod || this.runState.credits < mod.cost) return;
+          this.runState.credits -= mod.cost;
+          this._installCyberware(modId);
+          refresh();
+        },
+        () => {
+          if (this.runState.credits < 200) return;
+          this.runState.credits -= 200;
+          this.player.shields = this.player.maxShields;
+          refresh();
+        },
+        () => {
+          if (!this.runState.clearedIds.includes('ripperdoc_clinic')) {
+            this.runState.clearedIds.push('ripperdoc_clinic');
+          }
+          this.runState.currentTier = Math.min(6, this.runState.currentTier + 1);
+          this.overlays.showTowerMap(this.runState, (id) => this._deploySector(getSectorById(id)));
+        }
+      );
+    };
+    refresh();
+  }
+
+  _installCyberware(modId) {
+    if (!this.runState.ownedMods.includes(modId)) {
+      this.runState.ownedMods.push(modId);
+    }
+    if (modId === 'overdrive_cap') {
+      this.player.maxDashes = GAME_CONFIG.baseMaxDashes + 1;
+      this.player.maxShields = GAME_CONFIG.baseMaxShields + 1;
+      this.player.shields = Math.min(this.player.maxShields, this.player.shields + 1);
+    }
+    this.hud.updateMods(this.runState.ownedMods);
+  }
+
+  _pauseGame() {
+    this.mode = 'paused';
+    this.overlays.showPause({
+      onResume: () => this._resumeGame(),
+      onRestart: () => this._deploySector(this.sector),
+      onTitle: () => this._showTitleMenu()
+    });
+  }
+
+  _resumeGame() {
+    this.overlays.hide();
+    this.mode = 'playing';
+  }
+
+  _clearGroup(group) {
+    while (group.children.length > 0) {
+      const obj = group.children[0];
+      group.remove(obj);
+    }
+  }
+
+  loadSector(sectorData, isPreviewOnly = false) {
+    this.sector = sectorData;
+    this._clearGroup(this.levelGroup);
+    this._clearGroup(this.fxGroup);
+    this.wireSystem.clear();
+    this.echoSystem.reset();
+
+    this.walls = [];
+    this.laserGates = [];
+    this.props = [];
+    this.enemies = [];
+    this.projectiles = [];
+    this.debris = [];
+    this.shockwaves = [];
+    this.linkLines = [];
+    this.decoy = null;
+    this.extractUnlocked = false;
+    this.sectorScore = 0;
+    this.combo = 0;
+    this.comboTimer = 0;
+    this.sectorSnaps = 0;
+    this.sectorGravityKills = 0;
+    this.isLoud = !!sectorData.isBoss;
+    this.alarmActive = false;
+    this.alarmTimer = GAME_CONFIG.alarmCountdown;
+    this.empCooldown = 0;
+
+    // Floor slab
+    const floorTex = getFloorTexture();
+    floorTex.repeat.set(sectorData.width / 8, sectorData.depth / 8);
+    const floorMat = new THREE.MeshStandardMaterial({
+      map: floorTex,
+      roughness: 0.34,
+      metalness: 0.62
+    });
+    const floor = new THREE.Mesh(
+      new THREE.BoxGeometry(sectorData.width, 1.2, sectorData.depth),
+      floorMat
+    );
+    floor.position.y = -0.6;
+    floor.receiveShadow = true;
+    this.levelGroup.add(floor);
+
+    // Closed perimeter walls (skip open abyss edges!)
+    const hw = sectorData.width * 0.5;
+    const hd = sectorData.depth * 0.5;
+    const open = sectorData.openEdges || [];
+    const perim = [];
+    if (!open.includes('north')) perim.push({ x: 0, z: -hd - 0.5, w: sectorData.width + 2, d: 1, type: 'wall', perimeter: true });
+    if (!open.includes('south')) perim.push({ x: 0, z: hd + 0.5,  w: sectorData.width + 2, d: 1, type: 'wall', perimeter: true });
+    if (!open.includes('west'))  perim.push({ x: -hw - 0.5, z: 0, w: 1, d: sectorData.depth + 2, type: 'wall', perimeter: true });
+    if (!open.includes('east'))  perim.push({ x: hw + 0.5,  z: 0, w: 1, d: sectorData.depth + 2, type: 'wall', perimeter: true });
+
+    // Glowing danger edge strips on open abyss edges
+    const edgeMat = new THREE.MeshBasicMaterial({ color: COLORS.magenta });
+    if (open.includes('north')) { const s = new THREE.Mesh(new THREE.BoxGeometry(sectorData.width, 0.12, 0.28), edgeMat); s.position.set(0, 0.05, -hd + 0.14); this.levelGroup.add(s); }
+    if (open.includes('south')) { const s = new THREE.Mesh(new THREE.BoxGeometry(sectorData.width, 0.12, 0.28), edgeMat); s.position.set(0, 0.05, hd - 0.14); this.levelGroup.add(s); }
+    if (open.includes('west'))  { const s = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.12, sectorData.depth), edgeMat); s.position.set(-hw + 0.14, 0.05, 0); this.levelGroup.add(s); }
+    if (open.includes('east'))  { const s = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.12, sectorData.depth), edgeMat); s.position.set(hw - 0.14, 0.05, 0); this.levelGroup.add(s); }
+
+    for (const w of [...perim, ...(sectorData.walls || [])]) {
+      const mesh = createWallMesh(w);
+      this.levelGroup.add(mesh);
+      this.walls.push({ ...w, broken: false, mesh });
+    }
+
+    // Laser Gates
+    for (const g of (sectorData.laserGates || [])) {
+      const mesh = new THREE.Mesh(
+        new THREE.BoxGeometry(g.w, 2.2, g.d),
+        new THREE.MeshBasicMaterial({
+          color: COLORS.red,
+          transparent: true,
+          opacity: 0.65
+        })
+      );
+      mesh.position.set(g.x, 1.1, g.z);
+      this.levelGroup.add(mesh);
+      this.laserGates.push({ ...g, active: true, mesh });
+    }
+
+    // Props
+    for (const p of (sectorData.props || [])) {
+      const mesh = createPropMesh(p);
+      this.levelGroup.add(mesh);
+      this.props.push({ ...p, destroyed: false, mesh });
+    }
+
+    // Extraction Lift Pad
+    this.extractPad = createExtractionPad(sectorData.extract.x, sectorData.extract.z);
+    this.levelGroup.add(this.extractPad);
+
+    // Enemies
+    let eid = 1;
+    for (const eSpec of (sectorData.enemies || [])) {
+      const mesh = createEnemyMesh(eSpec.type);
+      this.levelGroup.add(mesh);
+      const st = createEnemyState(eid++, eSpec, mesh, this.runState.bossPylonDisabled);
+      for (const py of st.pylons) {
+        this.levelGroup.add(py.mesh);
+      }
+      this.enemies.push(st);
+    }
+
+    // Reset player at spawn
+    this.player.maxDashes = GAME_CONFIG.baseMaxDashes + (this.hasMod('overdrive_cap') ? 1 : 0);
+    this.player.maxShields = GAME_CONFIG.baseMaxShields + (this.hasMod('overdrive_cap') ? 1 : 0);
+    if (!isPreviewOnly) {
+      this.player.shields = Math.max(this.player.shields, Math.min(this.player.maxShields, 3));
+    }
+    this.player.dashes = this.player.maxDashes;
+    this.player.chrono = 1.0;
+    this.player.x = sectorData.spawn.x;
+    this.player.z = sectorData.spawn.z;
+    this.player.dashTime = 0;
+    this.player.invuln = 0.6;
+    this.playerMesh.position.set(this.player.x, 0, this.player.z);
+  }
+
+  _getSolidBoxes(includeGlass = true) {
+    const boxes = [];
+    for (const w of this.walls) {
+      if (w.broken) continue;
+      if (!includeGlass && (w.type === 'glass' || w.type === 'railing')) continue;
+      boxes.push(w);
+    }
+    for (const g of this.laserGates) {
+      if (g.active) boxes.push(g);
+    }
+    return boxes;
+  }
+
+  _breakStealth() {
+    if (this.isLoud || this.alarmActive) return;
+    const hasAlarm = this.props.some((p) => p.type === 'alarm' && !p.destroyed);
+    if (hasAlarm) {
+      this.alarmActive = true;
+      this.alarmTimer = GAME_CONFIG.alarmCountdown;
+      this.sound.playAlarm();
+      this.hud.pushCallout('ALARM RELAY TRIGGERED — DESTROY IT!', 'magenta');
+    }
+  }
+
+  launchDash(dx, dz, power = 1.0) {
+    if (this.player.dashes <= 0) {
+      this.hud.pushCallout('NO DASH CHARGES', 'magenta');
+      return;
+    }
+
+    // Spawn Phantom Decoy if owned
+    if (this.hasMod('phantom_decoy')) {
+      this._spawnPhantomDecoy(this.player.x, this.player.z);
+    }
+
+    this.player.dashes--;
+    this.player.dashTime = GAME_CONFIG.dashDuration * (0.68 + power * 0.35);
+    const spd = GAME_CONFIG.dashSpeed;
+    this.player.dashVx = dx * spd;
+    this.player.dashVz = dz * spd;
+    this.player.yaw = Math.atan2(dx, dz);
+    this.player.dashStartX = this.player.x;
+    this.player.dashStartZ = this.player.z;
+    this.player.dashElement = this._detectNearbyElement(this.player.x, this.player.z);
+    this.player.dashBounces = 0;
+    this.player.hitIds.clear();
+
+    this.sound.playDash();
+    this._breakStealth();
+  }
+
+  _detectNearbyElement(x, z) {
+    for (const p of this.props) {
+      if (p.destroyed) continue;
+      if (p.type === 'cryo_conduit' && dist2D(x, z, p.x, p.z) < 4.2) return 'cryo';
+      if (p.type === 'volt_server' && dist2D(x, z, p.x, p.z) < 4.2) return 'volt';
+    }
+    return 'normal';
+  }
+
+  _commitWireSegment(ax, az, bx, bz, element, owner = 'player') {
+    const closedPolys = this.wireSystem.addSegment(ax, az, bx, bz, element, owner);
+    if (owner === 'player') {
+      this.echoSystem.recordDash(ax, az, bx, bz, element, this.hasMod('twin_echo'));
+    }
+    if (closedPolys.length > 0) {
+      this._executeVectorSnaps(closedPolys);
+    }
+  }
+
+  _executeVectorSnaps(polygons) {
+    let anyCoop = false;
+    let totalHits = 0;
+
+    for (const item of polygons) {
+      const { poly, element, isCoopEcho } = item;
+      if (isCoopEcho) anyCoop = true;
+
+      const flashColor = isCoopEcho
+        ? COLORS.violet
+        : element === 'cryo' ? COLORS.ice : element === 'volt' ? COLORS.gold : COLORS.magenta;
+      this.wireSystem.spawnPolygonFlash(poly, flashColor, 0.72, false);
+
+      // Affect every enemy inside the closed polygon
+      for (const e of this.enemies) {
+        if (!e.alive || e.falling) continue;
+        if (pointInPolygon(e.x, e.z, poly)) {
+          totalHits++;
+          if (element === 'cryo' && e.type !== 'boss_archon') {
+            e.freezeTimer = 5.0;
+            this.sound.playCryo();
+            this.hud.pushCallout('CRYO SNAP // FROZEN SOLID!', 'ice');
+          } else {
+            const dmg = e.type === 'boss_archon' ? (isCoopEcho ? 4 : 3) : 99;
+            this._damageEnemy(e, dmg, true, isCoopEcho ? COLORS.violet : COLORS.magenta);
+          }
+        }
+      }
+
+      // Destroy projectiles inside polygon
+      for (let i = this.projectiles.length - 1; i >= 0; i--) {
+        const pr = this.projectiles[i];
+        if (pointInPolygon(pr.x, pr.z, poly)) {
+          this.fxGroup.remove(pr.mesh);
+          this.projectiles.splice(i, 1);
+        }
+      }
+
+      // Destroy Power Nodes / Alarms / Canisters inside polygon
+      for (const p of this.props) {
+        if (p.destroyed) continue;
+        if (pointInPolygon(p.x, p.z, poly)) {
+          if (p.type === 'alarm' || p.type === 'power_node' || p.type === 'cryo_canister' || p.type === 'data_vault') {
+            this._triggerProp(p);
+          }
+        }
+      }
+    }
+
+    this.sectorSnaps++;
+    this.hitstop = GAME_CONFIG.hitstopSnap;
+    this.sceneMgr.kickImpact(1.15, 1.35, 0.85);
+    this.sound.playVectorSnap(anyCoop);
+    this.echoSystem.addCharge(0.55);
+    this.player.dashes = Math.min(this.player.maxDashes, this.player.dashes + 1);
+
+    if (anyCoop) {
+      this._addScore(650 + totalHits * 250);
+      this.hud.pushCallout('CO-OP ECHO VECTOR SNAP!!', 'violet');
+    } else {
+      this._addScore(350 + totalHits * 180);
+      this.hud.pushCallout(totalHits > 0 ? `VECTOR SNAP x${totalHits}!` : 'VECTOR SNAP!', 'magenta');
+    }
+
+    if (!this.wireSystem.manualMode) {
+      this.wireSystem.clearSegmentsOnly();
+    }
+  }
+
+  triggerEchoOrSwap() {
+    if (this.echoSystem.canSwap()) {
+      const swap = this.echoSystem.triggerPhaseSwap(this.player.x, this.player.z);
+      if (!swap) return;
+      this.player.x = swap.toX;
+      this.player.z = swap.toZ;
+      this.player.dashTime = 0;
+      this.player.invuln = 0.45;
+      this.playerMesh.position.set(this.player.x, 0, this.player.z);
+
+      this._spawnShockwave(swap.fromX, swap.fromZ, 6.5, COLORS.violet);
+      this._spawnShockwave(swap.toX, swap.toZ, 5.5, COLORS.cyan);
+      this.sound.playPhaseSwap();
+      this.sceneMgr.kickImpact(0.55, 0.9, 0.45);
+      this.hud.pushCallout('PHASE-SWAP TELEPORT!', 'violet');
+
+      // Cyberware synergies on Phase-Swap
+      if (this.hasMod('twin_echo')) {
+        for (const e of this.enemies) {
+          if (e.alive && dist2D(e.x, e.z, swap.toX, swap.toZ) < 7.5) {
+            e.stunTimer = 2.6;
+          }
+        }
+      }
+      if (this.hasMod('singularity_swap')) {
+        for (const e of this.enemies) {
+          if (e.alive && e.type !== 'boss_archon' && dist2D(e.x, e.z, swap.fromX, swap.fromZ) < 11) {
+            const dx = swap.fromX - e.x;
+            const dz = swap.fromZ - e.z;
+            e.vx += dx * 2.4;
+            e.vz += dz * 2.4;
+          }
+        }
+        this.hud.pushCallout('SINGULARITY VORTEX!', 'violet');
+      }
+      return;
+    }
+
+    if (this.echoSystem.deploy(this.hasMod('twin_echo'))) {
+      this.sound.playEchoDeploy();
+      this.hud.pushCallout('TIME-ECHO DEPLOYED — PRESS [R] TO SWAP!', 'violet');
+    } else if (this.echoSystem.history.length === 0) {
+      this.hud.pushCallout('DASH ONCE TO RECORD ECHO PATH', 'violet');
+    }
+  }
+
+  triggerEMP() {
+    if (this.empCooldown > 0) return;
+    this.empCooldown = GAME_CONFIG.empCooldown;
+    this.sound.playEmp();
+    this.sceneMgr.kickImpact(0.75, 0.85, 0.4);
+    this._spawnShockwave(this.player.x, this.player.z, GAME_CONFIG.empRadius, COLORS.cyan);
+
+    let hits = 0;
+    for (const e of this.enemies) {
+      if (!e.alive || e.falling) continue;
+      if (dist2D(this.player.x, this.player.z, e.x, e.z) <= GAME_CONFIG.empRadius) {
+        e.stunTimer = 3.2;
+        if (e.type === 'shield') {
+          const sh = e.mesh.getObjectByName('frontShield');
+          if (sh) sh.visible = false;
+          e.hp = 1;
+        }
+        hits++;
+      }
+    }
+    // Clear nearby enemy projectiles
+    for (let i = this.projectiles.length - 1; i >= 0; i--) {
+      const p = this.projectiles[i];
+      if (!p.friendly && dist2D(this.player.x, this.player.z, p.x, p.z) <= GAME_CONFIG.empRadius) {
+        this.fxGroup.remove(p.mesh);
+        this.projectiles.splice(i, 1);
+      }
+    }
+    this.hud.pushCallout(hits > 0 ? `EMP PULSE // ${hits} STUNNED` : 'EMP PULSE!', '');
+  }
+
+  _toggleWebMode() {
+    const manual = this.wireSystem.toggleManualMode();
+    this.hud.pushCallout(manual ? 'WEB-WEAVE: MANUAL DETONATION [F]' : 'WEB-WEAVE: AUTO-SNAP', 'gold');
+  }
+
+  _detonateManualWeb() {
+    const polys = this.wireSystem.detonateManualWeb();
+    if (polys.length > 0) {
+      this._executeVectorSnaps(polys);
+    }
+  }
+
+  _spawnPhantomDecoy(x, z) {
+    if (this.decoy) {
+      this.fxGroup.remove(this.decoy.mesh);
+    }
+    const mesh = createPlayerMesh();
+    mesh.position.set(x, 0, z);
+    mesh.scale.set(0.92, 0.92, 0.92);
+    this.fxGroup.add(mesh);
+    this.decoy = { x, z, life: 2.5, mesh };
+  }
+
+  _spawnShockwave(x, z, maxR, color) {
+    const geo = new THREE.RingGeometry(0.4, 0.85, 32);
+    geo.rotateX(-Math.PI * 0.5);
+    const mat = new THREE.MeshBasicMaterial({
+      color,
+      transparent: true,
+      opacity: 0.85,
+      side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending
+    });
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.position.set(x, 0.16, z);
+    this.fxGroup.add(mesh);
+    this.shockwaves.push({ mesh, life: 0.36, maxLife: 0.36, maxR });
+  }
+
+  _spawnProjectile(x, z, dx, dz, speed, color, owner, friendly = false) {
+    const mesh = new THREE.Mesh(
+      new THREE.SphereGeometry(friendly ? 0.32 : 0.28, 8, 8),
+      new THREE.MeshBasicMaterial({ color })
+    );
+    mesh.position.set(x, 1.1, z);
+    this.fxGroup.add(mesh);
+    this.projectiles.push({ x, z, vx: dx * speed, vz: dz * speed, color, owner, friendly, life: 3.5, mesh });
+    if (!friendly) this.sound.playShoot();
+  }
+
+  _triggerProp(prop) {
+    if (prop.destroyed) return;
+    prop.destroyed = true;
+    prop.mesh.visible = false;
+
+    if (prop.type === 'alarm') {
+      const anyLeft = this.props.some((p) => p.type === 'alarm' && !p.destroyed);
+      if (!anyLeft) {
+        this.alarmActive = false;
+        this.hud.pushCallout('ALARM RELAY SILENCED — GHOST PRESERVED!', 'gold');
+        this._addScore(250);
+      }
+      this.sound.playGlass();
+    } else if (prop.type === 'power_node') {
+      this.sound.playEmp();
+      this._spawnShockwave(prop.x, prop.z, 5, COLORS.magenta);
+      for (const g of this.laserGates) {
+        if (g.nodeId === prop.id) {
+          g.active = false;
+          g.mesh.visible = false;
+        }
+      }
+      this.hud.pushCallout('POWER NODE DESTROYED // LASER GATE DOWN!', 'magenta');
+    } else if (prop.type === 'cryo_canister') {
+      this.sound.playCryo();
+      this._spawnShockwave(prop.x, prop.z, 7.5, COLORS.ice);
+      for (const e of this.enemies) {
+        if (e.alive && dist2D(e.x, e.z, prop.x, prop.z) < 7.5) {
+          e.freezeTimer = 5.0;
+        }
+      }
+      this.hud.pushCallout('CRYO CANISTER RUPTURED!', 'ice');
+    } else if (prop.type === 'data_vault') {
+      this.runState.credits += 650;
+      this.sound.playParry();
+      this._spawnShockwave(prop.x, prop.z, 6, COLORS.gold);
+      this.hud.pushCallout('DATA VAULT BREACHED +₵650 // LOUD PHASE!', 'gold');
+      this._triggerLoudPhase();
+    }
+  }
+
+  _triggerLoudPhase() {
+    if (this.isLoud) return;
+    this.isLoud = true;
+    this.alarmActive = false;
+    this.sound.playAlarm();
+    this.sceneMgr.kickImpact(0.7, 0.8, 0.5);
+    this.hud.pushCallout('LOUD PHASE // HEAVY ENFORCER BREACH!', 'magenta');
+
+    // Spawn 1 reinforcement Enforcer near extraction pad
+    if (this.sector && !this.sector.isBoss) {
+      const spec = { type: 'enforcer', x: this.sector.extract.x * 0.75, z: this.sector.extract.z * 0.75 };
+      const mesh = createEnemyMesh(spec.type);
+      this.levelGroup.add(mesh);
+      const enf = createEnemyState(900 + this.enemies.length, spec, mesh, false);
+      this.enemies.push(enf);
+    }
+  }
+
+  _damageEnemy(enemy, dmg, isBisect = false, fxColor = COLORS.magenta) {
+    if (!enemy.alive) return;
+
+    // ARCHON-IX takes reduced damage while Shield Pylons are alive
+    if (enemy.type === 'boss_archon') {
+      const livePylons = enemy.pylons.filter((p) => p.alive);
+      if (livePylons.length > 0 && !isBisect) {
+        this.hud.pushCallout('DESTROY ORBITING SHIELD PYLONS FIRST!', 'magenta');
+        return;
+      }
+      if (livePylons.length > 0 && isBisect) {
+        dmg = Math.max(1, Math.floor(dmg * 0.5));
+      }
+    }
+
+    // Frozen shatter bonus!
+    const wasFrozen = enemy.freezeTimer > 0;
+    if (wasFrozen) {
+      dmg = 99;
+      this.sound.playCryo();
+      this._spawnShockwave(enemy.x, enemy.z, 6, COLORS.ice);
+      if (this.hasMod('cryo_resonance')) {
+        for (const other of this.enemies) {
+          if (other.alive && other !== enemy && dist2D(other.x, other.z, enemy.x, enemy.z) < 6.5) {
+            other.freezeTimer = 4.0;
+          }
+        }
+      }
+      this.hud.pushCallout('CRYO SHATTER!', 'ice');
+    }
+
+    enemy.hp -= dmg;
+    if (enemy.hp > 0) {
+      this.sceneMgr.kickImpact(0.35, 0.4, 0.2);
+      return;
+    }
+
+    // Kill enemy
+    enemy.alive = false;
+    enemy.mesh.visible = false;
+    if (isBisect || wasFrozen) {
+      spawnBisectedHalves(this.fxGroup, enemy.x, enemy.z, fxColor, this.debris);
+    }
+
+    // Link-Twin reboot check
+    if (enemy.type === 'link_twin' && enemy.pairId) {
+      const twin = this.enemies.find((o) => o !== enemy && o.pairId === enemy.pairId && o.alive);
+      if (twin) {
+        enemy.rebootTimer = 2.6;
+        this.hud.pushCallout('LINK-TWIN REBOOTING IN 2.6s — KILL ITS PARTNER!', 'gold');
+      }
+    }
+
+    // Rewards & Refreshes
+    this.combo++;
+    this.comboTimer = 4.2;
+    this._addScore(200 * Math.min(6, this.combo));
+    this.player.dashes = Math.min(this.player.maxDashes, this.player.dashes + 1);
+    this.echoSystem.addCharge(this.hasMod('chrono_leech') ? 0.28 : 0.14);
+    if (this.hasMod('chrono_leech')) {
+      this.player.chrono = Math.min(1, this.player.chrono + 0.3);
+    }
+    this.hitstop = Math.max(this.hitstop, GAME_CONFIG.hitstopKill);
+    this.sceneMgr.kickImpact(0.55, 0.55, 0.3);
+
+    this._checkSectorClear();
+  }
+
+  _addScore(pts) {
+    this.sectorScore += pts;
+    this.runState.totalScore += pts;
+  }
+
+  _checkSectorClear() {
+    if (this.extractUnlocked) return;
+    const anyAlive = this.enemies.some((e) => e.alive || e.rebootTimer > 0);
+    if (!anyAlive) {
+      this.extractUnlocked = true;
+      this.alarmActive = false;
+      this.replaySystem.stopRecording();
+
+      // Trigger 100% Speed VHS Action Replay!
+      if (this.replaySystem.startPlayback()) {
+        this.mode = 'replay';
+        this.replayOverlay.classList.remove('hidden');
+        this.hud.setVisible(false);
+        this.wireSystem.clearSegmentsOnly();
+      } else {
+        this._unlockExtractPad();
+      }
+    }
+  }
+
+  _finishReplay() {
+    this.replaySystem.stopPlayback();
+    this.replayOverlay.classList.add('hidden');
+    this.mode = 'playing';
+    this.hud.setVisible(true);
+    // Restore enemies hidden & player at final position
+    for (const e of this.enemies) {
+      e.mesh.visible = false;
+    }
+    this.playerMesh.position.set(this.player.x, 0, this.player.z);
+    this._unlockExtractPad();
+  }
+
+  _unlockExtractPad() {
+    this.hud.pushCallout('SECTOR CLEAR — REACH EXTRACTION LIFT!', 'gold');
+    if (this.extractPad) {
+      const ring = this.extractPad.getObjectByName('padRing');
+      const beam = this.extractPad.getObjectByName('padBeam');
+      if (ring) ring.material.opacity = 0.95;
+      if (beam) beam.material.opacity = 0.35;
+    }
+  }
+
+  _completeSector() {
+    this.mode = 'overlay';
+    this.hud.setVisible(false);
+
+    const ghostClear = !this.isLoud && !this.sector.isBoss;
+    const earned = (this.sector.reward || 350) + (ghostClear ? 500 : 0);
+    this.runState.credits += earned;
+
+    if (this.sector.specialBonus === 'boss_pylon_disable') {
+      this.runState.bossPylonDisabled = true;
+    }
+
+    if (!this.runState.clearedIds.includes(this.sector.id)) {
+      this.runState.clearedIds.push(this.sector.id);
+    }
+
+    // Boss victory check
+    if (this.sector.isBoss) {
+      this.overlays.showEndScreen(true, this.runState, {
+        onStartEndless: () => {
+          this.runState.isEndless = true;
+          this.runState.endlessWave = 1;
+          this._deploySector(generateEndlessSector(1));
+        },
+        onRestart: () => this._deploySector(this.sector),
+        onTitle: () => this._showTitleMenu()
+      });
+      return;
+    }
+
+    const summary = {
+      score: Math.floor(this.sectorScore),
+      earnedCredits: earned,
+      ghostClear,
+      snaps: this.sectorSnaps,
+      gravityKills: this.sectorGravityKills
+    };
+
+    const advance = () => {
+      if (this.runState.isEndless) {
+        this.runState.endlessWave++;
+        this._deploySector(generateEndlessSector(this.runState.endlessWave));
+      } else if (this.runState.isCampaign) {
+        this.runState.currentTier = Math.min(6, this.runState.currentTier + 1);
+        this.overlays.showTowerMap(this.runState, (id) => this._deploySector(getSectorById(id)));
+      } else {
+        this._showTitleMenu();
+      }
+    };
+
+    this.overlays.showCyberwareDraft(
+      this.runState,
+      summary,
+      (modId) => {
+        this._installCyberware(modId);
+        advance();
+      },
+      advance
+    );
+  }
+
+  _damagePlayer() {
+    if (this.player.invuln > 0 || this.player.dashTime > 0) return;
+    this.player.shields--;
+    this.player.invuln = 1.1;
+    this.sound.playHit();
+    this.sceneMgr.kickImpact(1.0, 1.2, 0.7);
+    this.hud.pushCallout('SHIELD IMPACT!', 'magenta');
+
+    if (this.player.shields <= 0) {
+      this.mode = 'overlay';
+      this.hud.setVisible(false);
+      this.overlays.showEndScreen(false, this.runState, {
+        onStartEndless: () => this._deploySector(generateEndlessSector(1)),
+        onRestart: () => {
+          this.player.shields = this.player.maxShields;
+          this._deploySector(this.sector);
+        },
+        onTitle: () => this._showTitleMenu()
+      });
+    }
+  }
+
+  _resolveEnemyBounds(enemy) {
+    const hw = this.sector.width * 0.5;
+    const hd = this.sector.depth * 0.5;
+    const open = this.sector.openEdges || [];
+
+    // Check railings & breakable glass knockback
+    for (const w of this.walls) {
+      if (w.broken) continue;
+      if (w.type === 'railing' || w.type === 'glass') {
+        const res = resolveCircleAABB(enemy.x, enemy.z, enemy.radius, w);
+        if (res.hit) {
+          if (Math.hypot(enemy.vx, enemy.vz) > 7.5) {
+            w.broken = true;
+            w.mesh.visible = false;
+            this.sound.playGlass();
+          } else {
+            enemy.x = res.x;
+            enemy.z = res.z;
+          }
+        }
+      }
+    }
+
+    resolveWallCollisions(enemy, this._getSolidBoxes(false));
+
+    // Check open rooftop edge fall!
+    if (
+      (open.includes('east')  && enemy.x > hw + 0.5) ||
+      (open.includes('west')  && enemy.x < -hw - 0.5) ||
+      (open.includes('north') && enemy.z < -hd - 0.5) ||
+      (open.includes('south') && enemy.z > hd + 0.5)
+    ) {
+      enemy.falling = true;
+      enemy.vy = 2.0;
+      this.sound.playGravityKill();
+    }
+  }
+
+  _updateAimPreview() {
+    if (!this.pointerDown || this.aimCancelled || this.mode !== 'playing') {
+      this.aimLine.visible = false;
+      this.cancelRing.visible = false;
+      return;
+    }
+
+    const solid = this._getSolidBoxes(false);
+    const hit = raycastAABBs(this.player.x, this.player.z, this.aimDir.x, this.aimDir.z, 16, solid);
+    const pts = [new THREE.Vector3(this.player.x, 0.55, this.player.z)];
+
+    if (hit) {
+      pts.push(new THREE.Vector3(hit.x, 0.55, hit.z));
+      // Ricochet bounce preview
+      const dot = this.aimDir.x * hit.nx + this.aimDir.z * hit.nz;
+      const rx = this.aimDir.x - 2 * dot * hit.nx;
+      const rz = this.aimDir.z - 2 * dot * hit.nz;
+      pts.push(new THREE.Vector3(hit.x + rx * 6.5, 0.55, hit.z + rz * 6.5));
+    } else {
+      pts.push(new THREE.Vector3(this.player.x + this.aimDir.x * 13, 0.55, this.player.z + this.aimDir.z * 13));
+      pts.push(new THREE.Vector3(this.player.x + this.aimDir.x * 13, 0.55, this.player.z + this.aimDir.z * 13));
+    }
+
+    this.aimLine.geometry.setFromPoints(pts);
+    this.aimLine.visible = true;
+
+    this.cancelRing.position.set(this.dragStartWorld.x, 0.14, this.dragStartWorld.z);
+    this.cancelRing.visible = true;
+  }
+
+  _loop(now) {
+    requestAnimationFrame((t) => this._loop(t));
+    const realDt = Math.min(0.05, (now - this.lastTime) / 1000);
+    this.lastTime = now;
+    const secTime = now * 0.001;
+
+    if (this.mode === 'title' || this.mode === 'overlay' || this.mode === 'paused') {
+      this.sceneMgr.updateCamera(realDt, 0, 0, 0, 0, false, this.mode === 'title', secTime);
+      this.sceneMgr.updateEffects(realDt, false);
+      this.sceneMgr.render();
+      return;
+    }
+
+    if (this.mode === 'replay') {
+      this._stepReplay(realDt, secTime);
+      return;
+    }
+
+    // Hitstop freeze frames for crisp impact feel
+    if (this.hitstop > 0) {
+      this.hitstop -= realDt;
+      this.sceneMgr.updateEffects(realDt, true);
+      this.sceneMgr.render();
+      return;
+    }
+
+    // Bullet-Time logic (holding drag OR Space/Shift OR HUD Chrono button)
+    const wantsBT = this.pointerDown || this.keys.has(' ') || this.keys.has('shift') || this.chronoBtnHeld;
+    const isBulletTime = wantsBT && this.player.chrono > 0.03;
+    if (isBulletTime) {
+      this.player.chrono = Math.max(0, this.player.chrono - GAME_CONFIG.chronoDrainRate * realDt);
+    } else {
+      this.player.chrono = Math.min(1, this.player.chrono + GAME_CONFIG.chronoRegenRate * realDt);
+    }
+
+    const dt = realDt * (isBulletTime ? GAME_CONFIG.chronoTimeScale : 1.0);
+
+    this.sound.update(realDt, isBulletTime, this.isLoud, this.combo);
+    this.sceneMgr.updateMood(this.isLoud, secTime);
+
+    this._updatePlayer(dt, realDt);
+    this._updateEcho(dt);
+    this._updateEnemies(dt);
+    this._updateProjectiles(dt);
+    this._updatePropsAndFX(dt, secTime);
+    this.wireSystem.update(dt);
+    this._updateAimPreview();
+
+    // Capture frame for 100% Speed Action Replay
+    this.replaySystem.capture(dt, {
+      player: this.player,
+      echo: this.echoSystem.active,
+      enemies: this.enemies
+    });
+
+    // Update camera, effects, HUD & Minimap
+    this.sceneMgr.updateCamera(
+      realDt,
+      this.player.x,
+      this.player.z,
+      this.aimDir.x,
+      this.aimDir.z,
+      this.pointerDown && !this.aimCancelled,
+      false,
+      secTime
+    );
+    this.sceneMgr.updateEffects(realDt, isBulletTime);
+    this.sceneMgr.render();
+
+    const uiState = {
+      sector: this.sector,
+      player: this.player,
+      walls: this.walls,
+      laserGates: this.laserGates,
+      props: this.props,
+      enemies: this.enemies,
+      wireSegments: this.wireSystem.segments,
+      echo: this.echoSystem.active,
+      echoCharge: this.echoSystem.charge,
+      echoCanDeploy: this.echoSystem.canDeploy(),
+      echoCanSwap: this.echoSystem.canSwap(),
+      echoHasHistory: this.echoSystem.history.length > 0,
+      extract: this.sector.extract,
+      extractUnlocked: this.extractUnlocked,
+      isLoud: this.isLoud,
+      alarmActive: this.alarmActive,
+      alarmTimer: this.alarmTimer,
+      alarmMax: GAME_CONFIG.alarmCountdown,
+      credits: this.runState.credits,
+      score: this.sectorScore,
+      combo: this.combo,
+      empCooldown: this.empCooldown,
+      manualWeb: this.wireSystem.manualMode,
+      pendingPolys: this.wireSystem.pendingPolygons.length
+    };
+    this.hud.update(uiState, this.sceneMgr.camera);
+    this.minimap.render(uiState);
+  }
+
+  _stepReplay(realDt, secTime) {
+    const frame = this.replaySystem.stepPlayback(realDt);
+    if (!frame) {
+      this._finishReplay();
+      return;
+    }
+    this.replayTimerEl.textContent = `00:${frame.t.toFixed(2).padStart(5, '0')}`;
+    this.playerMesh.position.set(frame.px, 0, frame.pz);
+    this.playerMesh.rotation.y = frame.pyaw;
+
+    for (const snap of frame.enemies) {
+      const e = this.enemies.find((en) => en.id === snap.id);
+      if (!e) continue;
+      e.mesh.visible = snap.alive;
+      e.mesh.position.set(snap.x, snap.y, snap.z);
+    }
+
+    this.sceneMgr.updateCamera(realDt, frame.px, frame.pz, 0, 0, false, false, secTime);
+    this.sceneMgr.updateEffects(realDt, false);
+    this.sceneMgr.render();
+  }
+
+  _updatePlayer(dt, realDt) {
+    const p = this.player;
+    if (p.invuln > 0) p.invuln -= realDt;
+    if (this.empCooldown > 0) this.empCooldown = Math.max(0, this.empCooldown - realDt);
+    if (this.comboTimer > 0) {
+      this.comboTimer -= dt;
+      if (this.comboTimer <= 0) this.combo = 0;
+    }
+
+    // Alarm countdown
+    if (this.alarmActive && !this.isLoud) {
+      this.alarmTimer -= dt;
+      if (this.alarmTimer <= 0) {
+        this._triggerLoudPhase();
+      }
+    }
+
+    // Dash charge regen
+    if (p.dashes < p.maxDashes) {
+      p.dashRecharge += dt;
+      if (p.dashRecharge >= GAME_CONFIG.dashRechargeTime) {
+        p.dashRecharge = 0;
+        p.dashes++;
+      }
+    }
+
+    if (p.dashTime > 0) {
+      // Sub-step dash for zero tunneling
+      const steps = 3;
+      const sdt = dt / steps;
+      for (let s = 0; s < steps; s++) {
+        p.x += p.dashVx * sdt;
+        p.z += p.dashVz * sdt;
+
+        // Refresh elemental charge if passing near Cryo Conduit / Volt Server
+        const nearEl = this._detectNearbyElement(p.x, p.z);
+        if (nearEl !== 'normal') p.dashElement = nearEl;
+
+        // Shatter glass walls / railings while dashing!
+        for (const w of this.walls) {
+          if (w.broken) continue;
+          if (w.type === 'glass' || w.type === 'railing') {
+            const res = resolveCircleAABB(p.x, p.z, p.radius + 0.35, w);
+            if (res.hit) {
+              w.broken = true;
+              w.mesh.visible = false;
+              this.sound.playGlass();
+              p.dashes = Math.min(p.maxDashes, p.dashes + 1);
+              this.hud.pushCallout('GLASS SHATTER +1 DASH!', '');
+            }
+          }
+        }
+
+        // Ricochet off solid walls & laser gates
+        for (const box of this._getSolidBoxes(false)) {
+          const res = resolveCircleAABB(p.x, p.z, p.radius, box);
+          if (res.hit) {
+            p.x = res.x;
+            p.z = res.z;
+            // Anchor wire at wall bounce point!
+            this._commitWireSegment(p.dashStartX, p.dashStartZ, p.x, p.z, p.dashElement, 'player');
+            p.dashStartX = p.x;
+            p.dashStartZ = p.z;
+
+            const dot = p.dashVx * res.nx + p.dashVz * res.nz;
+            p.dashVx -= 2 * dot * res.nx;
+            p.dashVz -= 2 * dot * res.nz;
+            p.yaw = Math.atan2(p.dashVx, p.dashVz);
+            p.dashBounces++;
+            this.sound.playBounce(p.dashBounces);
+
+            if (this.hasMod('ricochet_overclock')) {
+              p.chrono = Math.min(1, p.chrono + 0.25);
+            }
+            break;
+          }
+        }
+
+        // Slash enemies & ARCHON pylons + Kinetic Billiards knockback
+        const slashR = GAME_CONFIG.slashRadius * (1 + (this.hasMod('ricochet_overclock') ? p.dashBounces * 0.25 : 0));
+        for (const e of this.enemies) {
+          if (!e.alive || e.falling) continue;
+
+          // Boss Shield Pylons
+          if (e.type === 'boss_archon') {
+            for (const py of e.pylons) {
+              if (!py.alive) continue;
+              if (dist2D(p.x, p.z, py.mesh.position.x, py.mesh.position.z) < 1.9) {
+                py.alive = false;
+                py.mesh.visible = false;
+                this.sound.playParry();
+                this._spawnShockwave(py.mesh.position.x, py.mesh.position.z, 4, COLORS.cyan);
+                this.hud.pushCallout('ARCHON SHIELD PYLON DESTROYED!', 'gold');
+              }
+            }
+          }
+
+          if (!p.hitIds.has(e.id) && dist2D(p.x, p.z, e.x, e.z) <= slashR + e.radius * 0.5) {
+            p.hitIds.add(e.id);
+
+            // Check front shield block on Shield Drones
+            const shielded = e.type === 'shield' && e.stunTimer <= 0 && e.freezeTimer <= 0 && e.hp > 1;
+            if (shielded) {
+              const toPlayerX = p.x - e.x;
+              const toPlayerZ = p.z - e.z;
+              const frontDot = Math.sin(e.yaw) * toPlayerX + Math.cos(e.yaw) * toPlayerZ;
+              if (frontDot > 0.35) {
+                this.sound.playBounce(2);
+                this.hud.pushCallout('SHIELD BLOCKED — FLANK, EMP, OR SNAP!', 'gold');
+                continue;
+              }
+            }
+
+            this.sound.playSlash(this.combo + 1);
+            const kbMult = this.hasMod('gravity_gauntlets') ? 1.8 : 1.0;
+            const dMag = Math.max(0.1, Math.hypot(p.dashVx, p.dashVz));
+            e.vx += (p.dashVx / dMag) * 26 * kbMult;
+            e.vz += (p.dashVz / dMag) * 26 * kbMult;
+
+            // Only instant-kill if not pushed near open edge or if low HP
+            if (e.hp <= 1 || e.freezeTimer > 0) {
+              this._damageEnemy(e, 1, false, COLORS.cyan);
+            } else {
+              this._damageEnemy(e, 1, false, COLORS.cyan);
+            }
+          }
+        }
+
+        // Hit props (Alarms, Power Nodes, Cryo Canisters, Data Vaults)
+        for (const prop of this.props) {
+          if (prop.destroyed) continue;
+          if (prop.type === 'cryo_conduit' || prop.type === 'volt_server') continue;
+          if (dist2D(p.x, p.z, prop.x, prop.z) < 2.1) {
+            this._triggerProp(prop);
+          }
+        }
+
+        // Blade Parry incoming enemy projectiles!
+        for (const pr of this.projectiles) {
+          if (pr.friendly) continue;
+          if (dist2D(p.x, p.z, pr.x, pr.z) <= GAME_CONFIG.parryRadius) {
+            pr.friendly = true;
+            pr.vx = -pr.vx * 2.0;
+            pr.vz = -pr.vz * 2.0;
+            pr.color = COLORS.cyan;
+            pr.mesh.material.color.setHex(COLORS.cyan);
+            p.dashes = Math.min(p.maxDashes, p.dashes + 1);
+            p.chrono = Math.min(1, p.chrono + 0.35);
+            this.hitstop = GAME_CONFIG.hitstopParry;
+            this.sound.playParry();
+            this.sceneMgr.kickImpact(0.65, 0.75, 0.45);
+            this._addScore(250);
+            this.hud.pushCallout('BLADE PARRY +1 DASH!', '');
+
+            if (this.hasMod('prism_blade')) {
+              const baseAng = Math.atan2(pr.vx, pr.vz);
+              for (const off of [-0.28, 0.28]) {
+                this._spawnProjectile(pr.x, pr.z, Math.sin(baseAng + off), Math.cos(baseAng + off), 34, COLORS.cyan, null, true);
+              }
+            }
+          }
+        }
+      }
+
+      p.dashTime -= dt;
+      if (p.dashTime <= 0) {
+        p.dashTime = 0;
+        this._commitWireSegment(p.dashStartX, p.dashStartZ, p.x, p.z, p.dashElement, 'player');
+      }
+    } else {
+      // Tactical WASD / Arrow movement
+      let mx = 0;
+      let mz = 0;
+      if (this.keys.has('w') || this.keys.has('arrowup')) mz -= 1;
+      if (this.keys.has('s') || this.keys.has('arrowdown')) mz += 1;
+      if (this.keys.has('a') || this.keys.has('arrowleft')) mx -= 1;
+      if (this.keys.has('d') || this.keys.has('arrowright')) mx += 1;
+      if (mx !== 0 || mz !== 0) {
+        const len = Math.hypot(mx, mz);
+        p.x += (mx / len) * GAME_CONFIG.playerWalkSpeed * dt;
+        p.z += (mz / len) * GAME_CONFIG.playerWalkSpeed * dt;
+        p.yaw = Math.atan2(mx, mz);
+      }
+      resolveWallCollisions(p, this._getSolidBoxes(true));
+    }
+
+    // Keep player safely on rooftop floor
+    const hw = this.sector.width * 0.5 - p.radius;
+    const hd = this.sector.depth * 0.5 - p.radius;
+    p.x = clamp(p.x, -hw, hw);
+    p.z = clamp(p.z, -hd, hd);
+
+    this.playerMesh.position.set(p.x, 0, p.z);
+    this.playerMesh.rotation.y = p.yaw;
+
+    // Extraction check
+    if (this.extractUnlocked && dist2D(p.x, p.z, this.sector.extract.x, this.sector.extract.z) < 2.6) {
+      this._completeSector();
+    }
+  }
+
+  _updateEcho(dt) {
+    this.echoSystem.update(dt, {
+      onSegmentComplete: (ax, az, bx, bz, el) => {
+        this._commitWireSegment(ax, az, bx, bz, el, 'echo');
+      },
+      onEchoMove: (ex, ez, hitSet) => {
+        for (const e of this.enemies) {
+          if (!e.alive || e.falling || hitSet.has(e.id)) continue;
+          if (dist2D(ex, ez, e.x, e.z) < 2.1 + e.radius * 0.5) {
+            hitSet.add(e.id);
+            this.sound.playSlash(2);
+            this._damageEnemy(e, 1, false, COLORS.violet);
+          }
+        }
+      }
+    });
+  }
+
+  _updateEnemies(dt) {
+    const solidBoxes = this._getSolidBoxes(false);
+
+    // Clear previous Link-Twin tether lines
+    for (const ln of this.linkLines) this.fxGroup.remove(ln);
+    this.linkLines = [];
+
+    // Draw Link-Twin tether beams
+    const pairMap = new Map();
+    for (const e of this.enemies) {
+      if (e.type === 'link_twin' && e.pairId) {
+        if (!pairMap.has(e.pairId)) pairMap.set(e.pairId, []);
+        pairMap.get(e.pairId).push(e);
+      }
+    }
+    for (const pair of pairMap.values()) {
+      if (pair.length === 2 && pair[0].alive && pair[1].alive) {
+        const g = new THREE.BufferGeometry().setFromPoints([
+          new THREE.Vector3(pair[0].x, 1.1, pair[0].z),
+          new THREE.Vector3(pair[1].x, 1.1, pair[1].z)
+        ]);
+        const ln = new THREE.Line(g, new THREE.LineBasicMaterial({ color: 0xff7b29 }));
+        this.fxGroup.add(ln);
+        this.linkLines.push(ln);
+      }
+    }
+
+    const aiCtx = {
+      player: this.player,
+      decoy: this.decoy,
+      isLoud: this.isLoud,
+      solidBoxes,
+      wireSystem: this.wireSystem,
+      resolveEnemyBounds: (en) => this._resolveEnemyBounds(en),
+      spawnProjectile: (x, z, dx, dz, spd, col, owner) => this._spawnProjectile(x, z, dx, dz, spd, col, owner, false),
+      onWireSevered: (x, z) => {
+        this.sound.playVolt();
+        this._spawnShockwave(x, z, 2.8, COLORS.green);
+        this.hud.pushCallout('WIRE-CUTTER SEVERED PLASMA WIRE!', 'magenta');
+      },
+      onGravityKill: (en) => {
+        en.alive = false;
+        en.falling = false;
+        en.mesh.visible = false;
+        this.sectorGravityKills++;
+        this._addScore(450);
+        this.player.dashes = Math.min(this.player.maxDashes, this.player.dashes + 1);
+        this.hud.pushCallout('ROOFTOP GRAVITY KILL +450!', 'gold');
+        this._checkSectorClear();
+      }
+    };
+
+    for (const e of this.enemies) {
+      // Handle Link-Twin reboot timer
+      if (!e.alive && e.rebootTimer > 0) {
+        const partner = this.enemies.find((o) => o !== e && o.pairId === e.pairId && o.alive);
+        if (!partner) {
+          e.rebootTimer = 0;
+          this._checkSectorClear();
+        } else {
+          e.rebootTimer -= dt;
+          if (e.rebootTimer <= 0) {
+            e.alive = true;
+            e.hp = e.maxHp;
+            e.mesh.visible = true;
+            this._spawnShockwave(e.x, e.z, 3.8, 0xff7b29);
+            this.hud.pushCallout('LINK-TWIN REBOOTED!', 'magenta');
+          }
+        }
+        continue;
+      }
+
+      if (!e.alive) continue;
+
+      // Volt-charged Plasma Wire electrocution!
+      const voltRadius = this.hasMod('volt_arc') ? 4.4 : 1.45;
+      if (e.stunTimer <= 0 && this.wireSystem.getVoltTouch(e.x, e.z, voltRadius)) {
+        e.stunTimer = 1.6;
+        this.sound.playVolt();
+        this._spawnShockwave(e.x, e.z, 2.4, COLORS.gold);
+        this._damageEnemy(e, 1, false, COLORS.gold);
+        if (!e.alive) continue;
+      }
+
+      updateEnemyAI(e, dt, aiCtx);
+    }
+  }
+
+  _updateProjectiles(dt) {
+    const solid = this._getSolidBoxes(true);
+    for (let i = this.projectiles.length - 1; i >= 0; i--) {
+      const pr = this.projectiles[i];
+      pr.life -= dt;
+      pr.x += pr.vx * dt;
+      pr.z += pr.vz * dt;
+      pr.mesh.position.set(pr.x, 1.1, pr.z);
+
+      let remove = pr.life <= 0;
+
+      // Wall impact
+      if (!remove) {
+        for (const box of solid) {
+          if (resolveCircleAABB(pr.x, pr.z, 0.25, box).hit) {
+            remove = true;
+            break;
+          }
+        }
+      }
+
+      // Entity hit
+      if (!remove) {
+        if (pr.friendly) {
+          for (const e of this.enemies) {
+            if (!e.alive || e.falling) continue;
+            if (dist2D(pr.x, pr.z, e.x, e.z) < e.radius + 0.45) {
+              this._damageEnemy(e, 2, false, COLORS.cyan);
+              remove = true;
+              break;
+            }
+          }
+        } else if (dist2D(pr.x, pr.z, this.player.x, this.player.z) < this.player.radius + 0.25) {
+          this._damagePlayer();
+          remove = true;
+        }
+      }
+
+      if (remove) {
+        this.fxGroup.remove(pr.mesh);
+        this.projectiles.splice(i, 1);
+      }
+    }
+  }
+
+  _updatePropsAndFX(dt, time) {
+    // Animate props
+    for (const p of this.props) {
+      if (p.destroyed) continue;
+      const spinner = p.mesh.getObjectByName('spinner');
+      if (spinner) spinner.rotation.y += dt * 2.6;
+      const beacon = p.mesh.getObjectByName('beacon');
+      if (beacon) beacon.scale.setScalar(0.9 + Math.sin(time * (this.alarmActive ? 16 : 4)) * 0.22);
+    }
+
+    // Phantom Decoy timer
+    if (this.decoy) {
+      this.decoy.life -= dt;
+      this.decoy.mesh.rotation.y += dt * 3;
+      if (this.decoy.life <= 0) {
+        this.fxGroup.remove(this.decoy.mesh);
+        this.decoy = null;
+      }
+    }
+
+    // Shockwaves
+    for (let i = this.shockwaves.length - 1; i >= 0; i--) {
+      const sw = this.shockwaves[i];
+      sw.life -= dt;
+      if (sw.life <= 0) {
+        this.fxGroup.remove(sw.mesh);
+        this.shockwaves.splice(i, 1);
+      } else {
+        const k = 1 - sw.life / sw.maxLife;
+        const s = 0.5 + k * sw.maxR;
+        sw.mesh.scale.set(s, s, 1);
+        sw.mesh.material.opacity = (1 - k) * 0.85;
+      }
+    }
+
+    // Tumbling bisected halves
+    for (let i = this.debris.length - 1; i >= 0; i--) {
+      const d = this.debris[i];
+      d.life -= dt;
+      d.vy -= 18 * dt;
+      d.mesh.position.x += d.vx * dt;
+      d.mesh.position.y = Math.max(0.3, d.mesh.position.y + d.vy * dt);
+      d.mesh.position.z += d.vz * dt;
+      d.mesh.rotation.x += d.rx * dt;
+      d.mesh.rotation.z += d.rz * dt;
+      if (d.life <= 0) {
+        this.fxGroup.remove(d.mesh);
+        this.debris.splice(i, 1);
+      }
+    }
+  }
+}
