@@ -1,5 +1,13 @@
 /** SHEAR 2D Runner — deterministic 5-lane simulation */
+import {
+  SECTOR_DURATION,
+  sectorProgress,
+  sectorRowTemplate,
+  emptyRowFlags,
+} from './sector01.js';
+
 const LANES = 5;
+const SCORE_TARGET_SECTOR = 4200;
 const PLAYER_LANE = 2;
 const SHEAR_TIME = 0.22;
 const WELD_HITSTOP = 0.055;
@@ -27,6 +35,10 @@ export function wrapShiftSolid(solid, snapped) {
     next[i] = solid[src];
   }
   return next;
+}
+
+function wrapShiftFlags(flags, snapped) {
+  return wrapShiftSolid(flags, snapped);
 }
 
 export function createSim(audio) {
@@ -67,6 +79,22 @@ export function createSim(audio) {
     shearDragPx: 0,
     pointerDown: false,
     kaelRunning: false,
+    gameMode: 'sector01',
+    sectorRowIndex: 0,
+    voidKills: 0,
+    comboStreak: 0,
+    hitsTaken: 0,
+    boostTimer: 0,
+    boostSurge: 1,
+    boostCallout: 0,
+    levelProgress: 0,
+    stars: 0,
+    victorySlowMo: 0,
+    alarmPulse: 0,
+    particles: [],
+    screenKick: { x: 0, y: 0, t: 0 },
+    clutchFlash: 0,
+    weldComboPitch: 0,
   };
 
   function saveBest() {
@@ -80,7 +108,7 @@ export function createSim(audio) {
     }
   }
 
-  function resetPlay(layout) {
+  function resetPlay(layout, mode = 'sector01') {
     state.hp = 3;
     state.score = 0;
     state.mult = 1;
@@ -105,9 +133,25 @@ export function createSim(audio) {
     state.runAnim = 0;
     state.paused = false;
     state.recoveryQueued = 0;
-    state.spawnSafe = 2.4;
+    state.spawnSafe = 15;
     state.shearDragPx = 0;
     state.kaelRunning = true;
+    state.gameMode = mode;
+    state.sectorRowIndex = 0;
+    state.voidKills = 0;
+    state.comboStreak = 0;
+    state.hitsTaken = 0;
+    state.boostTimer = 0;
+    state.boostSurge = 1;
+    state.boostCallout = 0;
+    state.levelProgress = 0;
+    state.stars = 0;
+    state.victorySlowMo = 0;
+    state.alarmPulse = 0;
+    state.particles = [];
+    state.screenKick = { x: 0, y: 0, t: 0 };
+    state.clutchFlash = 0;
+    state.weldComboPitch = 0;
     const playTop = layout?.playTop ?? 52;
     const playH = layout?.playH ?? 792;
     seedStarterRows(playTop, playH);
@@ -155,7 +199,7 @@ export function createSim(audio) {
       const sy = playTop + y;
       const rowBottom = sy + ROW_H;
       const solid = rowBottom > shearY - ROW_H ? [0, 1, 1, 1, 0] : [1, 1, 1, 1, 1];
-      state.rows.push({ y, solid: solid.slice() });
+      state.rows.push({ y, solid: solid.slice(), ...emptyRowFlags() });
     }
 
     const tutorialBottoms = [2, 3, 4].map((k) => shearY - k * ROW_H);
@@ -240,17 +284,48 @@ export function createSim(audio) {
 
   function addRow(y, solid, extras = {}, playTop = 52, playH = 792) {
     const baked = solidWithSafeCenterLane(y, solid, playTop, playH);
-    state.rows.push({ y, solid: baked.slice() });
+    const flags = emptyRowFlags();
+    if (extras.boost) flags.boost = extras.boost.slice();
+    if (extras.cracked) flags.cracked = extras.cracked.slice();
+    if (extras.extraction) flags.extraction = true;
+    state.rows.push({ y, solid: baked.slice(), ...flags });
     const midY = y + ROW_H * 0.5;
-    if (extras.missileLane != null) {
-      state.missiles.push({ y: midY, lane: extras.missileLane, vx: -1, upper: true });
+    if (extras.missileLane != null && state.elapsed >= 15) {
+      state.missiles.push({
+        y: midY - (extras.missileWarnOnly ? ROW_H * 1.2 : 0),
+        lane: extras.missileLane,
+        vx: -1,
+        upper: true,
+        warn: extras.missileWarnOnly ? 1.1 : 0,
+      });
     }
-    if (extras.laserLane != null) {
+    if (extras.laserLane != null && state.elapsed >= 15) {
       state.lasers.push({ y: midY, lane: extras.laserLane, phase: Math.random(), upper: true });
     }
     if (extras.coreLane != null) {
       state.cores.push({ y: midY, lane: extras.coreLane, taken: false, upper: true });
     }
+  }
+
+  function spawnSectorRow(playTop, playH) {
+    const tpl = sectorRowTemplate(state.elapsed, state.sectorRowIndex);
+    state.sectorRowIndex += 1;
+    state.topRowY -= ROW_H;
+    addRow(
+      state.topRowY,
+      tpl.solid,
+      {
+        boost: tpl.boost,
+        cracked: tpl.cracked,
+        coreLane: tpl.coreLane,
+        missileLane: tpl.missileLane,
+        laserLane: tpl.laserLane,
+        extraction: tpl.extraction,
+        missileWarnOnly: tpl.missileWarnOnly,
+      },
+      playTop,
+      playH
+    );
   }
 
   function spawnChunk(playTop, playH) {
@@ -264,7 +339,13 @@ export function createSim(audio) {
 
   function ensureUpperDeck(playTop, playH) {
     while (playTop + state.topRowY + state.scrollY > -ROW_H * 2) {
-      spawnChunk(playTop, playH);
+      if (state.gameMode === 'sector01' && state.elapsed < SECTOR_DURATION + 4) {
+        spawnSectorRow(playTop, playH);
+      } else if (state.gameMode === 'endless' || state.elapsed >= SECTOR_DURATION + 4) {
+        spawnChunk(playTop, playH);
+      } else {
+        spawnSectorRow(playTop, playH);
+      }
     }
   }
 
@@ -300,9 +381,12 @@ export function createSim(audio) {
     if (state.screen !== 'play') return;
     if (state.invuln > 0 && reason !== 'test') return;
     if (state.spawnSafe > 0 && reason === 'chasm') return;
+    if (state.boostTimer > 0.2 && reason === 'missile') return;
     state.hp -= 1;
+    state.hitsTaken += 1;
     state.invuln = INVULN_DUR;
-    state.mult = Math.max(1, state.mult - 1);
+    state.comboStreak = 0;
+    state.mult = 1;
     state.recoveryQueued = 2;
     audio.hitThud?.() || audio.hitstop?.();
     if (state.hp <= 0) {
@@ -317,23 +401,145 @@ export function createSim(audio) {
     state.callouts.push({ text, kind, t: 1.4 });
   }
 
+  function comboTierFromStreak(streak) {
+    if (streak <= 0) return 1;
+    if (streak === 1) return 2;
+    if (streak === 2) return 3;
+    return 5;
+  }
+
+  function bumpCombo() {
+    state.comboStreak += 1;
+    state.mult = comboTierFromStreak(state.comboStreak);
+    state.weldComboPitch = Math.min(4, state.comboStreak);
+  }
+
+  function spawnParticles(x, y, color, n = 12) {
+    for (let i = 0; i < n; i++) {
+      const a = (Math.PI * 2 * i) / n + Math.random() * 0.4;
+      const sp = 40 + Math.random() * 90;
+      state.particles.push({
+        x,
+        y,
+        vx: Math.cos(a) * sp,
+        vy: Math.sin(a) * sp,
+        life: 0.35 + Math.random() * 0.25,
+        color,
+      });
+    }
+  }
+
+  function awardVoidKill(layout) {
+    state.voidKills += 1;
+    state.score += 250;
+    addCallout('VOID KILL +250!', 'void');
+    bumpCombo();
+    const playTop = layout?.playTop ?? 52;
+    spawnParticles(195, playTop + layout?.playH * 0.45, '#ff4466', 18);
+    audio.voidKill?.();
+  }
+
+  function rowAtKael(layout) {
+    const playTop = layout?.playTop ?? 52;
+    const playH = layout?.playH ?? 792;
+    const kaelSy = kaelScreenY(playTop, playH);
+    for (const row of state.rows) {
+      const sy = playTop + row.y + state.scrollY;
+      if (Math.abs(sy - kaelSy) <= ROW_H * 0.5) return row;
+    }
+    return null;
+  }
+
+  function findRowNearY(worldY) {
+    return state.rows.find((r) => Math.abs(r.y - worldY) < ROW_H * 0.45);
+  }
+
+  function missileOverChasm(m) {
+    const row = findRowNearY(m.y);
+    if (!row) return true;
+    if (m.lane < 0 || m.lane >= LANES) return true;
+    return !row.solid[m.lane];
+  }
+
+  function triggerBoost() {
+    state.boostTimer = 1.5;
+    state.boostSurge = 1.4;
+    state.boostCallout = 1.4;
+    state.invuln = Math.max(state.invuln, 0.45);
+    state.score += 100;
+    addCallout('+100 BOOST!', 'boost');
+    audio.boostSurge?.();
+  }
+
+  function scheduleCrackedShatter(row, lane) {
+    if (!row.cracked?.[lane] || row.crackedShattered?.[lane]) return;
+    row.crackedShatterAt[lane] = state.elapsed + 0.35;
+  }
+
+  function shatterCrackedLane(row, lane, layout) {
+    if (!row.cracked?.[lane] || row.crackedShattered[lane]) return;
+    row.crackedShattered[lane] = 1;
+    row.solid[lane] = 0;
+    const playTop = layout?.playTop ?? 52;
+    const sy = playTop + row.y + state.scrollY + ROW_H * 0.5;
+    const x = ((lane + 0.5) / LANES) * 390;
+    spawnParticles(x, sy, '#ffb830', 14);
+    audio.crackedShatter?.();
+  }
+
+  function computeVictoryStars() {
+    let stars = 1;
+    if (state.score >= SCORE_TARGET_SECTOR || state.hitsTaken <= 1) stars = 2;
+    if (state.hp === 3 || (state.score >= SCORE_TARGET_SECTOR + 800 && state.coresThisRun >= 2)) {
+      stars = 3;
+    }
+    state.stars = stars;
+  }
+
+  function triggerVictory() {
+    if (state.screen !== 'play') return;
+    computeVictoryStars();
+    state.screen = 'victory';
+    state.kaelRunning = false;
+    state.victorySlowMo = 2.2;
+    state.timeScale = 0.25;
+    saveBest();
+    addCallout('SECTOR CLEARED!', 'combo');
+    audio.victoryFanfare?.();
+  }
+
   function tryCollectCore(c, layout) {
     if (c.taken) return;
     const eff = effectiveLane(c.lane, c.y, layout);
     if (eff === PLAYER_LANE) {
       c.taken = true;
       state.score += 80;
-      if (state.mult < 5) state.mult = state.mult <= 1 ? 2 : state.mult === 2 ? 3 : 5;
       state.coresThisRun += 1;
+      bumpCombo();
       audio.coreChime?.();
     }
   }
 
   function collide(layout) {
-    if (state.invuln > 0) return;
     const { playTop, playH } = layout;
     const kaelSy = kaelScreenY(playTop, playH);
-    const shearY = shearScreenY(playTop, playH);
+    const kaelRow = rowAtKael(layout);
+    if (kaelRow) {
+      if (kaelRow.boost?.[PLAYER_LANE] && kaelRow.solid[PLAYER_LANE] && state.boostTimer <= 0) {
+        triggerBoost();
+      }
+      if (kaelRow.extraction && kaelRow.solid[PLAYER_LANE]) {
+        if (state.gameMode === 'sector01' && state.levelProgress >= 0.98) {
+          triggerVictory();
+          return;
+        }
+      }
+      if (kaelRow.cracked?.[PLAYER_LANE] && kaelRow.solid[PLAYER_LANE]) {
+        scheduleCrackedShatter(kaelRow, PLAYER_LANE);
+      }
+    }
+
+    if (state.invuln > 0) return;
     for (const row of state.rows) {
       const sy = playTop + row.y + state.scrollY;
       if (Math.abs(sy - kaelSy) > ROW_H * 0.5) continue;
@@ -345,15 +551,17 @@ export function createSim(audio) {
     for (const m of state.missiles) {
       if (m.dead) continue;
       const sy = playTop + m.y + state.scrollY;
+      const hitRow = findRowNearY(m.y);
+      if (hitRow && m.lane >= 0 && m.lane < LANES && hitRow.cracked?.[m.lane]) {
+        shatterCrackedLane(hitRow, m.lane, layout);
+        m.dead = true;
+        continue;
+      }
       if (Math.abs(sy - kaelSy) < 30) {
         const eff = effectiveLane(m.lane, m.y, layout);
         if (eff === PLAYER_LANE) {
           applyHit('missile');
           return;
-        }
-        if (eff < 0 || eff >= LANES) {
-          state.score += 40;
-          m.dead = true;
         }
       }
     }
@@ -378,14 +586,18 @@ export function createSim(audio) {
     ensureUpperDeck(playTop, playH);
   }
 
-  function startPlay(layout) {
+  function startPlay(layout, mode = 'sector01') {
     state.screen = 'play';
-    resetPlay(layout);
+    resetPlay(layout, mode);
     audio.resume?.();
   }
 
+  function startEndless(layout) {
+    startPlay(layout, 'endless');
+  }
+
   function retry(layout) {
-    startPlay(layout);
+    startPlay(layout, state.gameMode || 'sector01');
   }
 
   function beginShear() {
@@ -417,6 +629,10 @@ export function createSim(audio) {
       if (!isRowMovable(row, layout)) continue;
       const beforeCenter = !!row.solid[PLAYER_LANE];
       row.solid = wrapShiftSolid(row.solid, snapped);
+      if (row.boost) row.boost = wrapShiftFlags(row.boost, snapped);
+      if (row.cracked) row.cracked = wrapShiftFlags(row.cracked, snapped);
+      if (row.crackedShattered) row.crackedShattered = wrapShiftFlags(row.crackedShattered, snapped);
+      if (row.crackedShatterAt) row.crackedShatterAt = wrapShiftSolid(row.crackedShatterAt, snapped);
       if (!beforeCenter && row.solid[PLAYER_LANE]) filledCenter = true;
     }
 
@@ -425,8 +641,8 @@ export function createSim(audio) {
       if (!entityMovable(m.y, layout)) continue;
       const wasOnPlayer = m.lane === PLAYER_LANE;
       m.lane += snapped;
-      if (m.lane < 0 || m.lane >= LANES) {
-        state.score += 40;
+      if (missileOverChasm(m)) {
+        awardVoidKill(layout);
         m.dead = true;
         if (wasOnPlayer) dodgedMissile = true;
       } else if (wasOnPlayer && m.lane !== PLAYER_LANE) {
@@ -466,11 +682,32 @@ export function createSim(audio) {
     state.weldFlash = WELD_FLASH_DUR;
     state.hitstop = WELD_HITSTOP;
 
+    if (snapped !== 0) {
+      bumpCombo();
+      const shearY = shearScreenY(playTop, playH);
+      let gapNearShear = false;
+      for (const row of state.rows) {
+        const rowBottom = playTop + row.y + state.scrollY + ROW_H;
+        if (rowBottom > shearY) continue;
+        if (shearY - rowBottom <= ROW_H * 1.5 && !row.solid[PLAYER_LANE]) {
+          gapNearShear = true;
+          break;
+        }
+      }
+      if (combo?.filledCenter && gapNearShear) {
+        state.score += 150;
+        state.clutchFlash = 0.45;
+        addCallout('+150 CLUTCH!', 'clutch');
+        audio.clutchShear?.();
+      }
+    }
+
     if (combo && combo.filledCenter && (combo.dodgedMissile || combo.linedCore)) {
       addCallout('+2x DOUBLE SHEAR!', 'combo');
     }
 
-    audio.weldSnap?.() || audio.snapSlam?.();
+    state.screenKick = { x: snapped * 3, y: 0, t: 0.12 };
+    audio.weldSnap?.(state.weldComboPitch) || audio.snapSlam?.();
     audio.stopHum?.();
   }
 
@@ -493,6 +730,12 @@ export function createSim(audio) {
   }
 
   function tick(dt, layout) {
+    if (state.screen === 'victory') {
+      state.victorySlowMo = Math.max(0, state.victorySlowMo - dt);
+      if (state.victorySlowMo <= 0) state.timeScale = 1;
+      state.runAnim += dt * 0.3;
+      return;
+    }
     if (state.screen !== 'play' || state.paused) return;
     const playTop = layout?.playTop ?? 52;
     const playH = layout?.playH || 792;
@@ -507,9 +750,20 @@ export function createSim(audio) {
     state.weldFlash = Math.max(0, state.weldFlash - dt);
     state.invuln = Math.max(0, state.invuln - dt);
     state.spawnSafe = Math.max(0, state.spawnSafe - d);
+    state.boostTimer = Math.max(0, state.boostTimer - d);
+    state.boostCallout = Math.max(0, state.boostCallout - d);
+    state.clutchFlash = Math.max(0, state.clutchFlash - dt);
+    if (state.screenKick.t > 0) state.screenKick.t = Math.max(0, state.screenKick.t - dt);
 
-    const ramp = Math.min(1, state.elapsed / 60);
-    state.scrollSpeed = 72 + ramp * 93;
+    if (state.gameMode === 'sector01') {
+      state.levelProgress = sectorProgress(state.elapsed);
+      if (getActFromElapsed(state.elapsed) >= 4) state.alarmPulse = 0.5 + Math.sin(state.runAnim * 6) * 0.25;
+      else state.alarmPulse = Math.max(0, state.alarmPulse - d * 2);
+    }
+
+    const actRamp = Math.min(1, state.elapsed / 60);
+    const act4Boost = getActFromElapsed(state.elapsed) >= 4 ? 18 : 0;
+    state.scrollSpeed = (72 + actRamp * 93 + act4Boost) * (state.boostTimer > 0 ? state.boostSurge : 1);
     state.scrollY += state.scrollSpeed * d;
 
     ensureUpperDeck(playTop, playH);
@@ -519,12 +773,29 @@ export function createSim(audio) {
       if (state.recoveryQueued <= 0) spawnRecovery(playTop, playH);
     }
 
+    const kaelSy = kaelScreenY(playTop, playH);
+    for (const row of state.rows) {
+      if (!row.crackedShatterAt) continue;
+      for (let lane = 0; lane < LANES; lane++) {
+        if (!row.crackedShatterAt[lane] || row.crackedShattered[lane]) continue;
+        const sy = playTop + row.y + state.scrollY;
+        if (sy > kaelSy + ROW_H * 0.2 && state.elapsed >= row.crackedShatterAt[lane]) {
+          shatterCrackedLane(row, lane, layout);
+        }
+      }
+    }
+
     for (const l of state.lasers) {
-      l.phase += d * (1.2 + ramp);
+      l.phase += d * (1.2 + actRamp);
       l.on = Math.sin(l.phase * Math.PI * 2) > 0.55;
     }
     for (const m of state.missiles) {
-      m.y += 40 * d;
+      if (m.warn > 0) {
+        m.warn -= d;
+        if (m.warn <= 0) m.y += ROW_H * 0.5;
+      } else {
+        m.y += 40 * d;
+      }
     }
     state.missiles = state.missiles.filter((m) => !m.dead);
     const bottom = playTop + playH + 200;
@@ -537,8 +808,27 @@ export function createSim(audio) {
     });
     state.callouts = state.callouts.filter((c) => c.t > 0);
 
+    state.particles.forEach((p) => {
+      p.life -= d;
+      p.x += p.vx * d;
+      p.y += p.vy * d;
+    });
+    state.particles = state.particles.filter((p) => p.life > 0);
+
     state.score += Math.floor(12 * d * state.mult);
     collide(layout);
+
+    if (state.gameMode === 'sector01' && state.levelProgress >= 1 && state.elapsed >= SECTOR_DURATION) {
+      const kaelRow = rowAtKael(layout);
+      if (kaelRow?.extraction) triggerVictory();
+    }
+  }
+
+  function getActFromElapsed(elapsed) {
+    if (elapsed < 18) return 1;
+    if (elapsed < 38) return 2;
+    if (elapsed < 58) return 3;
+    return 4;
   }
 
   function publicState() {
@@ -558,6 +848,14 @@ export function createSim(audio) {
       elapsed: state.elapsed,
       kaelRunning: state.kaelRunning,
       paused: state.paused,
+      gameMode: state.gameMode,
+      levelProgress: state.levelProgress,
+      voidKills: state.voidKills,
+      coresThisRun: state.coresThisRun,
+      stars: state.stars,
+      hitsTaken: state.hitsTaken,
+      boostTimer: state.boostTimer,
+      boostCallout: state.boostCallout,
     };
   }
 
@@ -580,6 +878,13 @@ export function createSim(audio) {
       isAboveShearY,
       wrapShiftSolid,
       laneSolidUnderKael,
+      startEndless,
+      triggerBoost,
+      awardVoidKill,
+      triggerVictory,
+      addRow,
+      rowAtKael,
+      shatterCrackedLane,
     };
   }
 
@@ -596,6 +901,7 @@ export function createSim(audio) {
     state,
     publicState,
     startPlay,
+    startEndless,
     retry,
     tick,
     beginShear,

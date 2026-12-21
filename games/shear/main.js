@@ -1,8 +1,8 @@
-import { createAudio } from './audio.js?v=shear-2d-3';
-import { createSim } from './sim.js?v=shear-2d-3';
-import { createRenderer } from './render.js?v=shear-2d-3';
+import { createAudio } from './audio.js?v=shear-2d-4';
+import { createSim } from './sim.js?v=shear-2d-4';
+import { createRenderer } from './render.js?v=shear-2d-4';
 
-const VER = 'shear-2d-3';
+const VER = 'shear-2d-4';
 const SWIPE_MIN = 24;
 const TAP_MAX = 18;
 
@@ -14,6 +14,8 @@ const renderer = createRenderer(canvas);
 const els = {
   hud: document.getElementById('hud'),
   hudScore: document.getElementById('hudScore'),
+  sectorLabel: document.getElementById('sectorLabel'),
+  hudProgressFill: document.getElementById('hudProgressFill'),
   multBadge: document.getElementById('multBadge'),
   shields: document.getElementById('shields'),
   btnPause: document.getElementById('btnPause'),
@@ -21,9 +23,15 @@ const els = {
   overlay: document.getElementById('overlay'),
   overlayCue: document.getElementById('overlayCue'),
   overlayBest: document.getElementById('overlayBest'),
+  overlaySector: document.getElementById('overlaySector'),
   finalScore: document.getElementById('finalScore'),
+  victoryBlock: document.getElementById('victoryBlock'),
+  victoryStars: document.getElementById('victoryStars'),
+  victoryStats: document.getElementById('victoryStats'),
   btnStart: document.getElementById('btnStart'),
   btnRetry: document.getElementById('btnRetry'),
+  btnReplay: document.getElementById('btnReplay'),
+  btnEndless: document.getElementById('btnEndless'),
 };
 
 let muted = false;
@@ -47,23 +55,54 @@ function updateHud() {
   els.multBadge.textContent = `x${st.mult}`;
   const pips = els.shields.querySelectorAll('.shield');
   pips.forEach((el, i) => el.classList.toggle('off', i >= st.hp));
+  const showSector = st.screen === 'play' && st.gameMode === 'sector01';
+  els.sectorLabel.hidden = !showSector;
+  if (showSector) {
+    const pct = Math.floor((st.levelProgress || 0) * 100);
+    els.hudProgressFill.style.width = `${pct}%`;
+  } else {
+    els.hudProgressFill.style.width = '0%';
+  }
 }
 
 function updateOverlay() {
   const st = sim.publicState();
-  els.overlayCue.hidden = st.screen === 'gameover';
-  els.finalScore.hidden = st.screen !== 'gameover';
+  const isVictory = st.screen === 'victory';
+  const isGameOver = st.screen === 'gameover';
+  els.overlayCue.hidden = isGameOver || isVictory;
+  els.finalScore.hidden = !isGameOver;
+  els.victoryBlock.hidden = !isVictory;
+  els.overlaySector.hidden = isVictory;
+
+  els.btnReplay.hidden = !isVictory;
+  els.btnEndless.hidden = !isVictory;
+  els.btnRetry.hidden = !isGameOver;
 
   if (st.screen === 'title') {
     els.btnStart.hidden = false;
-    els.btnRetry.hidden = true;
     els.overlayBest.hidden = !st.bestScore;
     els.overlayBest.textContent = st.bestScore ? `Best ${padScore(st.bestScore)}` : '';
     els.hud.hidden = true;
     els.overlay.hidden = false;
-  } else if (st.screen === 'gameover') {
+  } else if (isVictory) {
     els.btnStart.hidden = true;
-    els.btnRetry.hidden = false;
+    els.hud.hidden = false;
+    els.overlay.hidden = false;
+    els.overlayCue.hidden = true;
+    els.overlaySector.hidden = false;
+    els.overlaySector.textContent = 'Sector 01 Cleared';
+    const filled = '★'.repeat(st.stars || 1) + '☆'.repeat(3 - (st.stars || 1));
+    els.victoryStars.textContent = filled;
+    els.victoryStats.innerHTML = [
+      `Score ${padScore(st.score)}`,
+      st.bestScore ? `Best ${padScore(st.bestScore)}` : '',
+      `Cores ${st.coresThisRun}`,
+      `Void kills ${st.voidKills}`,
+    ]
+      .filter(Boolean)
+      .join('<br>');
+  } else if (isGameOver) {
+    els.btnStart.hidden = true;
     els.finalScore.textContent = `Final score ${padScore(st.score)}`;
     els.overlayBest.hidden = false;
     els.overlayBest.textContent = st.bestScore ? `Best ${padScore(st.bestScore)}` : '';
@@ -71,7 +110,6 @@ function updateOverlay() {
     els.overlay.hidden = false;
   } else if (st.screen === 'play' && !st.paused) {
     els.btnStart.hidden = true;
-    els.btnRetry.hidden = true;
     els.overlay.hidden = true;
     els.hud.hidden = false;
   }
@@ -86,7 +124,7 @@ function frame(now) {
   last = now;
   const lay = layout();
   try {
-    if (sim.state.screen === 'play') {
+    if (sim.state.screen === 'play' || sim.state.screen === 'victory') {
       sim.tick(dt, lay);
       updateHud();
     }
@@ -171,13 +209,25 @@ function bindInput() {
 
 els.btnStart.addEventListener('click', () => {
   audio.resume();
-  sim.startPlay(layout());
+  sim.startPlay(layout(), 'sector01');
   updateHud();
   updateOverlay();
 });
 
 els.btnRetry.addEventListener('click', () => {
   sim.retry(layout());
+  updateHud();
+  updateOverlay();
+});
+
+els.btnReplay.addEventListener('click', () => {
+  sim.startPlay(layout(), 'sector01');
+  updateHud();
+  updateOverlay();
+});
+
+els.btnEndless.addEventListener('click', () => {
+  sim.startEndless(layout());
   updateHud();
   updateOverlay();
 });
