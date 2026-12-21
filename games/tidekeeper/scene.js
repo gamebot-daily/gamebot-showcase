@@ -357,7 +357,67 @@ export function createView(canvas, core) {
     streakSlots.push({ mesh: mesh, on: false, age: 10, x: 0, y: 0, z: 0, dx: 0, dz: 0 });
   }
   for (let i = 0; i < 14; i++) tracks.push({ x: 0, z: 0, hd: 0, seen: false });
+  const pickupRingCap = 4;
+  const pickupRings = [];
+  const pickupRingGeo = new THREE.RingGeometry(0.35, 0.52, 28);
+  for (let i = 0; i < pickupRingCap; i++) {
+    const mat = new THREE.MeshBasicMaterial({
+      color: 0xffe7a8,
+      transparent: true,
+      opacity: 0,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending
+    });
+    const mesh = new THREE.Mesh(pickupRingGeo, mat);
+    mesh.rotation.x = -Math.PI / 2;
+    mesh.visible = false;
+    mesh.renderOrder = 7;
+    scene.add(mesh);
+    pickupRings.push({ mesh: mesh, on: false, age: 0, x: 0, z: 0 });
+  }
+  const pickupSparkCloud = makeSoftPoints(32, glowTexture(180, 255, 240), 160);
+  pickupSparkCloud.pts.material.blending = THREE.AdditiveBlending;
+  pickupSparkCloud.pts.material.depthWrite = false;
+  pickupSparkCloud.pts.renderOrder = 7;
+  scene.add(pickupSparkCloud.pts);
+  const pickupSparkSlots = [];
+  for (let i = 0; i < 32; i++) {
+    pickupSparkSlots.push({ on: false, age: 1, x: 0, y: 0, z: 0, dx: 0, dz: 0, dy: 0 });
+    hidePoint(pickupSparkCloud, i);
+  }
   let wakeCursor = 0;
+
+  function pickupBurst(x, z, waterY) {
+    for (let i = 0; i < pickupRingCap; i++) {
+      const r = pickupRings[i];
+      if (!r.on) {
+        r.on = true;
+        r.age = 0;
+        r.x = x;
+        r.z = z;
+        r.mesh.visible = true;
+        r.mesh.position.set(x, (waterY != null ? waterY : 0) + 0.1, z);
+        r.mesh.scale.setScalar(0.5);
+        if (r.mesh.material) r.mesh.material.opacity = 0.9;
+        break;
+      }
+    }
+    const wy = waterY != null ? waterY : visualWaterY(x, z, clock, 4.5);
+    for (let j = 0; j < 14; j++) {
+      const s = pickupSparkSlots[(j + (wakeCursor | 0)) % pickupSparkSlots.length];
+      const ang = (j / 14) * Math.PI * 2 + Math.random() * 0.4;
+      const spd = 1.6 + Math.random() * 1.8;
+      s.on = true;
+      s.age = 0;
+      s.x = x;
+      s.y = wy + 0.15;
+      s.z = z;
+      s.dx = Math.cos(ang) * spd;
+      s.dz = Math.sin(ang) * spd;
+      s.dy = 1.4 + Math.random() * 1.1;
+    }
+  }
 
   function sampleSim(st, x, z, out) {
     const ix = Math.max(0.04, Math.min(WORLD_W - 0.04, x));
@@ -1192,6 +1252,15 @@ export function createView(canvas, core) {
       streakSlots[i].age = 10;
       streakSlots[i].mesh.visible = false;
     }
+    for (let i = 0; i < pickupRings.length; i++) {
+      pickupRings[i].on = false;
+      pickupRings[i].age = 0;
+      pickupRings[i].mesh.visible = false;
+    }
+    for (let i = 0; i < pickupSparkSlots.length; i++) {
+      pickupSparkSlots[i].on = false;
+      hidePoint(pickupSparkCloud, i);
+    }
     for (let i = 0; i < dropCloud.n; i++) hidePoint(dropCloud, i);
     touchCloud(wakeCloud);
     touchCloud(dropCloud);
@@ -1484,10 +1553,33 @@ export function createView(canvas, core) {
       mesh.scale.set(highGfx ? 0.62 : 0.31, highGfx ? 3.4 : 1.7, 1);
       mesh.material.opacity = k * Math.min(1, wakeK) * (highGfx ? 0.95 : 0.48);
     }
+    for (let i = 0; i < pickupRings.length; i++) {
+      const r = pickupRings[i];
+      if (!r.on) continue;
+      r.age += step;
+      const k = Math.min(1, r.age / 0.55);
+      r.mesh.position.y = visualWaterY(r.x, r.z, time, st.L) + 0.1;
+      r.mesh.scale.setScalar(0.5 + k * 3.2);
+      if (r.mesh.material) r.mesh.material.opacity = 0.85 * (1 - k);
+      if (k >= 1) { r.on = false; r.mesh.visible = false; }
+    }
+    for (let i = 0; i < pickupSparkSlots.length; i++) {
+      const s = pickupSparkSlots[i];
+      if (!s.on) { hidePoint(pickupSparkCloud, i); continue; }
+      s.age += step;
+      if (s.age > 0.7) { s.on = false; hidePoint(pickupSparkCloud, i); continue; }
+      s.x += s.dx * step;
+      s.z += s.dz * step;
+      s.y += s.dy * step;
+      const kk = 1 - s.age / 0.7;
+      const cy = s.cyan != null ? s.cyan : 1;
+      showPoint(pickupSparkCloud, i, s.x, s.y, s.z, 1, cy, 0.95, 2.2 + kk * 2.4, kk * 0.95);
+    }
     touchCloud(wakeCloud);
     touchCloud(dropCloud);
     touchCloud(smokeCloud);
     touchCloud(sparkCloud);
+    touchCloud(pickupSparkCloud);
   }
 
   function update(st, level, time, dt) {
@@ -2947,7 +3039,8 @@ export function createView(canvas, core) {
     resetFollowBoatTicks: () => { followBoatTicks = 0; return 0; },
     followBoatTicks: () => followBoatTicks,
     smoking: () => !!(boat && boat.userData.smoke && boat.userData.smoke.visible),
-    gfxTier: () => gfxState.tier
+    gfxTier: () => gfxState.tier,
+    pickupBurst: pickupBurst
   };
 }
 
