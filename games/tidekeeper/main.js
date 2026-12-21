@@ -1,6 +1,6 @@
 /* Tidekeeper sailing. sim.js holds the tide plane, scene.js draws the bay,
    sail.js drives the boat, the hold, and the yard. */
-import { createView } from './scene.js?v=tk-armada13';
+import { createView } from './scene.js?v=tk-armada14';
 
 const core = window.TKCore;
 const levels = window.TK_LEVELS;
@@ -12,7 +12,7 @@ const canvas = $('view');
 const view = createView(canvas, core);
 const audio = makeAudio();
 const keys = {};
-const stick = { id: null, ox: 0, oy: 0, x: 0, y: 0, on: false };
+const stick = { id: null, mode: null, ox: 0, oy: 0, x: 0, y: 0, on: false };
 const STICK_R = 48;
 const STICK_DEAD = 0.12;
 let run = null;
@@ -1772,23 +1772,47 @@ refreshEndlessModeLabel();
 showModeMenu();
 
 $('home').addEventListener('click', onHome);
-let surgeId = null;
-function armSurge(e) {
+let surgePointerId = null;
+let surgeTouchId = null;
+function syncSurgeHeld() {
+  surgeHeld = surgePointerId != null || surgeTouchId != null;
+}
+function armSurgePointer(e) {
   if (e && e.cancelable && e.preventDefault) e.preventDefault();
-  surgeHeld = true;
   surgePulse = true;
-  surgeId = e && e.pointerId != null ? e.pointerId : null;
+  if (e && e.pointerId != null) surgePointerId = e.pointerId;
+  syncSurgeHeld();
   audio.unlock();
 }
-function endSurge(e) {
-  if (surgeId != null && e && e.pointerId != null && e.pointerId !== surgeId) return;
-  surgeHeld = false;
-  surgeId = null;
+function armSurgeTouch(e) {
+  if (e.cancelable) e.preventDefault();
+  const t = e.changedTouches[0];
+  if (!t) return;
+  surgeTouchId = t.identifier;
+  surgePulse = true;
+  syncSurgeHeld();
+  audio.unlock();
 }
-$('surge').addEventListener('pointerdown', armSurge);
-$('surge').addEventListener('click', () => { surgePulse = true; audio.unlock(); });
-window.addEventListener('pointerup', endSurge);
-window.addEventListener('pointercancel', endSurge);
+function endSurgePointer(e) {
+  if (surgePointerId != null && e && e.pointerId != null && e.pointerId !== surgePointerId) return;
+  surgePointerId = null;
+  syncSurgeHeld();
+}
+function endSurgeTouch(e) {
+  for (let i = 0; i < e.changedTouches.length; i++) {
+    const t = e.changedTouches[i];
+    if (surgeTouchId != null && t.identifier === surgeTouchId) surgeTouchId = null;
+  }
+  syncSurgeHeld();
+}
+const surgeBtn = $('surge');
+surgeBtn.addEventListener('pointerdown', armSurgePointer);
+surgeBtn.addEventListener('touchstart', armSurgeTouch, { passive: false });
+surgeBtn.addEventListener('click', () => { surgePulse = true; audio.unlock(); });
+window.addEventListener('pointerup', endSurgePointer);
+window.addEventListener('pointercancel', endSurgePointer);
+window.addEventListener('touchend', endSurgeTouch);
+window.addEventListener('touchcancel', endSurgeTouch);
 function flushSave() { if (run && !window.__tkHoldSave) persist(); }
 window.addEventListener('pagehide', flushSave);
 document.addEventListener('visibilitychange', () => {
@@ -1899,45 +1923,102 @@ window.addEventListener('blur', () => { for (const k in keys) keys[k] = false; }
 function uiTarget(e) {
   return e.target && e.target.closest && e.target.closest('button, a, #card, .sheet');
 }
-window.addEventListener('pointerdown', (e) => {
-  audio.unlock();
-  if (stick.on) return;
-  if (modalOpen()) return;
-  if (uiTarget(e)) return;
-  if (e.pointerType === 'mouse') return;
-  if (e.button != null && e.button !== 0) return;
-  stick.id = e.pointerId;
-  stick.ox = e.clientX;
-  stick.oy = e.clientY;
+function uiAtPoint(x, y) {
+  const el = document.elementFromPoint(x, y);
+  return el && el.closest && el.closest('button, a, #card, .sheet, #surge');
+}
+function paintStickKnob(shaped) {
+  $('knob').style.transform = 'translate(' + (shaped.visual.x * 34) + 'px, ' + (shaped.visual.y * 34) + 'px)';
+}
+function beginStick(clientX, clientY, id, mode) {
+  stick.id = id;
+  stick.mode = mode;
+  stick.ox = clientX;
+  stick.oy = clientY;
   stick.x = 0;
   stick.y = 0;
   stick.on = true;
   const joy = $('joy');
-  joy.style.left = e.clientX + 'px';
-  joy.style.top = e.clientY + 'px';
+  joy.style.left = clientX + 'px';
+  joy.style.top = clientY + 'px';
   joy.classList.add('on');
-  $('knob').style.transform = 'translate(0px, 0px)';
+  paintStickKnob(shapeStick(0, 0));
+}
+function moveStick(clientX, clientY) {
+  const shaped = shapeStick((clientX - stick.ox) / STICK_R, (clientY - stick.oy) / STICK_R);
+  stick.x = shaped.x;
+  stick.y = shaped.y;
+  paintStickKnob(shaped);
+}
+function releaseStick() {
+  stick.on = false;
+  stick.id = null;
+  stick.mode = null;
+  stick.x = 0;
+  stick.y = 0;
+  $('joy').classList.remove('on');
+}
+function touchFromList(list, id) {
+  for (let i = 0; i < list.length; i++) {
+    if (list[i].identifier === id) return list[i];
+  }
+  return null;
+}
+const touchOpts = { passive: false };
+function onTouchStart(e) {
+  audio.unlock();
+  if (stick.on) return;
+  if (modalOpen()) return;
+  const t = e.changedTouches[0];
+  if (!t) return;
+  if (uiAtPoint(t.clientX, t.clientY)) return;
+  if (e.cancelable) e.preventDefault();
+  beginStick(t.clientX, t.clientY, t.identifier, 'touch');
+}
+function onTouchMove(e) {
+  if (!stick.on || stick.mode !== 'touch') return;
+  const t = touchFromList(e.changedTouches, stick.id) || touchFromList(e.touches, stick.id);
+  if (!t) return;
+  if (e.cancelable) e.preventDefault();
+  moveStick(t.clientX, t.clientY);
+}
+function onTouchEnd(e) {
+  if (!stick.on || stick.mode !== 'touch') return;
+  for (let i = 0; i < e.changedTouches.length; i++) {
+    if (e.changedTouches[i].identifier === stick.id) {
+      if (e.cancelable) e.preventDefault();
+      releaseStick();
+      return;
+    }
+  }
+}
+window.addEventListener('touchstart', onTouchStart, touchOpts);
+window.addEventListener('touchmove', onTouchMove, touchOpts);
+window.addEventListener('touchend', onTouchEnd, touchOpts);
+window.addEventListener('touchcancel', onTouchEnd, touchOpts);
+window.addEventListener('pointerdown', (e) => {
+  audio.unlock();
+  if (e.pointerType === 'touch') return;
+  if (stick.on) return;
+  if (modalOpen()) return;
+  if (uiTarget(e)) return;
+  if (e.button != null && e.button !== 0) return;
+  beginStick(e.clientX, e.clientY, e.pointerId, 'pointer');
   if (e.target.setPointerCapture) {
     try { e.target.setPointerCapture(e.pointerId); } catch (err) {}
   }
 });
 window.addEventListener('pointermove', (e) => {
-  if (!stick.on || e.pointerId !== stick.id) return;
-  const shaped = shapeStick((e.clientX - stick.ox) / STICK_R, (e.clientY - stick.oy) / STICK_R);
-  stick.x = shaped.x;
-  stick.y = shaped.y;
-  $('knob').style.transform = 'translate(' + (shaped.visual.x * 34) + 'px, ' + (shaped.visual.y * 34) + 'px)';
+  if (!stick.on || stick.mode !== 'pointer' || e.pointerId !== stick.id) return;
+  moveStick(e.clientX, e.clientY);
 });
-function endStick(e) {
-  if (!stick.on || (e && e.pointerId !== stick.id)) return;
-  stick.on = false;
-  stick.id = null;
-  stick.x = 0;
-  stick.y = 0;
-  $('joy').classList.remove('on');
+function endStickPointer(e) {
+  if (!stick.on || stick.mode !== 'pointer') return;
+  if (e && e.pointerId !== stick.id) return;
+  releaseStick();
 }
-window.addEventListener('pointerup', endStick);
-window.addEventListener('pointercancel', endStick);
+window.addEventListener('pointerup', endStickPointer);
+window.addEventListener('pointercancel', endStickPointer);
 window.addEventListener('resize', layout);
 if (window.visualViewport) window.visualViewport.addEventListener('resize', layout);
 document.addEventListener('contextmenu', (e) => e.preventDefault());
@@ -2045,7 +2126,7 @@ function hudAudit() {
 }
 
 window.TK = {
-  version: 'tk-armada13',
+  version: 'tk-armada14',
   gfxTier: () => view.gfxTier(),
   gameMode: () => gameMode,
   startHeist: () => { startHeistMode(); return TK.heist(); },

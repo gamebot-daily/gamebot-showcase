@@ -18,6 +18,105 @@ export async function run({ page, url, assert, screenshot }) {
 
   await page.waitForTimeout(1500);
 
+  const tips = page.locator('#tipsOverlay');
+  if (await tips.isVisible()) {
+    const sail = page.locator('#tipsPrimary');
+    await sail.click({ timeout: 5000 });
+    await tips.waitFor({ state: 'hidden', timeout: 10_000 });
+  }
+
+  const beforeBoat = await page.evaluate(() => {
+    const b = window.TK && window.TK.boat();
+    return b ? { x: b.x, z: b.z } : null;
+  });
+  assert.ok(beforeBoat, 'TK.boat() should be available after Heist starts');
+
+  const touchBase = {
+    x: canvasBox.x + canvasBox.width * 0.35,
+    y: canvasBox.y + canvasBox.height * 0.62,
+  };
+  const touchMoved = await page.evaluate(({ x, y }) => {
+    const canvas = document.querySelector('canvas#view');
+    if (!canvas) return { ok: false, reason: 'no-canvas' };
+    const mkTouch = (clientX, clientY, id) =>
+      new Touch({
+        identifier: id,
+        target: canvas,
+        clientX,
+        clientY,
+        pageX: clientX,
+        pageY: clientY,
+        radiusX: 2.5,
+        radiusY: 2.5,
+        rotationAngle: 0,
+        force: 1,
+      });
+    const fire = (type, touches, changed) => {
+      canvas.dispatchEvent(
+        new TouchEvent(type, {
+          cancelable: true,
+          bubbles: true,
+          touches,
+          targetTouches: touches,
+          changedTouches: changed,
+        }),
+      );
+    };
+    const id = 42;
+    const t0 = mkTouch(x, y, id);
+    fire('touchstart', [t0], [t0]);
+    const joyOn = document.getElementById('joy')?.classList.contains('on');
+    const t1 = mkTouch(x, y - 70, id);
+    fire('touchmove', [t1], [t1]);
+    return { ok: true, joyOn };
+  }, touchBase);
+  assert.ok(touchMoved.ok, touchMoved.reason || 'touch dispatch failed');
+  assert.ok(touchMoved.joyOn, 'virtual joystick should activate on touchstart');
+
+  await page.waitForTimeout(900);
+
+  const afterMove = await page.evaluate(() => {
+    const b = window.TK.boat();
+    const joy = document.getElementById('joy');
+    return {
+      x: b.x,
+      z: b.z,
+      joyOn: joy && joy.classList.contains('on'),
+    };
+  });
+  assert.ok(afterMove.joyOn, 'joystick should stay on during touch drag');
+  const dist =
+    Math.hypot(afterMove.x - beforeBoat.x, afterMove.z - beforeBoat.z);
+  assert.ok(dist > 0.35, `ship should move from touch steering (moved ${dist.toFixed(2)})`);
+
+  await page.evaluate(({ x, y }) => {
+    const canvas = document.querySelector('canvas#view');
+    const mkTouch = (clientX, clientY, id) =>
+      new Touch({
+        identifier: id,
+        target: canvas,
+        clientX,
+        clientY,
+        pageX: clientX,
+        pageY: clientY,
+        radiusX: 2.5,
+        radiusY: 2.5,
+        rotationAngle: 0,
+        force: 1,
+      });
+    const id = 42;
+    const t = mkTouch(x, y - 70, id);
+    canvas.dispatchEvent(
+      new TouchEvent('touchend', {
+        cancelable: true,
+        bubbles: true,
+        touches: [],
+        targetTouches: [],
+        changedTouches: [t],
+      }),
+    );
+  }, touchBase);
+
   const joy = page.locator('#joy');
   if (await joy.isVisible()) {
     const jbox = await joy.boundingBox();
