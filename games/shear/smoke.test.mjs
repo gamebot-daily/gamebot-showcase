@@ -1,7 +1,7 @@
 import { runShearV1 } from '../../tests/shear-v1.mjs';
-import { runShearRegressionSim, runShearRegressionBrowser } from '../../tests/shear-regression.mjs';
+import { runShearRegressionSim, runShearRegressionBrowser } from './tests/shear-regression.mjs';
 
-const GAME_VER = 'shear-2d-3';
+const GAME_VER = 'shear-2d-4';
 
 export async function run({ page, url, assert, screenshot }) {
   const base = url.includes('?') ? url.split('?')[0] : url;

@@ -8,6 +8,8 @@ const GOLD = '#FFD166';
 const HAZ_Y = '#FFB830';
 const HAZ_K = '#141922';
 const CRIM = '#FF3355';
+const AMBER = '#FFB830';
+const EMERALD = '#00FF9D';
 const ROW_H = 56;
 
 export function createRenderer(canvas) {
@@ -26,9 +28,19 @@ export function createRenderer(canvas) {
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   }
 
-  function drawParallax(playTop, playH, scroll) {
+  function drawParallax(playTop, playH, scroll, alarm) {
     ctx.fillStyle = VOID;
     ctx.fillRect(0, playTop, w, playH);
+    const shaftCount = 4;
+    for (let i = 0; i < shaftCount; i++) {
+      const x = ((i + 0.35) / shaftCount) * w;
+      const g = ctx.createLinearGradient(x - 40, playTop, x + 40, playTop + playH);
+      g.addColorStop(0, 'rgba(0, 229, 255, 0)');
+      g.addColorStop(0.4, 'rgba(0, 229, 255, 0.04)');
+      g.addColorStop(1, 'rgba(0, 229, 255, 0)');
+      ctx.fillStyle = g;
+      ctx.fillRect(x - 60, playTop, 120, playH);
+    }
     const gridY = (scroll * 0.35) % 48;
     ctx.strokeStyle = 'rgba(0, 229, 255, 0.08)';
     ctx.lineWidth = 1;
@@ -43,6 +55,12 @@ export function createRenderer(canvas) {
       ctx.moveTo(x, playTop);
       ctx.lineTo(x, playTop + playH);
       ctx.stroke();
+    }
+    if (alarm > 0) {
+      const a = alarm * 0.35;
+      ctx.fillStyle = `rgba(255, 140, 40, ${a})`;
+      ctx.fillRect(0, playTop, 6, playH);
+      ctx.fillRect(w - 6, playTop, 6, playH);
     }
   }
 
@@ -133,7 +151,7 @@ export function createRenderer(canvas) {
     return rows.find((r) => Math.abs(r.y - worldY) < ROW_H * 0.45);
   }
 
-  function drawDeckRow(row, rows, scrollY, playTop, playH, lanes, shearY, shearActive, slideLanes, rowMovable) {
+  function drawDeckRow(row, rows, scrollY, playTop, playH, lanes, shearY, shearActive, slideLanes, rowMovable, anim) {
     const screenY = playTop + row.y + scrollY;
     if (screenY < playTop - ROW_H || screenY > playTop + playH + ROW_H) return;
     const lw = laneW(lanes);
@@ -164,7 +182,61 @@ export function createRenderer(canvas) {
         ctx.fillStyle = VOID;
         ctx.fillRect(x, screenY, lw, ROW_H);
       }
+      if (solid && row.boost?.[lane] && !row.crackedShattered?.[lane]) {
+        drawBoostPad(x + lw * 0.12, screenY + ROW_H * 0.22, lw * 0.76, ROW_H * 0.56, anim);
+      }
+      if (solid && row.cracked?.[lane] && !row.crackedShattered?.[lane]) {
+        drawCrackedOverlay(x + 2, screenY + 2, lw - 4, ROW_H - 4);
+      }
+      if (solid && row.extraction) {
+        drawExtractionTile(x + 1, screenY + 1, lw - 2, ROW_H - 2, anim);
+      }
     }
+  }
+
+  let animCache = 0;
+  function drawBoostPad(x, y, tw, th, anim) {
+    const pulse = 0.75 + Math.sin(anim * 10) * 0.25;
+    ctx.save();
+    ctx.shadowColor = CYAN;
+    ctx.shadowBlur = 14 * pulse;
+    ctx.fillStyle = `rgba(0, 229, 255, ${0.25 * pulse})`;
+    ctx.fillRect(x, y, tw, th);
+    ctx.fillStyle = CYAN;
+    ctx.font = `bold ${Math.floor(th * 0.38)}px system-ui`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('>>>', x + tw / 2, y + th / 2);
+    ctx.restore();
+  }
+
+  function drawCrackedOverlay(x, y, tw, th) {
+    ctx.save();
+    ctx.strokeStyle = `rgba(255, 184, 48, ${0.85})`;
+    ctx.lineWidth = 2;
+    ctx.shadowColor = AMBER;
+    ctx.shadowBlur = 8;
+    ctx.beginPath();
+    ctx.moveTo(x + 4, y + th * 0.3);
+    ctx.lineTo(x + tw * 0.45, y + th * 0.55);
+    ctx.lineTo(x + tw * 0.2, y + th - 6);
+    ctx.moveTo(x + tw * 0.55, y + 5);
+    ctx.lineTo(x + tw - 5, y + th * 0.65);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  function drawExtractionTile(x, y, tw, th, anim) {
+    const pulse = 0.7 + Math.sin(anim * 5) * 0.3;
+    ctx.save();
+    ctx.fillStyle = `rgba(0, 255, 157, ${0.22 * pulse})`;
+    ctx.fillRect(x, y, tw, th);
+    ctx.strokeStyle = EMERALD;
+    ctx.lineWidth = 3;
+    ctx.shadowColor = EMERALD;
+    ctx.shadowBlur = 16;
+    ctx.strokeRect(x + 2, y + 2, tw - 4, th - 4);
+    ctx.restore();
   }
 
   function drawCenterLaneGuide(playTop, playH, shearY, lanes, anim) {
@@ -313,7 +385,25 @@ export function createRenderer(canvas) {
     ctx.restore();
   }
 
+  function drawMissileWarning(m, scrollY, playTop, lanes, shearY) {
+    if (m.warn <= 0) return;
+    const sy = playTop + m.y + scrollY;
+    const x = laneX(m.lane, lanes);
+    const lw = laneW(lanes);
+    ctx.save();
+    ctx.strokeStyle = `rgba(255, 51, 85, ${0.4 + m.warn * 0.5})`;
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(x, playTop);
+    ctx.lineTo(x, sy);
+    ctx.stroke();
+    ctx.fillStyle = CRIM;
+    ctx.fillRect(x - lw * 0.08, sy - 8, lw * 0.16, 16);
+    ctx.restore();
+  }
+
   function drawMissile(m, scrollY, playTop, lanes, shearActive, slideLanes, shearY) {
+    if (m.warn > 0) return;
     const sy = playTop + m.y + scrollY;
     const lane = entityDrawLane(m.lane, sy, shearY, shearActive, slideLanes);
     if (lane < 0 || lane >= lanes) return;
@@ -393,7 +483,8 @@ export function createRenderer(canvas) {
     let i = 0;
     for (const c of callouts) {
       const y = playTop + 80 + i * 32;
-      ctx.fillStyle = c.kind === 'combo' ? GOLD : CYAN;
+      const colors = { combo: GOLD, void: CRIM, boost: CYAN, clutch: GOLD };
+      ctx.fillStyle = colors[c.kind] || CYAN;
       ctx.font = 'bold 15px system-ui';
       ctx.textAlign = 'center';
       ctx.globalAlpha = Math.min(1, c.t);
@@ -403,12 +494,41 @@ export function createRenderer(canvas) {
     }
   }
 
+  function drawParticles(particles) {
+    for (const p of particles) {
+      ctx.globalAlpha = Math.min(1, p.life * 3);
+      ctx.fillStyle = p.color;
+      ctx.fillRect(p.x - 2, p.y - 2, 4, 4);
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  function drawSpeedlines(playTop, playH, boostTimer) {
+    if (boostTimer <= 0) return;
+    ctx.save();
+    ctx.strokeStyle = 'rgba(0, 229, 255, 0.35)';
+    ctx.lineWidth = 2;
+    for (let i = 0; i < 8; i++) {
+      const x = (w * (i + 1)) / 9;
+      ctx.beginPath();
+      ctx.moveTo(x, playTop + 40);
+      ctx.lineTo(x - 18, playTop + playH);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
   function draw(sim, layout) {
     const { playTop, playH, hudH: hh } = layout;
     hudH = hh;
     const st = sim.state;
     const shearY = sim.shearScreenY(playTop, playH);
-    drawParallax(playTop, playH, st.scrollY);
+    animCache = st.runAnim;
+    const kick = st.screenKick || { x: 0, y: 0, t: 0 };
+    ctx.save();
+    if (kick.t > 0) ctx.translate(kick.x * (kick.t / 0.12), kick.y * (kick.t / 0.12));
+    drawParallax(playTop, playH, st.scrollY, st.alarmPulse || 0);
+    drawSpeedlines(playTop, playH, st.boostTimer);
     const lanes = sim.LANES;
     if (st.screen === 'play') {
       drawCenterLaneGuide(playTop, playH, shearY, lanes, st.runAnim);
@@ -426,7 +546,8 @@ export function createRenderer(canvas) {
           shearY,
           false,
           0,
-          false
+          false,
+          st.runAnim
         );
       }
     }
@@ -446,11 +567,16 @@ export function createRenderer(canvas) {
           shearY,
           st.shearActive,
           st.slideLanes,
-          true
+          true,
+          st.runAnim
         );
       }
     }
     ctx.restore();
+    drawParticles(st.particles || []);
+    for (const m of st.missiles) {
+      drawMissileWarning(m, st.scrollY, playTop, lanes, shearY);
+    }
     for (const l of st.lasers) {
       drawLaser(l, st.scrollY, playTop, lanes, st.shearActive, st.slideLanes, shearY);
     }
@@ -466,6 +592,11 @@ export function createRenderer(canvas) {
       drawKael(playTop, playH * 0.72, st.runAnim, st.invuln);
     }
     drawCallouts(st.callouts, playTop);
+    if (st.clutchFlash > 0) {
+      ctx.fillStyle = `rgba(255, 209, 102, ${st.clutchFlash * 0.4})`;
+      ctx.fillRect(0, shearY - 40, w, 80);
+    }
+    ctx.restore();
   }
 
   return { resize, draw, laneX, laneW };

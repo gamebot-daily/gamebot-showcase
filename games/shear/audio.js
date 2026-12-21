@@ -96,8 +96,10 @@ export function createAudio() {
         humNode = null;
       }
     },
-    weldSnap() {
-      tone(48, 0.4, 'sine', 0.38);
+    weldSnap(comboPitch = 0) {
+      const base = 48 + comboPitch * 18;
+      tone(base, 0.4, 'sine', 0.38);
+      tone(base * 2, 0.22, 'sine', 0.14);
       noise(0.1, 0.22);
     },
     coreChime() {
@@ -122,6 +124,27 @@ export function createAudio() {
     },
     downed() {
       tone(180, 0.6, 'sawtooth', 0.15);
+    },
+    boostSurge() {
+      tone(280, 0.15, 'sawtooth', 0.12);
+      tone(420, 0.25, 'sine', 0.14);
+    },
+    crackedShatter() {
+      noise(0.12, 0.2);
+      tone(120, 0.08, 'square', 0.1);
+    },
+    voidKill() {
+      tone(200, 0.2, 'sawtooth', 0.16);
+      tone(400, 0.15, 'sine', 0.12);
+    },
+    clutchShear() {
+      tone(520, 0.18, 'sine', 0.2);
+      tone(780, 0.25, 'sine', 0.14);
+    },
+    victoryFanfare() {
+      tone(523, 0.25, 'sine', 0.14);
+      tone(659, 0.25, 'sine', 0.12);
+      tone(784, 0.4, 'sine', 0.16);
     },
   };
 }

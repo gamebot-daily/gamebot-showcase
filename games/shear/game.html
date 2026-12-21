@@ -6,7 +6,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="theme-color" content="#070B12">
-<meta name="shear-version" content="shear-2d-3">
+<meta name="shear-version" content="shear-2d-4">
 <title>SHEAR</title>
 <link rel="icon" href="data:,">
 <style>
@@ -14,6 +14,7 @@
   --void: #070b12;
   --cyan: #00e5ff;
   --gold: #ffd166;
+  --emerald: #00ff9d;
   --hud-bg: rgba(7, 11, 18, 0.82);
 }
 * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
@@ -37,11 +38,31 @@ canvas#game {
   background: var(--hud-bg);
   border-bottom: 1px solid rgba(0, 229, 255, 0.12);
   pointer-events: auto;
+  flex-wrap: nowrap;
+}
+#hudProgress {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 3px;
+  background: rgba(0, 255, 157, 0.12);
+}
+#hudProgressFill {
+  height: 100%;
+  width: 0%;
+  background: linear-gradient(90deg, #00c97a, var(--emerald));
+  box-shadow: 0 0 8px rgba(0, 255, 157, 0.55);
+  transition: width 0.15s linear;
 }
 #hud[hidden] { display: none !important; }
 #hudScore {
   flex: 1; font-size: 13px; font-weight: 700; letter-spacing: 0.06em;
   font-variant-numeric: tabular-nums;
+}
+#sectorLabel {
+  font-size: 10px; font-weight: 600; color: var(--emerald);
+  letter-spacing: 0.08em; opacity: 0.9;
 }
 #multBadge {
   min-width: 36px; padding: 4px 8px; text-align: center;
@@ -78,13 +99,20 @@ canvas#game {
   box-shadow: 0 20px 50px rgba(0, 0, 0, 0.5);
 }
 .card h1 { font-size: 1.75rem; color: var(--gold); letter-spacing: 0.12em; margin-bottom: 8px; }
+.card h2 { font-size: 1.1rem; color: var(--emerald); letter-spacing: 0.08em; margin-bottom: 6px; }
 .card p { font-size: 0.92rem; color: #8ba0b8; line-height: 1.45; margin-bottom: 16px; }
 .card .best { font-size: 0.85rem; color: var(--cyan); margin-bottom: 12px; }
+.stars { font-size: 2rem; letter-spacing: 0.2em; color: var(--gold); margin: 8px 0 12px; }
+.victory-stats { font-size: 0.88rem; color: #a8bdd4; line-height: 1.6; margin-bottom: 12px; }
 .btn {
   display: block; width: 100%; min-height: 56px; margin-top: 10px;
   border: 1px solid rgba(0, 229, 255, 0.35); border-radius: 12px;
   background: linear-gradient(180deg, #1e4a5a, #0e2830); color: #fff;
   font-size: 1.05rem; font-weight: 700; letter-spacing: 0.06em; cursor: pointer;
+}
+.btn.alt {
+  border-color: rgba(0, 255, 157, 0.35);
+  background: linear-gradient(180deg, #1a4a3a, #0e2820);
 }
 .btn[hidden] { display: none !important; }
 #finalScore { font-size: 1.1rem; color: var(--gold); margin: 8px 0; }
@@ -94,6 +122,7 @@ canvas#game {
 <canvas id="game" aria-label="SHEAR playfield"></canvas>
 <header id="hud" hidden>
   <div id="hudScore">SCORE 00000</div>
+  <div id="sectorLabel" hidden>SECTOR 01</div>
   <div id="multBadge" aria-label="Multiplier">x1</div>
   <div id="shields" aria-label="Suit shields">
     <div class="shield"></div>
@@ -102,19 +131,27 @@ canvas#game {
   </div>
   <button type="button" class="hud-btn" id="btnPause" aria-label="Pause"><svg viewBox="0 0 24 24"><path d="M6 5h4v14H6zm8 0h4v14h-4z"/></svg></button>
   <button type="button" class="hud-btn" id="btnMute" aria-label="Mute" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M3 10v4h4l5 5V5L7 10H3zm13.5 2a4.5 4.5 0 00-2.5-4v8a4.5 4.5 0 002.5-4z"/></svg></button>
+  <div id="hudProgress" aria-hidden="true"><div id="hudProgressFill"></div></div>
 </header>
 
 <div class="overlay" id="overlay">
   <div class="card">
     <h1>SHEAR</h1>
+    <h2 id="overlaySector">Sector 01: Reactor Breach</h2>
     <p id="overlayCue">Swipe &amp; drag left or right to slide the deck</p>
     <p class="best" id="overlayBest" hidden></p>
     <p id="finalScore" hidden></p>
-    <button type="button" class="btn" id="btnStart">PLAY</button>
+    <div id="victoryBlock" hidden>
+      <div class="stars" id="victoryStars" aria-label="Star rating"></div>
+      <div class="victory-stats" id="victoryStats"></div>
+    </div>
+    <button type="button" class="btn" id="btnStart">PLAY SECTOR 01</button>
     <button type="button" class="btn" id="btnRetry" hidden>RETRY</button>
+    <button type="button" class="btn" id="btnReplay" hidden>REPLAY</button>
+    <button type="button" class="btn alt" id="btnEndless" hidden>ENDLESS MODE</button>
   </div>
 </div>
 
-<script type="module" src="main.js?v=shear-2d-3"></script>
+<script type="module" src="main.js?v=shear-2d-4"></script>
 </body>
 </html>
