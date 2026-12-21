@@ -3,21 +3,21 @@
    Throttle picks a target speed. Holding it ramps up; letting go bleeds
    speed on water drag; reverse is a short gentle cap. Low speed still pivots. */
 var TKSail=(function(){
-var ARMADA_MIN_SPEED=9.8;
-var ARMADA_MIN_ACCEL=5.8;
-var ARMADA_MIN_TURN=0.9;
+var ARMADA_MIN_SPEED=12.5;
+var ARMADA_MIN_ACCEL=7.4;
+var ARMADA_MIN_TURN=1.05;
 var ENGINE=[
-  {speed:6.0,accel:3.5,name:'Lug sail'},
-  {speed:7.4,accel:4.3,name:'Gaff sail'},
-  {speed:8.8,accel:5.1,name:'Cutter'},
-  {speed:10.2,accel:6.0,name:'Racer'}
+  {speed:7.7,accel:4.5,name:'Lug sail'},
+  {speed:9.5,accel:5.5,name:'Gaff sail'},
+  {speed:11.2,accel:6.5,name:'Cutter'},
+  {speed:13.0,accel:7.7,name:'Racer'}
 ];
 var HOLDS=[4,7,11,16];
 var DRAFTS=[1.08,0.72,0.46,0.28];
 /* Cargo sits the hull down. Later hold tiers sit each piece deeper. */
 var CARGO_DRAFT=[0.05,0.07,0.10,0.14];
 /* Past the second sail, the rig carries more way and turns wider. */
-var TURN_MUL=[1,1,0.78,0.62];
+var TURN_MUL=[1,1,0.86,0.72];
 var CHAIN=[1,1.25,1.5];
 var CHAIN_WINDOW=6;
 var MARK_S=-0.8;
@@ -614,8 +614,8 @@ function drive(run,input,dt,core){
   var wakeK=run.wakeK||0;
   if(wakeK<0)wakeK=0;
   if(wakeK>1)wakeK=1;
-  var cap=run.maxSp*(boosting?1.22:1)*(1+0.35*wakeK);
-  var accel=run.accel*(boosting?1.45:1)*(1+0.2*wakeK);
+  var cap=run.maxSp*(boosting?1.32:1)*(1+0.35*wakeK);
+  var accel=run.accel*(boosting?1.55:1)*(1+0.2*wakeK);
   var reverseCap=cap*0.34;
   var target,rate;
   if(throttle>0.04){
@@ -642,7 +642,7 @@ function drive(run,input,dt,core){
   var asp=Math.abs(b.sp);
   // Helm stays crisp as speed falls, and a near-stop can still pivot onto the dock.
   // Sails past tier 2 widen that turn (TURN_MUL).
-  var turn=(1.55+0.9*Math.exp(-asp/2.1))*(run.turnMul||1);
+  var turn=(1.78+0.95*Math.exp(-asp/2.1))*(run.turnMul||1);
   b.hd-=steer*turn*dt;
 
   fx=Math.sin(b.hd);fz=Math.cos(b.hd);

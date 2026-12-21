@@ -1,6 +1,6 @@
 /* Tidekeeper sailing. sim.js holds the tide plane, scene.js draws the bay,
    sail.js drives the boat, the hold, and the yard. */
-import { createView } from './scene.js?v=tk-armada14';
+import { createView } from './scene.js?v=tk-armada14b';
 
 const core = window.TKCore;
 const levels = window.TK_LEVELS;
@@ -32,10 +32,35 @@ let pauseView = 'none';
 let tipsFromPause = false;
 let briefOpen = false;
 const SEEN_TIPS_KEY = 'tk_seen_tips';
+const GUIDE_KEY = 'tidekeeper.guide';
+const PLAYER_STEPS = {
+  steer: 'Steer: drag anywhere on screen (or Arrow keys / WASD) to sail.',
+  collect: 'Collect: sail through glowing buoys and salvage to score and power up.',
+  boost: 'Boost & clear: tap Surge to burst through currents; follow the guide to finish.',
+};
+const PLAYER_STEPS_SHORT = [
+  'Drag anywhere to steer (WASD on keyboard).',
+  'Sail through glowing salvage to score.',
+  'Tap Surge for a burst; reach the finish beacon.',
+];
+function loadGuideOn() {
+  try {
+    const raw = localStorage.getItem(GUIDE_KEY);
+    if (raw === '0' || raw === 'false') return false;
+    if (raw === '1' || raw === 'true') return true;
+  } catch (e) {}
+  return true;
+}
 const ENDLESS_BEST_KEY = 'tk_endless_best';
 let seenTipsSession = null;
 let surgeHeld = false;
 let surgePulse = false;
+let guideOn = loadGuideOn();
+let guideSteered = false;
+let guidePickupFlash = 0;
+let pickupComboStep = 0;
+let pickupComboT = 0;
+let lastPickupFxAt = 0;
 let resetArm = 0;
 let resetTimer = 0;
 let bayArm = 0;
@@ -137,7 +162,7 @@ function num(v) {
 }
 
 function turnRate(tier) {
-  return 1.55 * (Sail.TURN_MUL[tier] == null ? 1 : Sail.TURN_MUL[tier]);
+  return 1.78 * (Sail.TURN_MUL[tier] == null ? 1 : Sail.TURN_MUL[tier]);
 }
 function perItem(tier) {
   return Sail.CARGO_DRAFT[tier] == null ? Sail.CARGO_DRAFT[0] : Sail.CARGO_DRAFT[tier];
@@ -354,6 +379,194 @@ function markSeenTips(key) {
   store[key] = 1;
   try { localStorage.setItem(SEEN_TIPS_KEY, JSON.stringify(store)); } catch (e) {}
 }
+function saveGuideOn(on) {
+  try { localStorage.setItem(GUIDE_KEY, on ? '1' : '0'); } catch (e) {}
+}
+function setGuideOn(on) {
+  guideOn = !!on;
+  saveGuideOn(guideOn);
+  paintGuideUi();
+}
+function syncGuideToggleRow() {
+  const btn = $('guideToggle');
+  const heistTools = document.querySelector('#hudSub .tools');
+  const armTools = document.querySelector('#armadaHud .armada-tools');
+  const arm = !!(run && run.armada);
+  const narrow = window.innerWidth < 420;
+  const target = arm && armTools && !narrow ? armTools : heistTools;
+  if (!btn || !target) return;
+  if (arm && narrow) btn.hidden = true;
+  else btn.hidden = false;
+  if (btn.parentElement !== target) target.insertBefore(btn, target.firstChild);
+}
+function paintGuideToggle() {
+  const narrow = window.innerWidth < 420;
+  const label = narrow
+    ? (guideOn ? 'G:ON' : 'G:OFF')
+    : (guideOn ? 'Guide: ON' : 'Guide: OFF');
+  ['guideToggle', 'pauseGuide'].forEach((id) => {
+    const btn = $(id);
+    if (!btn) return;
+    btn.textContent = label;
+    btn.setAttribute('aria-pressed', guideOn ? 'true' : 'false');
+    btn.title = guideOn ? 'Hide coaching hints' : 'Show coaching hints';
+  });
+}
+function paintGuideUi() {
+  paintGuideToggle();
+  const coach = $('guideCoach');
+  const arrow = $('guideArrow');
+  if (!guideOn || !activePlay() || modalOpen() || cardOpen || victoryOpen) {
+    if (coach) coach.hidden = true;
+    if (arrow) arrow.hidden = true;
+    return;
+  }
+  if (coach) {
+    coach.hidden = false;
+    coach.textContent = guideCoachText();
+  }
+  paintGuideArrow();
+}
+function guideObjective() {
+  if (!run) return null;
+  const b = run.st.boats[0];
+  if (run.armada && run.armada.guns) {
+    let gun = null;
+    let gunD = 1e9;
+    const guns = run.armada.guns;
+    for (let i = 0; i < guns.length; i++) {
+      if (!guns[i].alive || guns[i].inactive) continue;
+      const d = Math.hypot(guns[i].x - b.x, guns[i].z - b.y);
+      if (d < gunD) { gunD = d; gun = guns[i]; }
+    }
+    if (gun) return { x: gun.x, z: gun.z, label: 'gunboat' };
+    const beacons = run.armada.beacons || [];
+    for (let i = 0; i < beacons.length; i++) {
+      if (!beacons[i].alive || beacons[i].inactive) continue;
+      return { x: beacons[i].x, z: beacons[i].z, label: 'beacon' };
+    }
+  }
+  let marked = null;
+  let best = null;
+  let bestD = 1e9;
+  for (let i = 0; i < run.loot.length; i++) {
+    const it = run.loot[i];
+    if (!it.alive) continue;
+    if (it.marked) marked = it;
+    const d = Math.hypot(it.x - b.x, it.z - b.y);
+    if (d < bestD) { bestD = d; best = it; }
+  }
+  if (marked) return { x: marked.x, z: marked.z, label: 'wreck' };
+  if (best) return { x: best.x, z: best.z, label: best.kind || 'loot' };
+  if (run.inRing && run.port) return { x: run.port.x, z: run.port.y, label: 'port' };
+  return null;
+}
+function guideCoachText() {
+  if (!run) return PLAYER_STEPS.steer;
+  if (!guideSteered) return 'Drag anywhere to steer';
+  if (guidePickupFlash > 0) return 'Nice! Grab the next one';
+  const b = run.st.boats[0];
+  const sp = Math.hypot(b.vx, b.vy);
+  if (run.shallow > 0.35 && (run.boostCd || 0) <= 0.2) return 'Tap Surge to push through the current';
+  if (run.armada) {
+    const obj = guideObjective();
+    if (obj && obj.label === 'beacon') return 'Sail to the glowing beacon';
+    if (obj && obj.label === 'gunboat') return 'Sail alongside gunboats to sink them';
+    return 'Clear targets before the loop ends';
+  }
+  if (run.inRing && run.hold.length) return 'Head to the finish beacon at Port';
+  const obj = guideObjective();
+  if (obj && obj.label === 'wreck') return 'Sail to the glowing wreck (2× gold)';
+  if (obj) return 'Sail to the glowing salvage';
+  if (sp < 0.5) return 'Drag to pick up speed';
+  return 'Follow the guide arrow';
+}
+function paintGuideArrow() {
+  const arrow = $('guideArrow');
+  if (!arrow) return;
+  if (!guideOn || !activePlay() || modalOpen()) {
+    arrow.hidden = true;
+    return;
+  }
+  const obj = guideObjective();
+  if (!obj) { arrow.hidden = true; return; }
+  const b = run.st.boats[0];
+  const p0 = view.projectPoint(b.x, run.st.L + 0.8, b.y);
+  const p1 = view.projectPoint(obj.x, run.st.L + 0.5, obj.z);
+  if (!p0 || !p1 || p0.behind || p1.behind) { arrow.hidden = true; return; }
+  const dx = p1.x - p0.x;
+  const dy = p1.y - p0.y;
+  const len = Math.hypot(dx, dy);
+  if (len < 28) { arrow.hidden = true; return; }
+  const ang = Math.atan2(dy, dx);
+  const midLen = Math.min(len * 0.42, 72);
+  const cx = p0.x + Math.cos(ang) * midLen;
+  const cy = p0.y + Math.sin(ang) * midLen;
+  arrow.hidden = false;
+  arrow.style.left = cx + 'px';
+  arrow.style.top = cy + 'px';
+  arrow.style.transform = 'translate(-50%, -50%) rotate(' + ang.toFixed(3) + 'rad)';
+}
+function popHudOnPickup() {
+  const pill = $('goldPill');
+  const hold = $('holdPill');
+  if (pill) {
+    pill.classList.remove('hud-pop');
+    void pill.offsetWidth;
+    pill.classList.add('hud-pop');
+  }
+  if (hold) {
+    hold.classList.remove('hud-pop');
+    void hold.offsetWidth;
+    hold.classList.add('hud-pop');
+  }
+}
+function spawnPickupFloater(worldX, worldZ, text, tone) {
+  const y = run.st.L + 0.65;
+  const p = view.projectPoint(worldX, y, worldZ);
+  if (!p || p.behind) return;
+  const layer = $('fx');
+  if (!layer) return;
+  const el = document.createElement('span');
+  el.className = 'floater pickup-floater' + (tone ? ' ' + tone : '');
+  el.textContent = text;
+  el.style.left = p.x + 'px';
+  el.style.top = p.y + 'px';
+  layer.appendChild(el);
+  el.addEventListener('animationend', () => el.remove());
+  setTimeout(() => { if (el.parentNode) el.remove(); }, 1100);
+  const ring = document.createElement('span');
+  ring.className = 'pickup-ring';
+  ring.style.left = p.x + 'px';
+  ring.style.top = p.y + 'px';
+  layer.appendChild(ring);
+  ring.addEventListener('animationend', () => ring.remove());
+}
+function onPickupFeedback(ev) {
+  const x = ev.x != null ? ev.x : (run.st.boats[0] && run.st.boats[0].x);
+  const z = ev.z != null ? ev.z : (run.st.boats[0] && run.st.boats[0].y);
+  if (x == null || z == null) return;
+  view.pickupBurst(x, z, run.st.L + 0.12);
+  popHudOnPickup();
+  const chain = ev.chain || 1;
+  let label = '+' + (ev.value | 0);
+  let tone = '';
+  if (chain > 2.4) { label = 'x' + chain.toFixed(1) + '!'; tone = 'combo'; }
+  else if (chain > 1.35) { label = 'x' + chain.toFixed(1) + '!'; tone = 'combo'; }
+  else if (ev.kind === 'surge') { label = 'SURGE READY!'; tone = 'surge'; }
+  spawnPickupFloater(x, z, label, tone);
+  const now = performance.now();
+  if (now - lastPickupFxAt < 2200) {
+    pickupComboT = 2.4;
+    pickupComboStep = Math.min(8, pickupComboStep + 1);
+  } else {
+    pickupComboStep = 1;
+    pickupComboT = 2.4;
+  }
+  lastPickupFxAt = now;
+  audio.pickupCombo(pickupComboStep);
+  guidePickupFlash = 2.8;
+}
 function tipsStorageKey() {
   if (gameMode === 'heist') return 'heist';
   if (gameMode === 'endless') return 'endless';
@@ -419,38 +632,33 @@ function paintPauseCard() {
   paintPauseMuteRow();
 }
 function paintTipsCard() {
-  const tips = levelTipsData();
   const k = $('tipsKicker');
   if (k) k.textContent = tipsKickerText();
   const title = $('tipsTitle');
   if (title) title.textContent = tipsTitleText();
   const goal = $('tipsGoal');
-  const lv = level();
-  if (goal) goal.textContent = lv.goal || '';
+  if (goal) goal.textContent = PLAYER_STEPS.boost;
   const mechs = $('tipsMechs');
   if (mechs) {
     mechs.innerHTML = '';
-    const list = (tips && tips.mechanics) || [];
-    const tones = ['', 'cream', 'mint'];
-    for (let i = 0; i < list.length; i++) {
+    ['Steer', 'Collect', 'Surge'].forEach((txt, i) => {
       const p = document.createElement('span');
-      p.className = 'tipPill' + (tones[i] ? ' ' + tones[i] : '');
-      p.textContent = list[i];
+      p.className = 'tipPill' + (i === 1 ? ' mint' : i === 2 ? ' cream' : '');
+      p.textContent = txt;
       mechs.appendChild(p);
-    }
+    });
   }
   const ctrl = $('tipsControls');
-  if (ctrl) ctrl.textContent = (tips && tips.controls) || '';
+  if (ctrl) ctrl.textContent = 'Phone: drag to steer · Tap Surge · Guide ON shows live tips';
   const listEl = $('tipsList');
   if (listEl) {
     listEl.innerHTML = '';
-    const bullets = (tips && tips.bullets) || [];
-    for (let i = 0; i < bullets.length; i++) {
+    PLAYER_STEPS_SHORT.forEach((line, i) => {
       const li = document.createElement('li');
       li.innerHTML = '<span class="tipNum">' + (i + 1) + '</span><span></span>';
-      li.lastElementChild.textContent = bullets[i];
+      li.lastElementChild.textContent = line;
       listEl.appendChild(li);
-    }
+    });
   }
 }
 function openUserPause() {
@@ -737,9 +945,9 @@ function handleEvents(events) {
   for (let i = 0; i < events.length; i++) {
     const ev = events[i];
     if (ev.type === 'pop') {
-      audio.chime();
+      onPickupFeedback(ev);
       const tag = (ev.chain > 1 ? (fmtMult(ev.chain) + ' ') : '') + '+' + ev.value + 'g';
-      showToast(tag, 1.6);
+      showToast(tag, 1.2);
       persist();
     } else if (ev.type === 'bank') {
       audio.coins(ev.amount);
@@ -768,6 +976,10 @@ function handleEvents(events) {
       audio.wreckHot();
     } else if (ev.type === 'chain') {
       audio.chainUp();
+      if (run && run.st && run.st.boats[0]) {
+        const b = run.st.boats[0];
+        spawnPickupFloater(b.x, b.y, 'x' + ev.mult.toFixed(1) + '!', 'combo');
+      }
     } else if (ev.type === 'near') {
       audio.near();
     } else if (ev.type === 'cannon') {
@@ -782,8 +994,8 @@ function handleEvents(events) {
       audio.boom();
       showToast(ev.who === 'gun' ? 'Gunboat sunk' : 'Echo halted', 1.6);
     } else if (ev.type === 'treasure') {
-      audio.chime();
-      showToast('Vault treasure', 1.6);
+      onPickupFeedback({ value: ev.value || 100, chain: run.chain || 1, x: ev.x, z: ev.z, kind: 'treasure' });
+      showToast('Vault treasure', 1.2);
     } else if (ev.type === 'victory') {
       openVictory(ev);
     } else if (ev.type === 'waveClear') {
@@ -909,6 +1121,7 @@ function setCombatHudMode() {
   if (aHud) aHud.hidden = !arm || cardOpen || victoryOpen;
   if (main) main.hidden = arm;
   if (sub) sub.hidden = arm;
+  syncGuideToggleRow();
 }
 function paintArmadaHud() {
   const a = run.armada;
@@ -1067,7 +1280,15 @@ function paintHud(dt) {
       if (banner) banner.hidden = true;
     }
   }
+  if (pickupComboT > 0) pickupComboT -= dt || 0.016;
+  if (guidePickupFlash > 0) guidePickupFlash -= dt || 0.016;
+  if (run && (stick.on || inputThrottleActive())) guideSteered = true;
+  paintGuideUi();
   placeNotices();
+}
+function inputThrottleActive() {
+  return !!(keys['w'] || keys['arrowup'] || keys['s'] || keys['arrowdown']
+    || keys['a'] || keys['arrowleft'] || keys['d'] || keys['arrowright']);
 }
 
 let chartCanvas = null;
@@ -1593,27 +1814,19 @@ function onReset() {
 }
 
 function applyModeHint(mode) {
-  const lv = level();
-  const coarse = window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
-  const phone = coarse || window.innerWidth < 900;
-  if (mode === 'armada' || mode === 'endless') {
-    $('hint').textContent = mode === 'endless'
-      ? (phone
-        ? 'Drag to sail. Clear gunboats and beacons to advance waves. Echoes carry over.'
-        : 'WASD to sail. Clear gunboats and beacons to advance waves. Echoes carry over.')
-      : (phone
-        ? 'Drag to sail. Every 20s your route becomes a golden Echo. Sink all gunboats.'
-        : 'WASD to sail. Every 20 seconds your route becomes an Echo. Sink all gunboats.');
+  if (guideOn) {
+    hintOn = false;
+    $('hint').hidden = true;
     return;
   }
-  const heist = !!(lv && lv.heist);
-  $('hint').textContent = heist
-    ? (phone
-      ? 'Drag to sail. Park on the crank buoy, then Next Tide. Your Echo holds the chain while you take the vault.'
-      : 'WASD to sail. Park on the crank buoy, then Next Tide. Your Echo holds the chain while you take the vault.')
-    : (phone
-      ? 'Drag anywhere to sail. Low tide bares the wrecks. High tide opens the reef.'
-      : 'WASD or arrows to sail. Low tide bares the wrecks. High tide opens the north reef.');
+  const coarse = window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
+  const phone = coarse || window.innerWidth < 900;
+  const steer = phone ? PLAYER_STEPS_SHORT[0] : 'WASD / arrows to steer.';
+  if (mode === 'armada' || mode === 'endless') {
+    $('hint').textContent = steer + ' ' + PLAYER_STEPS_SHORT[2];
+    return;
+  }
+  $('hint').textContent = steer + ' ' + PLAYER_STEPS_SHORT[1];
 }
 
 function wireArmadaView(r) {
@@ -1646,6 +1859,8 @@ function bootRun(saved, mode, armadaLevelNum) {
   }
   causewayOpen = null;
   clearToasts();
+  guideSteered = false;
+  guidePickupFlash = 0;
   if (gameMode === 'armada' || gameMode === 'endless') {
     saved = Object.assign({}, saved);
     delete saved.tideT;
@@ -1886,6 +2101,16 @@ function onMuteClick() {
 $('mute').addEventListener('click', onMuteClick);
 const muteArmada = $('muteArmada');
 if (muteArmada) muteArmada.addEventListener('click', onMuteClick);
+function onGuideToggleClick() {
+  audio.tap();
+  setGuideOn(!guideOn);
+  applyModeHint(gameMode);
+}
+['guideToggle', 'pauseGuide'].forEach((id) => {
+  const el = $(id);
+  if (el) el.addEventListener('click', onGuideToggleClick);
+});
+paintGuideToggle();
 const homeArmada = $('homeArmada');
 if (homeArmada) homeArmada.addEventListener('click', onHome);
 paintMute();
@@ -2126,7 +2351,15 @@ function hudAudit() {
 }
 
 window.TK = {
-  version: 'tk-armada14',
+  version: 'tk-armada14b',
+  guideOn: () => guideOn,
+  setGuide: (on) => { setGuideOn(on); return guideOn; },
+  pickupDemo: () => {
+    if (!run) return { ok: false };
+    const b = run.st.boats[0];
+    onPickupFeedback({ value: 100, chain: 2.5, x: b.x + 2, z: b.y + 1.5, kind: 'demo' });
+    return { ok: true, floaters: document.querySelectorAll('.pickup-floater').length };
+  },
   gfxTier: () => view.gfxTier(),
   gameMode: () => gameMode,
   startHeist: () => { startHeistMode(); return TK.heist(); },
@@ -2718,6 +2951,12 @@ function makeAudio() {
       bell(523.25, 0, 0.16, 0.05);
       bell(659.25, 0.06, 0.18, 0.04);
       bell(783.99, 0.12, 0.22, 0.032);
+    },
+    pickupCombo(step) {
+      const s = Math.max(1, step | 0);
+      const base = 587 + Math.min(7, s - 1) * 52;
+      bell(base, 0, 0.11, 0.038 + Math.min(0.02, s * 0.002));
+      if (s > 1) bell(base * 1.26, 0.05, 0.14, 0.028);
     },
     coins(amount) {
       const n = Math.max(2, Math.min(6, Math.round((amount || 20) / 18)));

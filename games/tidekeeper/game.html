@@ -6,7 +6,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="theme-color" content="#1a3c52">
-<meta name="tk-version" content="tk-armada14">
+<meta name="tk-version" content="tk-armada14b">
 <title>Tidekeeper</title>
 <link rel="icon" href="data:,">
 <style>
@@ -118,7 +118,50 @@ canvas#view { position: fixed; inset: 0; width: 100%; height: 100%; display: blo
   letter-spacing: 0.04em; color: #ffd7b0;
 }
 #shallow[hidden] { display: none; }
-.tools { display: flex; gap: 4px; pointer-events: auto; }
+.tools { display: flex; gap: 4px; pointer-events: auto; flex-wrap: wrap; }
+#guideToggle {
+  flex: 0 1 auto; min-height: 44px; max-width: 118px; padding: 0 8px;
+  border-radius: 999px; font-size: 10px; font-weight: 740; letter-spacing: 0.01em;
+  background: rgba(142, 240, 200, 0.22); color: #d8fff0; border: 1px solid rgba(142, 240, 200, 0.45);
+  cursor: pointer; pointer-events: auto;
+}
+#guideToggle[aria-pressed="false"] {
+  background: rgba(255,255,255,0.08); color: var(--muted); border-color: var(--line);
+}
+#guideCoach {
+  position: fixed; z-index: 5; left: 50%; transform: translateX(-50%);
+  bottom: calc(env(safe-area-inset-bottom) + 168px);
+  max-width: min(360px, calc(100% - 100px));
+  padding: 6px 12px; border-radius: 999px; font-size: 12px; font-weight: 700;
+  line-height: 1.25; text-align: center; color: #e8fff6;
+  background: rgba(10, 22, 32, 0.78); border: 1px solid rgba(142, 240, 200, 0.35);
+  pointer-events: none; box-shadow: 0 8px 22px rgba(0,0,0,0.22);
+}
+#guideCoach[hidden], #guideArrow[hidden] { display: none; }
+#guideArrow {
+  position: fixed; z-index: 5; width: 28px; height: 28px; pointer-events: none;
+  color: #9af0d0; filter: drop-shadow(0 2px 6px rgba(0,0,0,0.45));
+}
+#guideArrow svg { width: 100%; height: 100%; display: block; fill: currentColor; }
+#goldPill.hud-pop, #holdPill.hud-pop { animation: hudPop 0.32s ease; }
+@keyframes hudPop {
+  0% { transform: scale(1); }
+  35% { transform: scale(1.08); }
+  100% { transform: scale(1); }
+}
+.pickup-floater.combo { color: #9af0d0; font-size: 20px; }
+.pickup-floater.surge { color: #b7e8ff; font-size: 16px; letter-spacing: 0.04em; }
+.pickup-ring {
+  position: absolute; width: 18px; height: 18px; margin: -9px 0 0 -9px;
+  border-radius: 50%; border: 2px solid rgba(255, 231, 168, 0.9);
+  box-shadow: 0 0 14px rgba(150, 226, 255, 0.75);
+  animation: pickupRing 0.55s ease-out forwards; pointer-events: none;
+}
+@keyframes pickupRing {
+  from { transform: scale(0.4); opacity: 0.95; }
+  to { transform: scale(3.2); opacity: 0; }
+}
+.modeIntro { font-size: 13px; font-weight: 650; color: #d8fff0; line-height: 1.35; margin-bottom: 12px; }
 .tool, #home, #homeArmada, #yard, #close, #reset, .up, .chart, #surge {
   color: var(--ink); font: inherit; font-weight: 680; cursor: pointer; border: 1px solid var(--line);
   min-width: 44px; min-height: 44px;
@@ -511,8 +554,8 @@ body.armada #hudMain, body.armada #hudSub { display: none !important; }
   border-radius: 8px; background: rgba(255, 232, 170, 0.18);
 }
 #armadaLoop {
-  flex: 0 0 auto; min-width: max-content; height: 28px; line-height: 28px;
-  white-space: nowrap; overflow: visible; text-overflow: clip;
+  flex: 1 1 52px; min-width: 0; max-width: 108px; height: 28px; line-height: 28px;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
   font-size: clamp(9px, 2.45vw, 13px); font-weight: 700;
   font-variant-numeric: tabular-nums; letter-spacing: -0.03em;
 }
@@ -532,18 +575,22 @@ body.armada #hudMain, body.armada #hudSub { display: none !important; }
   min-width: 0; text-align: right;
 }
 #armadaGuns {
-  flex: 0 0 auto; white-space: nowrap; height: 28px; line-height: 28px;
+  flex: 0 1 96px; min-width: 0; white-space: nowrap; height: 28px; line-height: 28px;
+  overflow: hidden; text-overflow: ellipsis;
   font-size: clamp(9px, 2.4vw, 12px); font-weight: 700;
   font-variant-numeric: tabular-nums; letter-spacing: -0.03em;
 }
 /* Tide phase rides on the gun line. Keep it one row on a 360px phone. */
 #armadaGuns.tidal { font-size: clamp(11px, 2.05vw, 12px); letter-spacing: -0.05em; }
 @media (max-width: 400px) {
-  #armadaHud { gap: 3px; }
-  #armadaCount { padding: 0 2px; }
-  #armadaLoop { letter-spacing: -0.05em; }
-  #armadaHullHud { min-width: 46px; gap: 3px; }
-  #armadaHullBar { min-width: 22px; }
+  #armadaHud { gap: 2px; }
+  #armadaCount { padding: 0 2px; font-size: 12px; }
+  #armadaLoop { letter-spacing: -0.06em; font-size: 10px; max-width: 96px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #armadaHullHud { min-width: 42px; gap: 2px; }
+  #armadaHullBar { min-width: 20px; }
+  #armadaGuns { font-size: 10px; letter-spacing: -0.05em; max-width: 92px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #guideToggle { max-width: 52px; min-height: 40px; padding: 0 5px; font-size: 9px; }
+  #armadaHud .armada-tools { gap: 2px; }
 }
 #armadaHud .armada-tools { flex: 0 0 auto; margin-left: auto; gap: 4px; }
 #victory[hidden] { display: none; }
@@ -574,7 +621,7 @@ body.armada #hudMain, body.armada #hudSub { display: none !important; }
   <div class="sheet">
     <p class="kicker">Harbor Shallows</p>
     <h2>Tidekeeper</h2>
-    <p>Sea-Chain Heist or Echo Armada — same bay, different fight.</p>
+    <p class="modeIntro">1 Drag to steer · 2 Grab glowing salvage · 3 Surge to boost</p>
     <div class="modeBtns">
       <button id="heistMode" class="modeBtn" type="button">Heist</button>
       <button id="armadaMode" class="modeBtn" type="button">Armada</button>
@@ -631,6 +678,7 @@ body.armada #hudMain, body.armada #hudSub { display: none !important; }
         <i id="markArrow" aria-hidden="true">↑</i>
       </div>
       <div class="tools">
+        <button type="button" id="guideToggle" aria-pressed="true">Guide: ON</button>
         <button class="tool" id="mute" type="button" aria-label="Sound" aria-pressed="false">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 10h3.2L12 6.2v11.6L7.2 14H4v-4z"/><path d="M15.5 9.2a3.6 3.6 0 0 1 0 5.6M17.8 7a6.2 6.2 0 0 1 0 10"/></svg>
         </button>
@@ -672,6 +720,8 @@ body.armada #hudMain, body.armada #hudSub { display: none !important; }
 </button>
 <div id="joy" aria-hidden="true"><div id="knob"></div></div>
 <div id="fx"></div>
+<div id="guideArrow" hidden aria-hidden="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h13l-4.2-4.2 1.4-1.4 6.6 6.6-6.6 6.6-1.4-1.4L17 12H4z"/></svg></div>
+<p id="guideCoach" hidden></p>
 <div id="hurt"></div>
 <div id="toastLane"><p id="toast" class="toast-line" hidden></p></div>
 <p id="echoBanner" hidden>Echo 1</p>
@@ -703,6 +753,10 @@ body.armada #hudMain, body.armada #hudSub { display: none !important; }
       <button id="pauseHow" class="pauseBtn cyan" type="button">How to Play</button>
       <button id="pauseRestart" class="pauseBtn glass" type="button">Restart</button>
       <button id="pauseMenu" class="pauseBtn glass" type="button">Back to Menu</button>
+    </div>
+    <div class="pauseSound">
+      <span>Guide</span>
+      <button id="pauseGuide" type="button">Guide: ON</button>
     </div>
     <div class="pauseSound">
       <span>Sound</span>
@@ -749,14 +803,14 @@ window.addEventListener('error', function (e) {
   b.textContent = 'The bay failed to start. ' + (e.message || '');
 });
 </script>
-<script src="sim.js?v=tk-armada14"></script>
-<script src="levels.js?v=tk-armada14"></script>
-<script src="sail.js?v=tk-armada14"></script>
-<script src="loop.js?v=tk-armada14"></script>
-<script src="armada.js?v=tk-armada14"></script>
+<script src="sim.js?v=tk-armada14b"></script>
+<script src="levels.js?v=tk-armada14b"></script>
+<script src="sail.js?v=tk-armada14b"></script>
+<script src="loop.js?v=tk-armada14b"></script>
+<script src="armada.js?v=tk-armada14b"></script>
 <script type="importmap">
-{ "imports": { "three": "./vendor/three.module.min.js?v=tk-armada14" } }
+{ "imports": { "three": "./vendor/three.module.min.js?v=tk-armada14b" } }
 </script>
-<script type="module" src="main.js?v=tk-armada14"></script>
+<script type="module" src="main.js?v=tk-armada14b"></script>
 </body>
 </html>
