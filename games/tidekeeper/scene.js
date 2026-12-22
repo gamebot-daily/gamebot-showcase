@@ -2020,6 +2020,36 @@ export function createView(canvas, core) {
     for (; n < bits.length; n++) bits[n].visible = false;
   }
 
+  function syncSmokeClouds(pool, list, st, time) {
+    if (!pool || !pool.length) return;
+    const src = list || [];
+    for (let i = 0; i < pool.length; i++) {
+      const slot = pool[i];
+      const item = src[i];
+      if (!item || item.age >= item.life) {
+        slot.group.visible = false;
+        continue;
+      }
+      slot.group.visible = true;
+      const wy = visualWaterY(item.x, item.z, time, st.L);
+      slot.group.position.set(item.x, wy + 0.14, item.z);
+      const u = clamp01(item.age / Math.max(0.1, item.life));
+      const grow = Math.min(1, u / 0.16);
+      const fade = u > 0.72 ? Math.max(0, 1 - (u - 0.72) / 0.28) : 1;
+      const rScale = (item.r || 13.5) / 13.5;
+      slot.ring.scale.setScalar(rScale * (0.45 + 0.55 * grow));
+      slot.ring.material.opacity = 0.42 * fade * (0.85 + Math.sin(time * 4 + i) * 0.15);
+      for (let p = 0; p < slot.puffs.length; p++) {
+        const pf = slot.puffs[p];
+        const ang = pf.baseAng + time * pf.spin;
+        const rad = pf.rad * rScale * (0.4 + 0.6 * grow);
+        pf.sprite.position.set(Math.cos(ang) * rad, pf.y + Math.sin(time * 1.7 + p) * 0.32, Math.sin(ang) * rad);
+        pf.sprite.scale.setScalar(pf.size * rScale * (0.55 + 0.55 * grow));
+        pf.sprite.material.opacity = pf.alpha * fade;
+      }
+    }
+  }
+
   function syncHeist(st, time, dt) {
     const view = st.heistView;
     if (!heistKit) return;
@@ -2028,7 +2058,6 @@ export function createView(canvas, core) {
     gateBlocking = !!view.blocking;
     const hideDecor = !!view.hideDecor;
     heistKit.gate.visible = !hideDecor;
-    heistKit.crank.visible = !hideDecor;
     heistKit.vault.visible = !hideDecor;
     const waterY = st.L;
     const open = hideDecor ? 1 : (view.gateOpen || 0);
@@ -2037,18 +2066,28 @@ export function createView(canvas, core) {
     gate.boom.position.y = boomY;
     gate.boom.rotation.z = -1.25 * open;
     gate.glow.material.opacity = 0.25 + (view.held ? 0.45 : 0.1) + Math.sin(time * 3) * 0.05;
-    const crank = view.crank;
-    heistKit.crank.position.set(crank.x, visualWaterY(crank.x, crank.z, time, st.L) + 0.12, crank.z);
-    const held = !!view.held;
-    heistKit.crank.userData.ring.material.color.setHex(held ? 0xffc56a : 0x9dffce);
-    heistKit.crank.userData.ring.material.opacity = held ? 0.72 : 0.4;
-    const buoy = heistKit.crank.userData.buoy;
-    buoy.position.y = 0.35 + Math.sin(time * 1.8) * 0.08;
+    const viewCranks = (view.cranks && view.cranks.length) ? view.cranks : (view.crank ? [{ x: view.crank.x, z: view.crank.z, r: view.crank.r, held: !!view.held }] : []);
+    const crankMeshes = heistKit.cranks && heistKit.cranks.length ? heistKit.cranks : [heistKit.crank];
+    for (let ci = 0; ci < crankMeshes.length; ci++) {
+      const cm = crankMeshes[ci];
+      const vc = viewCranks[ci];
+      if (hideDecor || !vc) {
+        cm.visible = false;
+        continue;
+      }
+      cm.visible = true;
+      cm.position.set(vc.x, visualWaterY(vc.x, vc.z, time, st.L) + 0.12, vc.z);
+      const cHeld = !!vc.held;
+      cm.userData.ring.material.color.setHex(cHeld ? 0xffc56a : 0x9dffce);
+      cm.userData.ring.material.opacity = cHeld ? 0.76 : 0.42;
+      cm.userData.buoy.position.y = 0.35 + Math.sin(time * 1.8 + ci * 1.4) * 0.08;
+    }
     const vault = view.vault;
     const vy = visualWaterY(vault.x, vault.z, time, st.L);
     heistKit.vault.visible = hideDecor ? false : !vault.taken;
     heistKit.vault.position.set(vault.x, vy + 0.35 + Math.sin(time * 2.2) * 0.12, vault.z);
     heistKit.vault.rotation.y = time * 0.6;
+    syncSmokeClouds(heistKit.smokes, view.smokes, st, time);
     const echoes = view.echoes || [];
     for (let i = 0; i < heistKit.echoes.length; i++) {
       const slot = heistKit.echoes[i];
@@ -3901,6 +3940,39 @@ function makeRamBursts() {
   return { group: group, bits: bits };
 }
 
+function makeSmokeCloud() {
+  const group = new THREE.Group();
+  const ring = new THREE.Mesh(
+    new THREE.RingGeometry(12.85, 13.5, 40),
+    new THREE.MeshBasicMaterial({
+      color: 0xd4eaf7, transparent: true, opacity: 0.4, side: THREE.DoubleSide, depthWrite: false, toneMapped: false
+    })
+  );
+  ring.rotation.x = -Math.PI / 2;
+  ring.renderOrder = 4;
+  group.add(ring);
+  const tex = glowTexture(220, 236, 248);
+  const puffs = [];
+  const specs = [
+    { ang: 0, rad: 0, y: 2.3, size: 17.5, alpha: 0.62, spin: 0.12 },
+    { ang: 0.3, rad: 4.8, y: 2.0, size: 14.5, alpha: 0.52, spin: 0.18 },
+    { ang: 1.9, rad: 5.2, y: 2.5, size: 15.0, alpha: 0.5, spin: -0.15 },
+    { ang: 3.6, rad: 4.6, y: 1.8, size: 14.0, alpha: 0.48, spin: 0.21 },
+    { ang: 5.1, rad: 5.0, y: 2.2, size: 14.2, alpha: 0.5, spin: -0.17 }
+  ];
+  for (let i = 0; i < specs.length; i++) {
+    const sp = specs[i];
+    const sprite = new THREE.Sprite(new THREE.SpriteMaterial({
+      map: tex, transparent: true, depthWrite: false, opacity: sp.alpha
+    }));
+    sprite.renderOrder = 6;
+    group.add(sprite);
+    puffs.push({ sprite: sprite, baseAng: sp.ang, rad: sp.rad, y: sp.y, size: sp.size, alpha: sp.alpha, spin: sp.spin });
+  }
+  group.visible = false;
+  return { group: group, ring: ring, puffs: puffs };
+}
+
 function makeHeistKit(def, st, seat) {
   const group = new THREE.Group();
   const len = Math.max(2, def.gate.x1 - def.gate.x0);
@@ -3923,10 +3995,19 @@ function makeHeistKit(def, st, seat) {
   gate.add(boom, glow);
   towers.forEach((p) => gate.add(p));
   group.add(gate);
-  const crank = makeCrank(def.crank.r);
+  const crankDefs = (def.cranks && def.cranks.length) ? def.cranks : [def.crank];
+  const cranks = crankDefs.map((c) => makeCrank(c.r || 7.2));
+  const crank = cranks[0];
   const vault = makeVault();
-  group.add(crank, vault);
-  const echoSlots = def.maxEchoes || 3;
+  cranks.forEach((cm) => group.add(cm));
+  group.add(vault);
+  const smokes = [];
+  for (let si = 0; si < 6; si++) {
+    const sc = makeSmokeCloud();
+    group.add(sc.group);
+    smokes.push(sc);
+  }
+  const echoSlots = def.maxEchoes || Math.max(3, (def.tides || 4) - 1);
   const echoes = [];
   for (let i = 0; i < echoSlots; i++) {
     const boat = makeBoat('echo');
@@ -4011,7 +4092,7 @@ function makeHeistKit(def, st, seat) {
   const bursts = def.ramUnlocked ? makeRamBursts() : null;
   if (bursts) group.add(bursts.group);
   return {
-    group, gate: { boom, glow }, crank, vault, echoes, guns, gunBars,
+    group, gate: { boom, glow }, crank, cranks, vault, smokes, echoes, guns, gunBars,
     gun: guns[0], gunBar: gunBars[0], balls, splashes, flashes,
     beacons, beaconBars, bursts
   };

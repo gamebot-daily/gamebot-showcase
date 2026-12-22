@@ -6,6 +6,8 @@ var ECHO_HP=78,GUN_HP=72,PLAYER_HP=100,SINK_T=0.72;
 var BROAD_DMG=24,GUN_DMG=16;
 var BROAD_CD=0.82,GUN_CD=1.15,BROAD_DIST=15.5,GUN_DIST=20;
 var BROAD_REACH=1.32,GUN_REACH=1.15;
+var WAKE_LIFE=2.5,WAKE_STEP=1.05,WAKE_SLOTS=128,WAKE_HOLD=1.2,WAKE_EASE=0.4,WAKE_BANK=WAKE_HOLD+WAKE_EASE,WAKE_REACH=1.5;
+var SMOKE_CD=11.0,SMOKE_LIFE=4.5,SMOKE_R=13.5,MAX_SMOKES=6;
 
 function hypot(x,y){return Math.sqrt(x*x+y*y)}
 function clamp(v,a,b){return v<a?a:v>b?b:v}
@@ -37,6 +39,25 @@ function inDisc(x,z,c){
   if(!c)return false;
   var dx=x-c.x,dz=z-c.z;
   return dx*dx+dz*dz<c.r*c.r;
+}
+function cranksOf(layout){
+  if(layout&&layout.cranks&&layout.cranks.length)return layout.cranks;
+  return layout&&layout.crank?[layout.crank]:[];
+}
+function inSmoke(smokes,x,z){
+  if(!smokes||!smokes.length)return false;
+  for(var i=0;i<smokes.length;i++){
+    var s=smokes[i];
+    if(s.age>=s.life)continue;
+    var dx=x-s.x,dz=z-s.z;
+    if(dx*dx+dz*dz<s.r*s.r)return true;
+  }
+  return false;
+}
+function makeWakePool(){
+  var pool=[];
+  for(var i=0;i<WAKE_SLOTS;i++)pool.push({on:false,x:0,z:0,age:0,echo:-1});
+  return pool;
 }
 
 function sampleAt(samples,t){
@@ -83,19 +104,35 @@ function resetCombat(run){
   h.playerSinking=false;
   h.flash=0;
   h.shots=[];
+  h.smokes=[];
+  h.smokeCd=0;
+  h.wakes=makeWakePool();
+  h.wakeCursor=0;
   h.live=h.echoes.map(function(e){
     var s=e.samples[0];
-    return {hp:ECHO_HP,max:ECHO_HP,sunk:false,x:s.x,z:s.z,hd:s.hd||Math.PI,cool:0.15};
+    return {
+      hp:ECHO_HP,max:ECHO_HP,sunk:false,x:s.x,z:s.z,hd:s.hd||Math.PI,
+      cool:0.15,wx:s.x,wz:s.z,smokeIdx:0
+    };
   });
   h.gateOpen=0;
   h.blocking=true;
   h.held=false;
   h.holders=[];
+  var list=cranksOf(h.layout);
+  h.crankStates=list.map(function(c){return {x:c.x,z:c.z,r:c.r,held:false}});
+  h.cranksHeld=0;
+  h.cranksTotal=list.length;
+  run.wakeT=0;
+  run.wakeK=0;
+  run.wakeOn=false;
 }
 
 function makeState(layout){
+  var list=cranksOf(layout);
   return {
     layout:layout,
+    level:layout.levelNum||1,
     tide:1,
     max:layout.tides||4,
     period:layout.period||35,
@@ -103,13 +140,21 @@ function makeState(layout){
     acc:0,
     recording:[],
     recShots:[],
+    recSmokes:[],
     echoes:[],
     live:[],
     shots:[],
+    smokes:[],
+    smokeCd:0,
+    wakes:makeWakePool(),
+    wakeCursor:0,
     gateOpen:0,
     blocking:true,
     held:false,
     holders:[],
+    crankStates:list.map(function(c){return {x:c.x,z:c.z,r:c.r,held:false}}),
+    cranksHeld:0,
+    cranksTotal:list.length,
     treasure:false,
     vaultTaken:false,
     won:false,
@@ -129,14 +174,21 @@ function makeState(layout){
 function writeView(run){
   var h=run.heist;
   if(!h){run.st.heistView=null;return}
+  var b=run.st.boats[0];
+  var veiled=b?inSmoke(h.smokes,b.x,b.y):false;
   run.st.heistView={
     gateOpen:h.gateOpen,
     blocking:h.blocking,
     held:h.held,
     holders:h.holders.slice(),
     crank:h.layout.crank,
+    cranks:(h.crankStates||[]).map(function(c){return {x:c.x,z:c.z,r:c.r,held:!!c.held}}),
+    cranksHeld:h.cranksHeld||0,
+    cranksTotal:h.cranksTotal||1,
     gate:h.layout.gate,
     vault:{x:h.layout.vault.x,z:h.layout.vault.z,r:h.layout.vault.r,taken:!!h.vaultTaken},
+    smokes:(h.smokes||[]).map(function(s){return {x:s.x,z:s.z,r:s.r,age:s.age,life:s.life}}),
+    playerVeiled:veiled,
     echoes:h.echoes.map(function(e,i){
       var live=h.live[i];
       return {
@@ -280,6 +332,91 @@ function settleCraft(run,body,dt,scale){
   TKSail.nudge(run,body,dt,window.TKCore,scale);
 }
 
+function spawnSmoke(run,x,z,who){
+  var h=run.heist;
+  if(!h)return;
+  if(!h.smokes)h.smokes=[];
+  h.smokes.push({x:x,z:z,r:SMOKE_R,age:0,life:SMOKE_LIFE,who:who||'player'});
+  if(h.smokes.length>MAX_SMOKES)h.smokes.shift();
+  run.events.push({type:'smoke',who:who||'player',x:x,z:z});
+}
+function dropSmoke(run){
+  var h=run&&run.heist;
+  if(!h||h.won||h.playerSinking)return {ok:false,reason:'off'};
+  if(h.smokeCd>0.01)return {ok:false,reason:'cd',cd:h.smokeCd};
+  var b=run.st.boats[0];
+  if(!b)return {ok:false,reason:'boat'};
+  var sx=b.x-Math.sin(b.hd)*2.5;
+  var sz=b.y-Math.cos(b.hd)*2.5;
+  h.smokeCd=SMOKE_CD;
+  h.recSmokes.push({t:+h.time.toFixed(3),x:sx,z:sz});
+  spawnSmoke(run,sx,sz,'player');
+  writeView(run);
+  return {ok:true,cd:SMOKE_CD,x:sx,z:sz};
+}
+function tickSmokes(run,dt){
+  var h=run.heist;
+  if(h.smokeCd>0)h.smokeCd=Math.max(0,h.smokeCd-dt);
+  for(var i=h.smokes.length-1;i>=0;i--){
+    h.smokes[i].age+=dt;
+    if(h.smokes[i].age>=h.smokes[i].life)h.smokes.splice(i,1);
+  }
+  for(var ei=0;ei<h.echoes.length;ei++){
+    var e=h.echoes[ei],live=h.live[ei];
+    if(!live||live.sunk||!e.smokes||!e.smokes.length)continue;
+    while(live.smokeIdx<e.smokes.length&&e.smokes[live.smokeIdx].t<=h.time){
+      var sm=e.smokes[live.smokeIdx++];
+      spawnSmoke(run,sm.x,sm.z,'echo'+ei);
+    }
+  }
+}
+function layEchoWakes(run){
+  var h=run.heist;
+  if(!h||!h.wakes)return;
+  for(var i=0;i<h.live.length;i++){
+    var e=h.live[i];
+    if(!e||e.sunk)continue;
+    if(hypot(e.x-e.wx,e.z-e.wz)<WAKE_STEP)continue;
+    var slot=h.wakes[h.wakeCursor];
+    slot.on=true;slot.x=e.x;slot.z=e.z;slot.age=0;slot.echo=i;
+    h.wakeCursor=(h.wakeCursor+1)%WAKE_SLOTS;
+    e.wx=e.x;e.wz=e.z;
+  }
+}
+function wakeBoost(run,dt){
+  if(!run||!run.heist||!(dt>0))return;
+  var h=run.heist;
+  if(!h.wakes)return;
+  var b=run.st.boats[0];
+  var hit=false;
+  var reach=WAKE_REACH*2.8;
+  var r2=reach*reach;
+  for(var i=0;i<h.wakes.length;i++){
+    var w=h.wakes[i];
+    if(!w.on)continue;
+    w.age+=dt;
+    if(w.age>=WAKE_LIFE){w.on=false;continue}
+    if(b&&!h.playerSinking){
+      var dx=b.x-w.x,dz=b.y-w.z;
+      if(dx*dx+dz*dz<=r2)hit=true;
+    }
+  }
+  var prevOn=!!run.wakeOn;
+  if(hit){
+    run.wakeT=WAKE_BANK;
+    run.wakeOn=true;
+    if(!prevOn)run.events.push({type:'wakeBoost'});
+  }else if(run.wakeT>0){
+    run.wakeT=Math.max(0,run.wakeT-dt);
+    run.wakeOn=run.wakeT>0;
+  }else{
+    run.wakeOn=false;
+  }
+  if(run.wakeT<=0)run.wakeK=0;
+  else if(run.wakeT>=WAKE_EASE)run.wakeK=1;
+  else run.wakeK=run.wakeT/WAKE_EASE;
+}
+
 function moveGuns(run,dt){
   var h=run.heist;
   var list=living(run);
@@ -291,6 +428,7 @@ function moveGuns(run,dt){
     if(!g.alive){g.sink+=dt;continue}
     var target=null,best=1e9;
     for(var i=0;i<list.length;i++){
+      if(inSmoke(h.smokes,list[i].x,list[i].z))continue;
       var d=hypot(list[i].x-g.x,list[i].z-g.z);
       if(d<best){best=d;target=list[i]}
     }
@@ -375,19 +513,31 @@ function stepShots(run,dt){
 
 function updateGate(run,dt){
   var h=run.heist;
+  var cranks=cranksOf(h.layout);
   var holders=[];
   var b=run.st.boats[0];
-  if(inDisc(b.x,b.y,h.layout.crank))holders.push('player');
-  for(var i=0;i<h.live.length;i++){
-    var e=h.live[i];
-    if(e.sunk)continue;
-    if(inDisc(e.x,e.z,h.layout.crank))holders.push('echo'+i);
+  var heldCount=0;
+  var states=[];
+  for(var ci=0;ci<cranks.length;ci++){
+    var c=cranks[ci];
+    var cHeld=false;
+    if(inDisc(b.x,b.y,c)){cHeld=true;if(holders.indexOf('player')<0)holders.push('player')}
+    for(var i=0;i<h.live.length;i++){
+      var e=h.live[i];
+      if(e.sunk)continue;
+      if(inDisc(e.x,e.z,c)){cHeld=true;var eid='echo'+i;if(holders.indexOf(eid)<0)holders.push(eid)}
+    }
+    if(cHeld)heldCount++;
+    states.push({x:c.x,z:c.z,r:c.r,held:cHeld});
   }
+  h.crankStates=states;
+  h.cranksHeld=heldCount;
+  h.cranksTotal=cranks.length;
   h.holders=holders;
-  h.held=holders.length>0;
+  h.held=cranks.length>0&&heldCount>=cranks.length;
   var target=h.held?1:0;
   var k=1-Math.exp(-9*dt);
-  h.gateOpen+= (target-h.gateOpen)*k;
+  h.gateOpen+=(target-h.gateOpen)*k;
   if(Math.abs(h.gateOpen-target)<0.012)h.gateOpen=target;
   h.blocking=h.gateOpen<0.55;
 }
@@ -404,8 +554,9 @@ function updateVault(run){
   if(h.treasure&&run.inRing&&!h.won){
     h.won=true;
     h.tidesUsed=h.tide;
-    h.star=h.tide<=2?'gold':h.tide===3?'silver':'bronze';
-    run.events.push({type:'victory',tides:h.tidesUsed,star:h.star});
+    var gold=h.layout.goldTides||2;
+    h.star=h.tide<=gold?'gold':h.tide===gold+1?'silver':'bronze';
+    run.events.push({type:'victory',tides:h.tidesUsed,star:h.star,level:h.level||1});
   }
 }
 
@@ -448,6 +599,8 @@ function post(run,dt){
   if(h.playerFlash>0)h.playerFlash-=dt;
   if(h.shake>0)h.shake-=dt;
   moveEchoes(run);
+  layEchoWakes(run);
+  tickSmokes(run,dt);
   moveGuns(run,dt);
   broadsides(run,dt);
   stepShots(run,dt);
@@ -488,6 +641,7 @@ function finishSink(run){
   h.playerSinking=false;
   h.recording=[];
   h.recShots=[];
+  h.recSmokes=[];
   h.acc=0;
   h.time=0;
   h.lastPing=false;
@@ -508,10 +662,11 @@ function nextTide(run){
     var b=run.st.boats[0];
     h.recording.push({t:0,x:b.x,z:b.y,hd:b.hd,surge:false});
   }
-  h.echoes.push({samples:h.recording.slice(),shots:h.recShots.slice()});
+  h.echoes.push({samples:h.recording.slice(),shots:h.recShots.slice(),smokes:h.recSmokes.slice()});
   h.tide+=1;
   h.recording=[];
   h.recShots=[];
+  h.recSmokes=[];
   h.acc=0;
   h.time=0;
   h.treasure=false;
@@ -530,6 +685,7 @@ function redo(run){
   if(h.won)return {ok:false,reason:'won'};
   h.recording=[];
   h.recShots=[];
+  h.recSmokes=[];
   h.acc=0;
   h.time=0;
   h.lastPing=false;
@@ -615,7 +771,9 @@ function placeEcho(run,index,x,z,hd){
 function snapshot(run){
   var h=run.heist;
   if(!h)return null;
+  var b=run.st.boats[0];
   return {
+    level:h.level||1,
     tide:h.tide,
     max:h.max,
     time:h.time,
@@ -624,20 +782,27 @@ function snapshot(run){
     recording:h.recording.length,
     echoList:h.echoes.map(function(e,i){
       var live=h.live[i];
-      var a=e.samples[0],b=e.samples[e.samples.length-1];
+      var a=e.samples[0],lastS=e.samples[e.samples.length-1];
       return {
         hp:live.hp,max:live.max,sunk:!!live.sunk,
         x:live.x,z:live.z,hd:live.hd,
         samples:e.samples.length,
         shots:e.shots.length,
         x0:a?a.x:0,z0:a?a.z:0,
-        x1:b?b.x:0,z1:b?b.z:0
+        x1:lastS?lastS.x:0,z1:lastS?lastS.z:0
       };
     }),
     gateOpen:h.gateOpen,
     blocking:!!h.blocking,
     held:!!h.held,
     holders:h.holders.slice(),
+    cranks:(h.crankStates||[]).map(function(c){return {x:c.x,z:c.z,r:c.r,held:!!c.held}}),
+    cranksHeld:h.cranksHeld||0,
+    cranksTotal:h.cranksTotal||1,
+    smokes:(h.smokes||[]).length,
+    smokeCd:h.smokeCd||0,
+    smokeMaxCd:SMOKE_CD,
+    playerVeiled:b?inSmoke(h.smokes,b.x,b.y):false,
     guns:h.guns.map(function(g,i){
       return {
         i:i,x:g.x,z:g.z,hd:g.hd,
@@ -662,9 +827,9 @@ function snapshot(run){
 }
 
 return {
-  attach:attach,pre:pre,post:post,
+  attach:attach,pre:pre,post:post,wakeBoost:wakeBoost,dropSmoke:dropSmoke,
   nextTide:nextTide,redo:redo,reset:reset,
   placeGun:placeGun,placeEcho:placeEcho,forceGunboatSink:forceGunboatSink,snapshot:snapshot,
-  ECHO_HP:ECHO_HP,GUN_HP:GUN_HP
+  ECHO_HP:ECHO_HP,GUN_HP:GUN_HP,SMOKE_CD:SMOKE_CD,SMOKE_R:SMOKE_R
 };
 })();

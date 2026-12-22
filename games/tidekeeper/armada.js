@@ -49,10 +49,25 @@ var TKArmada = (function () {
   var RAM_KNOCK = 5.5;
   var RAM_NUDGE = 1.5;
   var RAM_COLLIDE_R = 4.0;
+  var SMOKE_CD = 11.0;
+  var SMOKE_LIFE = 4.5;
+  var SMOKE_R = 13.5;
+  var MAX_SMOKES = 6;
   var ENDLESS_BEST_KEY = 'tk_endless_best';
 
   function hypot(x, y) { return Math.sqrt(x * x + y * y); }
   function clamp(v, a, b) { return v < a ? a : v > b ? b : v; }
+  function inSmoke(smokes, x, z) {
+    if (!smokes || !smokes.length) return false;
+    for (var i = 0; i < smokes.length; i++) {
+      var s = smokes[i];
+      if (s.age >= s.life) continue;
+      var dx = x - s.x;
+      var dz = z - s.z;
+      if (dx * dx + dz * dz < s.r * s.r) return true;
+    }
+    return false;
+  }
 
   function lerpAngle(a, b, u) {
     var d = b - a;
@@ -728,9 +743,12 @@ var TKArmada = (function () {
       time: 0,
       acc: 0,
       recording: [],
+      recSmokes: [],
       echoes: [],
       live: [],
       shots: [],
+      smokes: [],
+      smokeCd: 0,
       guns: guns,
       ramUnlocked: !!(layout && layout.ramUnlocked),
       ramCooldown: 0,
@@ -778,9 +796,12 @@ var TKArmada = (function () {
       time: 0,
       acc: 0,
       recording: [],
+      recSmokes: [],
       echoes: [],
       live: [],
       shots: [],
+      smokes: [],
+      smokeCd: 0,
       guns: guns,
       ramUnlocked: !!(layout && layout.ramUnlocked),
       ramCooldown: 0,
@@ -932,12 +953,14 @@ var TKArmada = (function () {
     a.playerSinking = false;
     normPlayerHp(a);
     a.shots = [];
+    a.smokes = [];
+    a.smokeCd = 0;
     a.live = a.echoes.map(function (e) {
       var s = e.samples[0] || { x: run.port.x, z: run.port.y, hd: Math.PI };
       return {
         hp: ECHO_HP, max: ECHO_HP, sunk: false,
         x: s.x, z: s.z, hd: s.hd || Math.PI,
-        coolP: 0.12, coolS: 0.12
+        coolP: 0.12, coolS: 0.12, smokeIdx: 0
       };
     });
   }
@@ -961,6 +984,7 @@ var TKArmada = (function () {
     var a = run.armada;
     if (!a) { run.st.heistView = null; return; }
     var lay = a.layout;
+    var pb = run.st.boats[0];
     run.st.heistView = {
       armada: true,
       hideDecor: true,
@@ -971,6 +995,10 @@ var TKArmada = (function () {
       crank: lay.crank,
       gate: lay.gate,
       vault: { x: lay.vault.x, z: lay.vault.z, r: lay.vault.r, taken: true },
+      smokes: (a.smokes || []).map(function (s) {
+        return { x: s.x, z: s.z, r: s.r, age: s.age, life: s.life };
+      }),
+      playerVeiled: pb ? inSmoke(a.smokes, pb.x, pb.y) : false,
       echoes: a.echoes.map(function (e, i) {
         var live = a.live[i];
         return {
@@ -1282,6 +1310,7 @@ var TKArmada = (function () {
       var best = 1e9;
       for (var i = 0; i < list.length; i++) {
         if (inSafeZone(run, list[i].x, list[i].z)) continue;
+        if (inSmoke(a.smokes, list[i].x, list[i].z)) continue;
         var d = hypot(list[i].x - g.x, list[i].z - g.z);
         if (d < best) { best = d; target = list[i]; }
       }
@@ -1666,6 +1695,51 @@ var TKArmada = (function () {
     }
   }
 
+  function spawnSmoke(run, x, z, who) {
+    var a = run.armada;
+    if (!a) return;
+    if (!a.smokes) a.smokes = [];
+    a.smokes.push({ x: x, z: z, r: SMOKE_R, age: 0, life: SMOKE_LIFE, who: who || 'player' });
+    if (a.smokes.length > MAX_SMOKES) a.smokes.shift();
+    run.events.push({ type: 'smoke', who: who || 'player', x: x, z: z });
+  }
+
+  function dropSmoke(run) {
+    var a = run && run.armada;
+    if (!a || a.won || a.over || a.playerSinking) return { ok: false, reason: 'off' };
+    if (a.smokeCd > 0.01) return { ok: false, reason: 'cd', cd: a.smokeCd };
+    var b = run.st.boats[0];
+    if (!b) return { ok: false, reason: 'boat' };
+    var sx = b.x - Math.sin(b.hd) * 2.5;
+    var sz = b.y - Math.cos(b.hd) * 2.5;
+    a.smokeCd = SMOKE_CD;
+    if (!a.recSmokes) a.recSmokes = [];
+    a.recSmokes.push({ t: +a.time.toFixed(3), x: sx, z: sz });
+    spawnSmoke(run, sx, sz, 'player');
+    writeView(run);
+    return { ok: true, cd: SMOKE_CD, x: sx, z: sz };
+  }
+
+  function tickSmokes(run, dt) {
+    var a = run.armada;
+    if (!a) return;
+    if (a.smokeCd > 0) a.smokeCd = Math.max(0, a.smokeCd - dt);
+    if (!a.smokes) a.smokes = [];
+    for (var i = a.smokes.length - 1; i >= 0; i--) {
+      a.smokes[i].age += dt;
+      if (a.smokes[i].age >= a.smokes[i].life) a.smokes.splice(i, 1);
+    }
+    for (var ei = 0; ei < a.echoes.length; ei++) {
+      var e = a.echoes[ei];
+      var live = a.live[ei];
+      if (!live || live.sunk || !e.smokes || !e.smokes.length) continue;
+      while (live.smokeIdx < e.smokes.length && e.smokes[live.smokeIdx].t <= a.time) {
+        var sm = e.smokes[live.smokeIdx++];
+        spawnSmoke(run, sm.x, sm.z, 'echo' + ei);
+      }
+    }
+  }
+
   function endLoop(run) {
     var a = run.armada;
     if (!a || a.won || a.over) return { ok: false, reason: a && a.over ? 'over' : 'won' };
@@ -1673,7 +1747,7 @@ var TKArmada = (function () {
       var b = run.st.boats[0];
       a.recording.push({ t: 0, x: b.x, z: b.y, hd: b.hd });
     }
-    a.echoes.push({ samples: a.recording.slice(), shots: [] });
+    a.echoes.push({ samples: a.recording.slice(), shots: [], smokes: (a.recSmokes || []).slice() });
     var cap = (a.layout && a.layout.maxEchoes) || MAX_ECHOES;
     if (a.echoes.length > cap) {
       a.echoes.shift();
@@ -1681,6 +1755,7 @@ var TKArmada = (function () {
     }
     a.loop += 1;
     a.recording = [];
+    a.recSmokes = [];
     a.acc = 0;
     a.time = 0;
     a.spawnFlash = 0.42;
@@ -1745,6 +1820,7 @@ var TKArmada = (function () {
     if (a.shake > 0) a.shake -= dt;
     moveEchoes(run);
     layEchoWakes(run);
+    tickSmokes(run, dt);
     moveGuns(run, dt);
     boostRam(run);
     gunCollision(run);
@@ -1857,6 +1933,7 @@ var TKArmada = (function () {
     var a = run.armada;
     if (!a) return null;
     var mesh = run.gunMeshAudit ? run.gunMeshAudit() : null;
+    var pb = run.st && run.st.boats && run.st.boats[0];
     return {
       level: a.level || 1,
       gunTotal: a.gunTotal || a.guns.length,
@@ -1869,6 +1946,10 @@ var TKArmada = (function () {
       ramHits: a.ramHits || 0,
       ramShieldT: a.ramShieldT || 0,
       ramCooldown: a.ramCooldown || 0,
+      smokes: (a.smokes || []).length,
+      smokeCd: a.smokeCd || 0,
+      smokeMaxCd: SMOKE_CD,
+      playerVeiled: pb ? inSmoke(a.smokes, pb.x, pb.y) : false,
       loop: a.loop,
       time: a.time,
       period: a.period,
@@ -1909,6 +1990,7 @@ var TKArmada = (function () {
     pre: pre,
     post: post,
     wakeBoost: wakeBoost,
+    dropSmoke: dropSmoke,
     endLoop: endLoop,
     forceLoopEnd: forceLoopEnd,
     reset: reset,
@@ -1932,6 +2014,8 @@ var TKArmada = (function () {
     ECHO_HP: ECHO_HP,
     GUN_HP: GUN_HP,
     SAFE_ZONE_R: SAFE_ZONE_R,
-    LOOP_GRACE: LOOP_GRACE
+    LOOP_GRACE: LOOP_GRACE,
+    SMOKE_CD: SMOKE_CD,
+    SMOKE_R: SMOKE_R
   };
 })();

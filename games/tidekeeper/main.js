@@ -1,6 +1,6 @@
 /* Tidekeeper sailing. sim.js holds the tide plane, scene.js draws the bay,
    sail.js drives the boat, the hold, and the yard. */
-import { createView } from './scene.js?v=tk-armada16';
+import { createView } from './scene.js?v=tk-armada17';
 
 const core = window.TKCore;
 const levels = window.TK_LEVELS;
@@ -38,6 +38,9 @@ const SEEN_TIPS_KEY = 'tk_seen_tips';
 const GUIDE_KEY = 'tidekeeper.guide';
 const ARMADA_PROGRESS_KEY = 'tk_armada_progress';
 const HEIST_BEST_KEY = 'tk_heist_best';
+const HEIST_PROGRESS_KEY = 'tk_heist_progress';
+const GAUNTLET_BEST_KEY = 'tk_gauntlet_best';
+const GAUNTLET_STAGES = [1, 3, 8];
 const PLAYER_STEPS = {
   steer: 'Steer: drag anywhere on screen (or Arrow keys / WASD) to sail.',
   collect: 'Collect: sail through glowing buoys and salvage to score and power up.',
@@ -46,7 +49,7 @@ const PLAYER_STEPS = {
 const PLAYER_STEPS_SHORT = [
   'Drag anywhere to steer (WASD on keyboard).',
   'Sail through glowing salvage to score.',
-  'Tap Surge for a burst; reach the finish beacon.',
+  'Tap Surge for a burst; Smoke (E) hides from gunboats.',
 ];
 function loadGuideOn() {
   try {
@@ -75,7 +78,23 @@ let gameMode = '';
 let armadaVictory = false;
 let endlessVictory = false;
 let armadaChart = null;
+let heistChart = null;
+let gauntletActive = false;
+let gauntletStage = 0;
+let gauntletTime = 0;
+let gauntletLoops = 0;
 let causewayOpen = null;
+const HEIST_NAMES = {
+  1: 'Harbor Vault',
+  2: 'Twin-Crank Strait',
+  3: 'Tidewall Vault',
+  4: 'Lantern Run'
+};
+const HEIST_BANNERS = {
+  2: 'Heist 2 · Twin-Crank Strait',
+  3: 'Heist 3 · Tidewall Vault',
+  4: 'Heist 4 · Lantern Run'
+};
 const ARMADA_HEADS = {
   1: 'Bay cleared',
   2: 'Armada victorious',
@@ -121,7 +140,34 @@ const CAUSEWAY_Z = 98;
 function level() {
   if (gameMode === 'endless' && window.TK_ENDLESS_LEVEL) return window.TK_ENDLESS_LEVEL;
   if (armadaChart && (gameMode === 'armada' || gameMode === 'endless')) return armadaChart;
+  if (heistChart && gameMode === 'heist') return heistChart;
   return levels[(run && run.bay) | 0] || levels[0];
+}
+function heistLevels() {
+  return window.TK_HEIST_LEVELS || [levels[0]];
+}
+function currentHeistLevel() {
+  const n = heistChart && heistChart.heist && heistChart.heist.levelNum;
+  const max = heistLevels().length || 1;
+  if (n >= 1 && n <= max) return n | 0;
+  return 1;
+}
+function normalizeHeistLevel(levelNum) {
+  const n = Number(levelNum);
+  const max = heistLevels().length || 1;
+  if (n >= 1 && n <= max) return n | 0;
+  return 1;
+}
+function heistBanner(levelNum) {
+  return HEIST_BANNERS[levelNum] || '';
+}
+function fmtSplit(sec) {
+  const s = Math.max(0, Number(sec) || 0);
+  const mins = Math.floor(s / 60);
+  const rem = s - mins * 60;
+  const whole = Math.floor(rem);
+  const tenths = Math.floor((rem - whole) * 10);
+  return mins + ':' + (whole < 10 ? '0' : '') + whole + '.' + tenths;
 }
 function armadaLevels() {
   return window.TK_ARMADA_LEVELS || levels;
@@ -323,6 +369,7 @@ function onChart(index) {
   run = res.run;
   shownGold = run.gold;
   armadaChart = null;
+  heistChart = null;
   const lv = level();
   run.heist = null;
   run.armada = null;
@@ -356,6 +403,8 @@ function disarmReset() {
 function setPlayChrome(on) {
   $('top').hidden = !on;
   $('surge').hidden = !on;
+  const sm = $('smoke');
+  if (sm) sm.hidden = !on || victoryOpen || !(run && (run.heist || run.armada));
   const loop = $('loopBar');
   if (loop) loop.hidden = !on || victoryOpen || !(run && (run.heist || run.armada));
   if (!on) $('hint').hidden = true;
@@ -467,7 +516,18 @@ function heistGuideObjective() {
   if (!h || !h.layout) return null;
   const lay = h.layout;
   if (h.blocking) {
-    return { x: lay.crank.x, z: lay.crank.z, label: 'crank' };
+    const list = h.crankStates && h.crankStates.length ? h.crankStates : (lay.cranks && lay.cranks.length ? lay.cranks : [lay.crank]);
+    const b = run.st && run.st.boats && run.st.boats[0];
+    let best = null;
+    let bestD = 1e9;
+    for (let i = 0; i < list.length; i++) {
+      const c = list[i];
+      if (!c || c.held) continue;
+      const d = b ? Math.hypot(c.x - b.x, c.z - b.y) : i;
+      if (d < bestD) { bestD = d; best = c; }
+    }
+    const target = best || lay.crank;
+    if (target) return { x: target.x, z: target.z, label: 'crank' };
   }
   if (!h.vaultTaken) {
     return { x: lay.vault.x, z: lay.vault.z, label: 'vault' };
@@ -498,7 +558,7 @@ function nearestArmadaGun(boat) {
   return { x: gun.x, z: gun.z, label: 'gunboat' };
 }
 function nearestEchoWake(boat) {
-  const wakes = run.armada && run.armada.wakes;
+  const wakes = (run.armada && run.armada.wakes) || (run.heist && run.heist.wakes);
   if (!wakes || !boat) return null;
   let best = null;
   let bestD = 1e9;
@@ -556,10 +616,16 @@ function guideCoachText() {
   if (guidePickupFlash > 0) return 'Nice! Grab the next one';
   const b = run.st.boats[0];
   const sp = Math.hypot(b.vx, b.vy);
+  if (run.st && run.st.heistView && run.st.heistView.playerVeiled) {
+    return 'Veiled in smoke — patrol cannons cannot lock onto you!';
+  }
   if (run.shallow > 0.35 && (run.boostCd || 0) <= 0.2) return 'Tap Surge to push through the current';
   if (run.heist && run.heist.layout) {
     const h = run.heist;
     if (h.blocking) {
+      if ((h.cranksTotal || 1) > 1) {
+        return (h.cranksHeld || 0) + '/' + h.cranksTotal + ' cranks held — park an Echo on the other crank!';
+      }
       if (h.held) return 'Hold the crank — sea-chain Gate opening!';
       return 'Park on the crank buoy to open the Gate!';
     }
@@ -605,17 +671,21 @@ function guideCoachText() {
 }
 function modeTipsQuickRef() {
   if (gameMode === 'heist') {
+    const total = (run && run.heist && run.heist.cranksTotal) || 1;
+    const gateTip = total > 1
+      ? 'Twin Cranks: hold all ' + total + ' crank buoys at once using Echoes to drop the Gate.'
+      : 'Gate: park on the crank buoy (or leave an Echo there) to open the sea-chain.';
     return [
-      'Gate: park on the crank buoy (or leave an Echo there) to open the sea-chain.',
-      'Big Prize: sail through the open Gate to the vault chest north.',
-      'Tides: Next Tide banks your route · Surge bursts through shoals · return to Port.',
+      gateTip,
+      'Echo Wakes & Smoke: draft golden Echo trails for +35% speed; tap Smoke (E) to blind gunboats.',
+      'Big Prize: sail through the open Gate to the vault chest north, then return to Port.',
     ];
   }
   if (gameMode === 'armada' || gameMode === 'endless') {
     return [
       'Wakes: cross a fresh golden Echo trail within ~1.5 hull lengths for +35% speed.',
-      'Beacons: heal living gunboats every new loop — broadside them or Surge ram (in a wake).',
-      'Cannons: sail alongside enemies; auto broadside from port and starboard · Surge boosts.',
+      'Smoke Screen (E): drop a stealth cloud that blinds patrol cannons — Echoes replay it too.',
+      'Beacons & Cannons: broadside from flanks or Surge ram (in a wake) to clear the sector.',
     ];
   }
   return PLAYER_STEPS_SHORT.slice();
@@ -707,7 +777,11 @@ function onPickupFeedback(ev) {
   guidePickupFlash = 2.8;
 }
 function tipsStorageKey() {
-  if (gameMode === 'heist') return 'heist';
+  if (gauntletActive) return 'gauntlet';
+  if (gameMode === 'heist') {
+    const n = currentHeistLevel();
+    return n === 1 ? 'heist' : 'heist' + n;
+  }
   if (gameMode === 'endless') return 'endless';
   if (gameMode === 'armada') return 'armada' + currentArmadaLevel();
   return '';
@@ -742,7 +816,8 @@ function paintPauseMuteRow() {
   btn.setAttribute('aria-pressed', muted ? 'true' : 'false');
 }
 function pauseKickerText() {
-  if (gameMode === 'heist') return 'SEA-CHAIN HEIST';
+  if (gauntletActive) return 'SPEEDRUN GAUNTLET · STAGE ' + (gauntletStage + 1) + '/' + GAUNTLET_STAGES.length;
+  if (gameMode === 'heist') return 'HEIST ' + currentHeistLevel() + ' · ' + (HEIST_NAMES[currentHeistLevel()] || 'Harbor Vault').toUpperCase();
   if (gameMode === 'endless') {
     const w = (run && run.armada && run.armada.wave) || 1;
     return 'ENDLESS · WAVE ' + w;
@@ -750,14 +825,16 @@ function pauseKickerText() {
   return 'ECHO ARMADA · LEVEL ' + currentArmadaLevel();
 }
 function tipsKickerText() {
-  if (gameMode === 'heist') return 'SEA-CHAIN HEIST · HOW TO PLAY';
+  if (gauntletActive) return 'SPEEDRUN GAUNTLET · HOW TO PLAY';
+  if (gameMode === 'heist') return 'HEIST ' + currentHeistLevel() + ' · HOW TO PLAY';
   if (gameMode === 'endless') return 'ENDLESS · HOW TO PLAY';
   return 'ECHO ARMADA · HOW TO PLAY';
 }
 function tipsTitleText() {
   const lv = level();
+  if (gauntletActive) return 'Stage ' + (gauntletStage + 1) + '/' + GAUNTLET_STAGES.length + ' · ' + (lv.title || lv.name);
   if (gameMode === 'endless') return 'Endless Reef';
-  if (gameMode === 'heist') return 'Harbor Shallows';
+  if (gameMode === 'heist') return 'H' + currentHeistLevel() + ' · ' + (HEIST_NAMES[currentHeistLevel()] || lv.title || lv.name);
   return 'Level ' + currentArmadaLevel() + ' · ' + (lv.title || lv.name);
 }
 function paintPauseCard() {
@@ -778,10 +855,15 @@ function paintTipsCard() {
   const data = levelTipsData();
   const goal = $('tipsGoal');
   if (goal) {
-    if (gameMode === 'heist') {
-      goal.textContent = 'Open the Gate, grab the Big Prize in the vault, sail home to Port.';
+    if (gauntletActive) {
+      goal.textContent = 'Clear all 3 Armada bays back-to-back as fast as possible — timer runs across stages!';
+    } else if (gameMode === 'heist') {
+      const total = (run && run.heist && run.heist.cranksTotal) || 1;
+      goal.textContent = total > 1
+        ? 'Hold all ' + total + ' cranks at once with Echoes to open the Gate, grab the vault chest, and sail home.'
+        : 'Open the Gate, grab the Big Prize in the vault, sail home to Port.';
     } else if (gameMode === 'armada' || gameMode === 'endless') {
-      goal.textContent = 'Clear gunboats and beacons each loop; ride Echo wakes and use Surge.';
+      goal.textContent = 'Clear gunboats and beacons each loop; ride Echo wakes, drop Smoke, and use Surge.';
     } else {
       goal.textContent = PLAYER_STEPS.boost;
     }
@@ -802,7 +884,7 @@ function paintTipsCard() {
   const ctrl = $('tipsControls');
   if (ctrl) {
     ctrl.textContent = (data && data.controls)
-      || 'Phone: drag to steer · Tap Surge · Guide ON shows live tips';
+      || 'Phone: drag to steer · Tap Surge & Smoke · Guide ON shows live tips';
   }
   const listEl = $('tipsList');
   if (listEl) {
@@ -932,15 +1014,51 @@ function loadHeistBest() {
     return null;
   }
 }
-function recordHeistClear(star, tides) {
-  const prev = loadHeistBest();
+function loadHeistProgress() {
+  let store = {};
+  try {
+    const raw = localStorage.getItem(HEIST_PROGRESS_KEY);
+    const parsed = raw ? JSON.parse(raw) : {};
+    if (parsed && typeof parsed === 'object') store = parsed;
+  } catch (e) {}
+  if (!store['1']) {
+    const legacy = loadHeistBest();
+    if (legacy && legacy.star) store['1'] = { star: legacy.star, tides: legacy.tides || 1 };
+  }
+  return store;
+}
+function recordHeistClear(star, tides, lvNum) {
+  const n = normalizeHeistLevel(lvNum == null ? currentHeistLevel() : lvNum);
+  const store = loadHeistProgress();
+  const key = String(n);
+  const prev = store[key] && typeof store[key] === 'object' ? store[key] : null;
   const prevRank = prev && prev.star ? (STAR_RANK[prev.star] || 0) : 0;
   const nextRank = STAR_RANK[star] || 0;
   const bestStar = nextRank >= prevRank ? (star || 'bronze') : prev.star;
   const bestTides = prev && prev.tides > 0 ? Math.min(prev.tides, tides | 0) : (tides | 0);
+  const rec = { star: bestStar, tides: Math.max(1, bestTides || 1) };
+  store[key] = rec;
   try {
-    localStorage.setItem(HEIST_BEST_KEY, JSON.stringify({ star: bestStar, tides: Math.max(1, bestTides || 1) }));
+    localStorage.setItem(HEIST_PROGRESS_KEY, JSON.stringify(store));
+    if (n === 1) localStorage.setItem(HEIST_BEST_KEY, JSON.stringify(rec));
   } catch (e) {}
+}
+function loadGauntletBest() {
+  try {
+    const raw = localStorage.getItem(GAUNTLET_BEST_KEY);
+    const parsed = raw ? JSON.parse(raw) : null;
+    return parsed && typeof parsed === 'object' && parsed.time > 0 ? parsed : null;
+  } catch (e) {
+    return null;
+  }
+}
+function recordGauntletClear(timeSec, loops) {
+  const t = Math.max(0.1, Number(timeSec) || 0);
+  const prev = loadGauntletBest();
+  const isNewBest = !prev || t < prev.time;
+  const best = isNewBest ? { time: +t.toFixed(2), loops: Math.max(1, loops | 0) } : prev;
+  try { localStorage.setItem(GAUNTLET_BEST_KEY, JSON.stringify(best)); } catch (e) {}
+  return { best: best, newBest: isNewBest };
 }
 function setModeButtonLabel(btn, title, sub, badge) {
   if (!btn) return;
@@ -958,6 +1076,23 @@ function setModeButtonLabel(btn, title, sub, badge) {
   btn.classList.toggle('cleared', !!badge);
 }
 function refreshModeMenuLabels() {
+  const heistProg = loadHeistProgress();
+  const heistIds = [
+    [1, 'heistMode', 'Sea-Chain'],
+    [2, 'heistL2ModeBtn', 'Twin Cranks'],
+    [3, 'heistL3ModeBtn', 'Tidal Wall'],
+    [4, 'heistL4ModeBtn', 'Beacon + 2 Cranks']
+  ];
+  for (let i = 0; i < heistIds.length; i++) {
+    const lvNum = heistIds[i][0];
+    const btn = $(heistIds[i][1]);
+    if (!btn) continue;
+    const rec = heistProg[String(lvNum)];
+    const hBadge = rec && rec.star ? ('★ ' + starName(rec.star).replace(' Star', '')) : '';
+    const name = HEIST_NAMES[lvNum] || ('Heist ' + lvNum);
+    setModeButtonLabel(btn, 'H' + lvNum + ' · ' + name, hBadge ? '' : heistIds[i][2], hBadge);
+    btn.setAttribute('aria-label', 'Heist ' + lvNum + ': ' + name + (hBadge ? ' (' + hBadge + ')' : ''));
+  }
   const progress = loadArmadaProgress();
   const armadaIds = [
     [1, 'armadaMode'],
@@ -979,21 +1114,24 @@ function refreshModeMenuLabels() {
     setModeButtonLabel(btn, 'L' + lvNum + ' · ' + name, '', badge);
     btn.setAttribute('aria-label', 'Armada Level ' + lvNum + ': ' + name + (badge ? ' (' + badge + ')' : ''));
   }
-  const heistBtn = $('heistMode');
-  const heistBest = loadHeistBest();
-  if (heistBtn) {
-    const hBadge = heistBest && heistBest.star ? ('★ ' + starName(heistBest.star).replace(' Star', '')) : '';
-    setModeButtonLabel(heistBtn, 'Heist · Harbor Vault', hBadge ? '' : 'Sea-Chain Puzzle', hBadge);
-  }
   refreshEndlessModeLabel();
+  const gBtn = $('gauntletModeBtn');
+  if (gBtn) {
+    const gBest = loadGauntletBest();
+    const gBadge = gBest ? ('★ ' + fmtSplit(gBest.time)) : '';
+    setModeButtonLabel(gBtn, 'Speedrun Gauntlet', gBadge ? '' : '3-Bay Rush', gBadge);
+    gBtn.setAttribute('aria-label', 'Speedrun Gauntlet' + (gBadge ? ' (Best ' + fmtSplit(gBest.time) + ')' : ''));
+  }
 }
 function refreshEndlessModeLabel() {
   const btn = $('endlessModeBtn');
   if (!btn) return;
   const best = loadEndlessBestScore();
-  btn.textContent = best > 0 ? ('Endless · Best ' + best.toLocaleString()) : 'Endless';
+  setModeButtonLabel(btn, 'Endless Reef', best > 0 ? '' : 'Survival Waves', best > 0 ? ('★ ' + best.toLocaleString()) : '');
+  btn.setAttribute('aria-label', best > 0 ? ('Endless Reef, best score ' + best.toLocaleString()) : 'Endless Reef');
 }
 function backToMenuFromPause() {
+  gauntletActive = false;
   resumePlay();
   paused = false;
   closeVictory();
@@ -1003,6 +1141,11 @@ function backToMenuFromPause() {
 }
 function onPauseRestart() {
   audio.tap();
+  if (gauntletActive) {
+    resumePlay();
+    startGauntletMode();
+    return;
+  }
   const mode = gameMode;
   if (mode === 'endless') {
     resumePlay();
@@ -1282,6 +1425,9 @@ function handleEvents(events) {
     } else if (ev.type === 'armorCrack') {
       audio.armorCrack();
       showToast('Armor cracked!', 1.6);
+    } else if (ev.type === 'smoke') {
+      if (audio.smoke) audio.smoke();
+      if (ev.who === 'player') showToast('Smoke veil!', 1.3);
     }
   }
 }
@@ -1383,7 +1529,10 @@ function paintArmadaHud() {
   const n = a.echoes.length;
   const endless = !!(a.endless || (a.layout && a.layout.endless));
   if (loopEl) {
-    if (endless) {
+    if (gauntletActive) {
+      loopEl.textContent = 'S' + (gauntletStage + 1) + '/' + GAUNTLET_STAGES.length + ' · ' + fmtSplit(gauntletTime);
+      loopEl.title = 'Speedrun Gauntlet · Stage ' + (gauntletStage + 1) + ' of ' + GAUNTLET_STAGES.length + ' · Loop ' + a.loop;
+    } else if (endless) {
       loopEl.textContent = 'Echoes ' + n;
       loopEl.title = 'Loop ' + a.loop + ' · ' + n + (n === 1 ? ' Echo' : ' Echoes');
     } else {
@@ -1442,14 +1591,16 @@ function paintArmadaHud() {
 }
 function tickCauseway() {
   const lv = level();
-  const tidal = !!(run && run.armada && lv && lv.armada && lv.armada.tidal && run.st);
+  const cfg = (run && run.armada && lv && lv.armada && lv.armada.tidal)
+    ? lv.armada
+    : ((run && run.heist && lv && lv.heist && lv.heist.tidal) ? lv.heist : null);
+  const tidal = !!(cfg && run && run.st);
   if (!tidal) {
     causewayOpen = null;
     return;
   }
-  const arm = lv.armada;
-  const probe = (arm && arm.tideProbe) || { x: CAUSEWAY_X, z: CAUSEWAY_Z };
-  const tideToast = (arm && arm.tideToast) || ['Causeway open!', 'Causeway closing'];
+  const probe = cfg.tideProbe || { x: CAUSEWAY_X, z: CAUSEWAY_Z };
+  const tideToast = cfg.tideToast || ['Causeway open!', 'Causeway closing'];
   const open = core.depthAt(run.st, probe.x, probe.z) > (lv.draft || 1.08);
   if (causewayOpen == null) {
     causewayOpen = open;
@@ -1483,6 +1634,28 @@ function paintSurge() {
   ring.style.strokeDashoffset = (circ * (cd / 2.6)).toFixed(2);
   $('surge').classList.toggle('hot', run.boostT > 0);
 }
+function paintSmoke() {
+  const btn = $('smoke');
+  if (!btn) return;
+  const combat = run && (run.heist || run.armada);
+  const menu = $('modeMenu');
+  const show = !!(combat && !cardOpen && !victoryOpen && !(menu && !menu.hidden));
+  btn.hidden = !show;
+  if (!show) return;
+  const maxCd = (run.armada && window.TKArmada && TKArmada.SMOKE_CD)
+    || (run.heist && window.TKLoop && TKLoop.SMOKE_CD)
+    || 11.0;
+  const cd = Math.max(0, combat.smokeCd || 0);
+  const ring = $('smokeRing');
+  if (ring) {
+    const circ = 2 * Math.PI * 21;
+    ring.style.strokeDasharray = circ.toFixed(2);
+    ring.style.strokeDashoffset = (circ * Math.min(1, cd / maxCd)).toFixed(2);
+  }
+  const veiled = !!(run.st && run.st.heistView && run.st.heistView.playerVeiled);
+  btn.classList.toggle('cooling', cd > 0.05);
+  btn.classList.toggle('veiled', veiled);
+}
 
 function paintHud(dt) {
   shownGold += (run.gold - shownGold) * Math.min(1, (dt || 0.016) * 9);
@@ -1503,13 +1676,14 @@ function paintHud(dt) {
   setCombatHudMode();
   if (run.armada) {
     paintArmadaHud();
-    tickCauseway();
   } else {
     paintChain();
     paintMark();
     paintHull();
   }
+  tickCauseway();
   paintSurge();
+  paintSmoke();
   const title = bayTitle();
   if ($('bayName').textContent !== title) $('bayName').textContent = title;
   if ($('bayTitle') && $('bayTitle').textContent !== title) $('bayTitle').textContent = title;
@@ -1642,11 +1816,18 @@ function paintMinimap() {
   if (run.port) dot('port', run.port.x, run.port.y, '#b8ffd8', 6);
   const heist = level().heist;
   if (heist) {
-    dot('crank', heist.crank.x, heist.crank.z, '#8ee7ff', 5.5);
+    const crankList = (run.heist && run.heist.crankStates && run.heist.crankStates.length)
+      ? run.heist.crankStates
+      : (heist.cranks && heist.cranks.length ? heist.cranks : [heist.crank]);
+    for (let i = 0; i < crankList.length; i++) {
+      const c = crankList[i];
+      if (!c) continue;
+      dot(i === 0 ? 'crank' : ('crank' + i), c.x, c.z, c.held ? '#ffd15a' : '#8ee7ff', 5.5);
+    }
     const g = heist.gate;
     const a = pt(Math.min(g.x0, g.x1), g.z);
     const b = pt(Math.max(g.x0, g.x1), g.z);
-    ctx.strokeStyle = '#ffb15a';
+    ctx.strokeStyle = (run.heist && !run.heist.blocking) ? '#8ef0c8' : '#ffb15a';
     ctx.lineWidth = 3;
     ctx.beginPath();
     ctx.moveTo(a[0], a[1]);
@@ -1654,6 +1835,23 @@ function paintMinimap() {
     ctx.stroke();
     marks.push({ id: 'gate', u: (a[0] + b[0]) / 2 / w, v: a[1] / h });
     dot('vault', heist.vault.x, heist.vault.z, '#f0d48a', 6);
+  }
+  const smokes = run.st && run.st.heistView && run.st.heistView.smokes;
+  if (smokes && smokes.length) {
+    for (let i = 0; i < smokes.length; i++) {
+      const sm = smokes[i];
+      const sp = pt(sm.x, sm.z);
+      const sr = Math.max(6, (sm.r / info.w) * (w - pad * 2));
+      ctx.save();
+      ctx.beginPath();
+      ctx.fillStyle = 'rgba(200, 232, 248, 0.28)';
+      ctx.strokeStyle = 'rgba(218, 242, 255, 0.72)';
+      ctx.lineWidth = 1.4;
+      ctx.arc(sp[0], sp[1], sr, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+    }
   }
   const combat = run.heist || run.armada;
   const guns = combat && combat.guns ? combat.guns : [];
@@ -1875,6 +2073,10 @@ function restoreVictoryButtons() {
   if (nextA) {
     nextA.style.order = '';
     nextA.hidden = true;
+    delete nextA.dataset.level;
+    delete nextA.dataset.heistLevel;
+    delete nextA.dataset.gauntletNext;
+    delete nextA.dataset.gauntletMenu;
   }
 }
 function openVictory(info) {
@@ -1882,17 +2084,27 @@ function openVictory(info) {
   restoreVictoryButtons();
   armadaVictory = false;
   victoryOpen = true;
-  recordHeistClear(info && info.star, info && info.tides);
+  const lvNum = currentHeistLevel();
+  recordHeistClear(info && info.star, info && info.tides, lvNum);
   const card = $('victory');
   if (card) card.hidden = false;
-  $('victoryKicker').textContent = 'Harbor Vault';
+  $('victoryKicker').textContent = 'Heist ' + lvNum + ' · ' + (HEIST_NAMES[lvNum] || bayTitle());
   $('victoryHead').textContent = 'The chain is yours';
   $('victoryTides').textContent = 'Tides Used: ' + info.tides;
   $('victoryStar').textContent = starName(info.star);
   $('victoryStar').dataset.star = info.star || '';
   $('victoryStar').hidden = false;
   const nextH = $('nextLevel');
-  if (nextH) nextH.hidden = true;
+  if (nextH) {
+    const maxH = heistLevels().length || 1;
+    if (lvNum < maxH) {
+      nextH.hidden = false;
+      nextH.textContent = 'Next Heist: ' + (HEIST_NAMES[lvNum + 1] || ('Heist ' + (lvNum + 1)));
+      nextH.dataset.heistLevel = String(lvNum + 1);
+    } else {
+      nextH.hidden = true;
+    }
+  }
   setPlayChrome(false);
   const bar = $('loopBar');
   if (bar) bar.hidden = true;
@@ -1949,30 +2161,66 @@ function openArmadaVictory(info) {
   const lvNum = currentArmadaLevel();
   recordArmadaClear(lvNum, info && info.loop);
   const star = $('victoryStar');
-  $('victoryKicker').textContent = 'Echo Armada · Level ' + lvNum;
-  $('victoryHead').textContent = ARMADA_HEADS[lvNum] || ARMADA_HEADS[1];
-  $('victoryTides').textContent = 'Loops: ' + info.loop + ' · Echoes: ' + info.echoes;
-  if (star) {
-    if (lvNum === 2) {
-      star.hidden = false;
-      star.textContent = 'Unlocked: Boost Ramming';
-    } else {
-      star.hidden = true;
-    }
-  }
   const again = $('again');
-  if (again) again.textContent = 'Play Again';
   const nextA = $('nextLevel');
-  if (nextA) {
-    nextA.hidden = false;
-    const max = armadaLevels().length || 1;
-    if (lvNum >= max) {
-      nextA.textContent = 'Back to Level 1';
-      nextA.dataset.level = '1';
+  if (gauntletActive) {
+    gauntletLoops += Math.max(1, (info && info.loop) | 0);
+    const stageNum = gauntletStage + 1;
+    const totalStages = GAUNTLET_STAGES.length;
+    if (stageNum < totalStages) {
+      $('victoryKicker').textContent = 'Speedrun Gauntlet · Stage ' + stageNum + '/' + totalStages;
+      $('victoryHead').textContent = ARMADA_HEADS[lvNum] || 'Stage cleared';
+      $('victoryTides').textContent = 'Split: ' + fmtSplit(gauntletTime) + ' · Loops: ' + gauntletLoops;
+      if (star) star.hidden = true;
+      if (again) again.textContent = 'Restart Gauntlet';
+      if (nextA) {
+        const nextBay = GAUNTLET_STAGES[stageNum];
+        nextA.hidden = false;
+        nextA.textContent = 'Next Stage: ' + (ARMADA_NAMES[nextBay] || ('Level ' + nextBay));
+        nextA.dataset.gauntletNext = '1';
+      }
     } else {
-      const nextName = ARMADA_NEXT[lvNum] || ('Level ' + (lvNum + 1));
-      nextA.textContent = 'Next Level: ' + nextName;
-      nextA.dataset.level = String(lvNum + 1);
+      const rec = recordGauntletClear(gauntletTime, gauntletLoops);
+      $('victoryKicker').textContent = 'Speedrun Gauntlet · 3/3 Clear';
+      $('victoryHead').textContent = 'Gauntlet Complete!';
+      $('victoryTides').textContent = 'Time: ' + fmtSplit(gauntletTime) + ' · Loops: ' + gauntletLoops
+        + (rec.best ? (' · Best: ' + fmtSplit(rec.best.time)) : '');
+      if (star) {
+        star.hidden = !rec.newBest;
+        star.textContent = 'New Record!';
+        star.dataset.star = 'gold';
+      }
+      if (again) again.textContent = 'Run Gauntlet Again';
+      if (nextA) {
+        nextA.hidden = false;
+        nextA.textContent = 'Back to Menu';
+        nextA.dataset.gauntletMenu = '1';
+      }
+    }
+  } else {
+    $('victoryKicker').textContent = 'Echo Armada · Level ' + lvNum;
+    $('victoryHead').textContent = ARMADA_HEADS[lvNum] || ARMADA_HEADS[1];
+    $('victoryTides').textContent = 'Loops: ' + info.loop + ' · Echoes: ' + info.echoes;
+    if (star) {
+      if (lvNum === 2) {
+        star.hidden = false;
+        star.textContent = 'Unlocked: Boost Ramming';
+      } else {
+        star.hidden = true;
+      }
+    }
+    if (again) again.textContent = 'Play Again';
+    if (nextA) {
+      nextA.hidden = false;
+      const max = armadaLevels().length || 1;
+      if (lvNum >= max) {
+        nextA.textContent = 'Back to Level 1';
+        nextA.dataset.level = '1';
+      } else {
+        const nextName = ARMADA_NEXT[lvNum] || ('Level ' + (lvNum + 1));
+        nextA.textContent = 'Next Level: ' + nextName;
+        nextA.dataset.level = String(lvNum + 1);
+      }
     }
   }
   setPlayChrome(false);
@@ -1994,7 +2242,12 @@ function onPlayAgain() {
   audio.unlock();
   audio.tap();
   const wasEndless = endlessVictory;
+  const wasGauntlet = gauntletActive;
   closeVictory();
+  if (wasGauntlet) {
+    startGauntletMode();
+    return;
+  }
   if (wasEndless) {
     startEndlessMode();
     return;
@@ -2011,7 +2264,16 @@ function onPlayAgain() {
 function onNextLevel() {
   audio.unlock();
   audio.tap();
-  if (endlessVictory) {
+  const btn = $('nextLevel');
+  if (btn && btn.dataset.gauntletNext === '1') {
+    gauntletStage = Math.min(GAUNTLET_STAGES.length - 1, gauntletStage + 1);
+    const nextBay = GAUNTLET_STAGES[gauntletStage];
+    startArmadaMode(nextBay, true);
+    showEchoBanner('Gauntlet ' + (gauntletStage + 1) + '/' + GAUNTLET_STAGES.length + ' · ' + (ARMADA_NAMES[nextBay] || ''), 2.4);
+    return;
+  }
+  if (endlessVictory || (btn && btn.dataset.gauntletMenu === '1')) {
+    gauntletActive = false;
     closeVictory();
     disarmBay();
     setPlayChrome(false);
@@ -2019,7 +2281,10 @@ function onNextLevel() {
     refreshModeMenuLabels();
     return;
   }
-  const btn = $('nextLevel');
+  if (btn && btn.dataset.heistLevel) {
+    startHeistMode(normalizeHeistLevel(btn.dataset.heistLevel));
+    return;
+  }
   const raw = btn && btn.dataset.level;
   startArmadaMode(normalizeArmadaLevel(raw));
 }
@@ -2092,22 +2357,34 @@ function wireArmadaView(r) {
   r.gunMeshAudit = () => view.gunMeshAudit(r.st);
 }
 
-function bootRun(saved, mode, armadaLevelNum) {
+function bootRun(saved, mode, levelNum) {
   saved = saved || {};
   gameMode = mode || 'heist';
   let lv;
   if (gameMode === 'endless') {
     lv = window.TK_ENDLESS_LEVEL || levels[0];
     armadaChart = lv;
+    heistChart = null;
   } else if (gameMode === 'armada') {
-    const n = armadaLevelNum == null ? currentArmadaLevel() : normalizeArmadaLevel(armadaLevelNum);
+    const n = levelNum == null ? currentArmadaLevel() : normalizeArmadaLevel(levelNum);
     const charts = armadaLevels();
     lv = charts[n - 1] || charts[0] || levels[0];
     armadaChart = lv;
+    heistChart = null;
   } else {
     armadaChart = null;
-    const bay = Sail.bayIndex(saved);
-    lv = levels[bay] || levels[0];
+    const charts = heistLevels();
+    if (levelNum != null) {
+      const n = normalizeHeistLevel(levelNum);
+      lv = charts[n - 1] || charts[0] || levels[0];
+      heistChart = lv;
+    } else if (heistChart) {
+      lv = heistChart;
+    } else {
+      const bay = Sail.bayIndex(saved);
+      lv = levels[bay] || levels[0];
+      heistChart = lv;
+    }
   }
   causewayOpen = null;
   clearToasts();
@@ -2165,27 +2442,36 @@ function showModeMenu() {
   placeNotices(true);
 }
 
-function startHeistMode() {
+function startHeistMode(levelNum) {
+  gauntletActive = false;
+  const n = normalizeHeistLevel(levelNum == null ? 1 : levelNum);
   const menu = $('modeMenu');
   if (menu) menu.hidden = true;
-  bootRun(loadSave(), 'heist');
+  closeVictory();
+  bootRun(loadSave(), 'heist', n);
   setPlayChrome(true);
+  const startBanner = heistBanner(n);
+  if (startBanner) showEchoBanner(startBanner, 2.2);
   maybeOpenLevelBrief();
 }
 
-function startArmadaMode(levelNum) {
+function startArmadaMode(levelNum, keepGauntlet) {
+  if (!keepGauntlet) gauntletActive = false;
   const n = normalizeArmadaLevel(levelNum);
   const menu = $('modeMenu');
   if (menu) menu.hidden = true;
   closeVictory();
   bootRun(loadSave(), 'armada', n);
   setPlayChrome(true);
-  const startBanner = armadaBanner(n);
-  if (startBanner) showEchoBanner(startBanner, 2.2);
+  if (!keepGauntlet) {
+    const startBanner = armadaBanner(n);
+    if (startBanner) showEchoBanner(startBanner, 2.2);
+  }
   maybeOpenLevelBrief();
 }
 
 function startEndlessMode() {
+  gauntletActive = false;
   const menu = $('modeMenu');
   if (menu) menu.hidden = true;
   closeVictory();
@@ -2193,6 +2479,34 @@ function startEndlessMode() {
   setPlayChrome(true);
   showEchoBanner('Endless Reef', 2.2);
   maybeOpenLevelBrief();
+}
+
+function startGauntletMode() {
+  gauntletActive = true;
+  gauntletStage = 0;
+  gauntletTime = 0;
+  gauntletLoops = 0;
+  const firstBay = GAUNTLET_STAGES[0];
+  startArmadaMode(firstBay, true);
+  showEchoBanner('Gauntlet 1/' + GAUNTLET_STAGES.length + ' · ' + (ARMADA_NAMES[firstBay] || 'Harbor Shallows'), 2.4);
+}
+
+function onSmokeTrigger() {
+  if (!run || victoryOpen || cardOpen || userPaused || modalOpen()) return { ok: false, reason: 'inactive' };
+  audio.unlock();
+  let res = { ok: false, reason: 'none' };
+  if (run.armada && window.TKArmada && TKArmada.dropSmoke) {
+    res = TKArmada.dropSmoke(run);
+  } else if (run.heist && window.TKLoop && TKLoop.dropSmoke) {
+    res = TKLoop.dropSmoke(run);
+  }
+  drainNow();
+  if (res && res.ok) {
+    refreshView();
+  } else if (res && res.reason === 'cd') {
+    audio.tap();
+  }
+  return res;
 }
 
 function frame(now) {
@@ -2214,6 +2528,7 @@ function frame(now) {
     const dt = Math.min(0.05, pending);
     const ev = Sail.step(run, input, dt, core, level());
     for (let i = 0; i < ev.length; i++) events.push(ev[i]);
+    if (gauntletActive && run.armada && !run.armada.won) gauntletTime += dt;
     pending -= dt;
     time += dt;
     guard++;
@@ -2269,6 +2584,20 @@ const surgeBtn = $('surge');
 surgeBtn.addEventListener('pointerdown', armSurgePointer);
 surgeBtn.addEventListener('touchstart', armSurgeTouch, { passive: false });
 surgeBtn.addEventListener('click', () => { surgePulse = true; audio.unlock(); });
+const smokeBtn = $('smoke');
+let lastSmokeTapAt = 0;
+function onSmokeButtonEvent(e) {
+  if (e && e.cancelable && e.preventDefault) e.preventDefault();
+  const now = performance.now();
+  if (now - lastSmokeTapAt < 140) return;
+  lastSmokeTapAt = now;
+  onSmokeTrigger();
+}
+if (smokeBtn) {
+  smokeBtn.addEventListener('pointerdown', onSmokeButtonEvent);
+  smokeBtn.addEventListener('touchstart', onSmokeButtonEvent, { passive: false });
+  smokeBtn.addEventListener('click', onSmokeButtonEvent);
+}
 window.addEventListener('pointerup', endSurgePointer);
 window.addEventListener('pointercancel', endSurgePointer);
 window.addEventListener('touchend', endSurgeTouch);
@@ -2292,6 +2621,9 @@ $('again').addEventListener('click', onPlayAgain);
 const nextLevelBtn = $('nextLevel');
 if (nextLevelBtn) nextLevelBtn.addEventListener('click', onNextLevel);
 const heistModeBtn = $('heistMode');
+const heistL2ModeBtn = $('heistL2ModeBtn');
+const heistL3ModeBtn = $('heistL3ModeBtn');
+const heistL4ModeBtn = $('heistL4ModeBtn');
 const armadaModeBtn = $('armadaMode');
 const armadaL2ModeBtn = $('armadaL2ModeBtn');
 const armadaL3ModeBtn = $('armadaL3ModeBtn');
@@ -2300,7 +2632,10 @@ const armadaL5ModeBtn = $('armadaL5ModeBtn');
 const armadaL6ModeBtn = $('armadaL6ModeBtn');
 const armadaL7ModeBtn = $('armadaL7ModeBtn');
 const armadaL8ModeBtn = $('armadaL8ModeBtn');
-if (heistModeBtn) heistModeBtn.addEventListener('click', () => { audio.unlock(); audio.tap(); startHeistMode(); });
+if (heistModeBtn) heistModeBtn.addEventListener('click', () => { audio.unlock(); audio.tap(); startHeistMode(1); });
+if (heistL2ModeBtn) heistL2ModeBtn.addEventListener('click', () => { audio.unlock(); audio.tap(); startHeistMode(2); });
+if (heistL3ModeBtn) heistL3ModeBtn.addEventListener('click', () => { audio.unlock(); audio.tap(); startHeistMode(3); });
+if (heistL4ModeBtn) heistL4ModeBtn.addEventListener('click', () => { audio.unlock(); audio.tap(); startHeistMode(4); });
 if (armadaModeBtn) armadaModeBtn.addEventListener('click', () => { audio.unlock(); audio.tap(); startArmadaMode(1); });
 if (armadaL2ModeBtn) armadaL2ModeBtn.addEventListener('click', () => { audio.unlock(); audio.tap(); startArmadaMode(2); });
 if (armadaL3ModeBtn) armadaL3ModeBtn.addEventListener('click', () => { audio.unlock(); audio.tap(); startArmadaMode(3); });
@@ -2311,6 +2646,8 @@ if (armadaL7ModeBtn) armadaL7ModeBtn.addEventListener('click', () => { audio.unl
 if (armadaL8ModeBtn) armadaL8ModeBtn.addEventListener('click', () => { audio.unlock(); audio.tap(); startArmadaMode(8); });
 const endlessModeBtn = $('endlessModeBtn');
 if (endlessModeBtn) endlessModeBtn.addEventListener('click', () => { audio.unlock(); audio.tap(); startEndlessMode(); });
+const gauntletModeBtn = $('gauntletModeBtn');
+if (gauntletModeBtn) gauntletModeBtn.addEventListener('click', () => { audio.unlock(); audio.tap(); startGauntletMode(); });
 $('pauseResume').addEventListener('click', () => { audio.tap(); resumePlay(); });
 $('pauseHow').addEventListener('click', () => { audio.tap(); openTipsFromPause(); });
 $('pauseRestart').addEventListener('click', onPauseRestart);
@@ -2384,6 +2721,10 @@ window.addEventListener('keydown', (e) => {
   }
   if (k === 'arrowup' || k === 'arrowdown' || k === 'arrowleft' || k === 'arrowright' || k === ' ') e.preventDefault();
   if (userPaused) return;
+  if ((k === 'e' || k === 'q') && !e.repeat && !modalOpen() && activePlay()) {
+    onSmokeTrigger();
+    return;
+  }
   keys[k] = true;
   audio.unlock();
 });
@@ -2395,7 +2736,7 @@ function uiTarget(e) {
 }
 function uiAtPoint(x, y) {
   const el = document.elementFromPoint(x, y);
-  return el && el.closest && el.closest('button, a, #card, .sheet, #surge');
+  return el && el.closest && el.closest('button, a, #card, .sheet, #surge, #smoke');
 }
 function paintStickKnob(shaped) {
   $('knob').style.transform = 'translate(' + (shaped.visual.x * 34) + 'px, ' + (shaped.visual.y * 34) + 'px)';
@@ -2563,7 +2904,7 @@ function hudLayoutCheck() {
   return { ok: !issues.length, issues: issues, mode: arm ? 'armada' : (run && run.heist ? 'heist' : 'other') };
 }
 function hudAudit() {
-  const ids = ['bayName', 'goldPill', 'holdPill', 'chainPill', 'markHud', 'tideBadge', 'loopBadge', 'hullHud', 'armadaHud', 'armadaLoop', 'mute', 'muteArmada', 'home', 'homeArmada', 'nextTide', 'redoTide', 'resetBay', 'surge', 'yard', 'hint', 'stuck', 'toast', 'echoBanner', 'again', 'close', 'reset', 'minimap'];
+  const ids = ['bayName', 'goldPill', 'holdPill', 'chainPill', 'markHud', 'tideBadge', 'loopBadge', 'hullHud', 'armadaHud', 'armadaLoop', 'mute', 'muteArmada', 'home', 'homeArmada', 'nextTide', 'redoTide', 'resetBay', 'surge', 'smoke', 'yard', 'hint', 'stuck', 'toast', 'echoBanner', 'again', 'close', 'reset', 'minimap'];
   const boxes = [];
   ids.forEach((id) => {
     const el = document.getElementById(id);
@@ -2596,8 +2937,11 @@ function hudAudit() {
 }
 
 window.TK = {
-  version: 'tk-armada16',
+  version: 'tk-armada17',
   armadaProgress: () => loadArmadaProgress(),
+  heistProgress: () => loadHeistProgress(),
+  gauntletBest: () => loadGauntletBest(),
+  gauntletState: () => ({ active: gauntletActive, stage: gauntletStage + 1, total: GAUNTLET_STAGES.length, time: +gauntletTime.toFixed(2), loops: gauntletLoops }),
   guideOn: () => guideOn,
   setGuide: (on) => { setGuideOn(on); return guideOn; },
   guideCoach: () => guideCoachText(),
@@ -2619,9 +2963,11 @@ window.TK = {
   },
   gfxTier: () => view.gfxTier(),
   gameMode: () => gameMode,
-  startHeist: () => { startHeistMode(); return TK.heist(); },
+  startHeist: (levelNum) => { startHeistMode(levelNum); return TK.heist(); },
   startArmada: (levelNum) => { startArmadaMode(levelNum); return TK.armada(); },
   startEndless: () => { startEndlessMode(); return TK.armada(); },
+  startGauntlet: () => { startGauntletMode(); return TK.armada(); },
+  dropSmoke: () => onSmokeTrigger(),
   armada: () => (window.TKArmada ? TKArmada.snapshot(run) : null),
   forceLoopEnd: () => {
     if (!window.TKArmada || !run.armada) return { ok: false };
@@ -3415,6 +3761,28 @@ function makeAudio() {
           ng.connect(bp);
           n.start(t0, 0, Math.min(0.26, noiseBuf.duration));
         }
+      } catch (e) {}
+    },
+    smoke() {
+      unlock();
+      if (!ac || muted || !noiseBuf) return;
+      try {
+        const t0 = ac.currentTime;
+        const n = ac.createBufferSource();
+        n.buffer = noiseBuf;
+        const bp = ac.createBiquadFilter();
+        bp.type = 'bandpass';
+        bp.frequency.setValueAtTime(700, t0);
+        bp.frequency.exponentialRampToValueAtTime(240, t0 + 0.38);
+        bp.Q.value = 0.85;
+        const ng = ac.createGain();
+        ng.gain.setValueAtTime(0.0001, t0);
+        ng.gain.exponentialRampToValueAtTime(0.14, t0 + 0.05);
+        ng.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.39);
+        n.connect(bp);
+        bp.connect(ng);
+        ng.connect(master);
+        n.start(t0, 0, Math.min(0.4, noiseBuf.duration));
       } catch (e) {}
     },
     counts() { return { tide: counts.tide, wreck: counts.wreck, near: counts.near, chain: counts.chain, cannon: counts.cannon, hit: counts.hit, splash: counts.splash, whoosh: counts.whoosh }; }

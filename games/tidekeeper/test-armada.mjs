@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Headless check for Echo Armada (tk-armada16).
+ * Headless check for Echo Armada (tk-armada17).
  * Run: npm run test:armada  (from games/tidekeeper)
  */
 import { createServer } from 'node:http';
@@ -13,7 +13,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.join(__dirname, '../..');
 const GAME = __dirname;
 const PORT = 8765 + (Math.random() * 400 | 0);
-const GAME_VER = 'tk-armada16';
+const GAME_VER = 'tk-armada17';
 const SAVE_KEY = 'tidekeeper.sail1';
 const ARMADA_MIN_SPEED = 9.8;
 const ARMADA_MIN_DIST_20S = 150;
