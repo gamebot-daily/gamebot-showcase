@@ -6,6 +6,7 @@ const root = dirname(fileURLToPath(import.meta.url));
 
 export default defineConfig({
   base: './',
+  publicDir: 'public',
   server: {
     port: 5173,
     open: true
@@ -13,11 +14,11 @@ export default defineConfig({
   build: {
     target: 'es2022',
     outDir: 'dist',
+    emptyOutDir: true,
     sourcemap: false,
     rollupOptions: {
       input: {
-        main: resolve(root, 'index.html'),
-        poseVerify: resolve(root, 'pose-verify.html')
+        main: resolve(root, 'index.html')
       }
     }
   }

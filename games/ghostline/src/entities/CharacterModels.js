@@ -8,15 +8,6 @@ import {
   createEchoMeshProcedural,
   createEnemyMeshProcedural
 } from './MeshFactory.js';
-import {
-  setupSoldierRig,
-  updateSoldierProcedural,
-  measureSoldierArmRaise,
-  measureSoldierArmSpread,
-  measureSoldierUpright
-} from './SoldierProceduralAnim.js';
-
-export { measureSoldierArmRaise, measureSoldierArmSpread, measureSoldierUpright };
 
 const MODEL_URLS = {
   runner: './models/fixed_runner.glb',
@@ -26,6 +17,9 @@ const MODEL_URLS = {
   wire_cutter: './models/fixed_wire_cutter.glb',
   boss: './models/fixed_archon_boss.glb'
 };
+
+/** Rigged Quaternius characters: shared 24-clip set, mixer-driven like wire_cutter. */
+const QUATERNIUS_KEYS = new Set(['runner', 'echo', 'guard', 'enforcer', 'wire_cutter']);
 
 const ENEMY_TYPE_TO_MODEL = {
   striker: 'guard',
@@ -93,6 +87,12 @@ function cloneTemplate(key) {
   return { root, gltf: tpl, model };
 }
 
+function estimateVisorY(model) {
+  model.updateMatrixWorld(true);
+  const box = new THREE.Box3().setFromObject(model);
+  return box.min.y + (box.max.y - box.min.y) * 0.86;
+}
+
 function boostReadabilityMaterials(object, accentHex, emissiveBoost = 1.35) {
   const accent = new THREE.Color(accentHex);
   object.traverse((o) => {
@@ -101,32 +101,32 @@ function boostReadabilityMaterials(object, accentHex, emissiveBoost = 1.35) {
     for (const m of mats) {
       if (m.color) {
         const base = m.color.clone();
-        base.lerp(new THREE.Color(0xc8d4e4), 0.42);
-        base.lerp(accent, 0.1);
-        base.multiplyScalar(1.82);
+        base.lerp(new THREE.Color(0xc8d4e4), 0.38);
+        base.lerp(accent, 0.08);
+        base.multiplyScalar(1.72);
         m.color.copy(base);
       }
       if (m.emissive) {
         m.emissive = m.emissive.clone?.() || m.emissive;
         m.emissive.copy(accent);
-        m.emissiveIntensity = Math.min(emissiveBoost, 1.35);
+        m.emissiveIntensity = Math.min(emissiveBoost, 1.28);
       }
       if (typeof m.metalness === 'number') m.metalness = Math.min(m.metalness, 0.38);
-      if (typeof m.roughness === 'number') m.roughness = Math.max(m.roughness, 0.48);
+      if (typeof m.roughness === 'number') m.roughness = Math.max(m.roughness, 0.46);
     }
   });
 }
 
-function addTypeAccent(root, accentHex, y = 1.38, spriteScale = 4.2, opacity = 0.78) {
+function addTypeAccent(root, accentHex, y, spriteScale = 4.2, opacity = 0.78) {
   const visor = new THREE.Mesh(
-    new THREE.BoxGeometry(0.42, 0.1, 0.18),
+    new THREE.BoxGeometry(0.38, 0.08, 0.16),
     new THREE.MeshBasicMaterial({ color: accentHex })
   );
-  visor.position.set(0, y, 0.32);
+  visor.position.set(0, y, 0.28);
   visor.name = 'typeVisorAccent';
   root.add(visor);
   const glow = createGlowSprite(accentHex, spriteScale, opacity);
-  glow.position.y = y - 0.05;
+  glow.position.y = y - 0.06;
   glow.name = 'typeChestGlow';
   root.add(glow);
 }
@@ -224,11 +224,12 @@ function playCharacterClip(meta, clip, { loop = true, fade = 0.14 } = {}) {
   meta.animAction = next;
 }
 
-function setupWireCutterAnimation(model, gltf, meta) {
+function setupQuaterniusAnimation(model, gltf, meta) {
   if (!gltf.animations?.length) return;
   meta.mixer = new THREE.AnimationMixer(model);
   meta.animClips = indexAnimationClips(gltf);
   meta.animState = 'idle';
+  meta.deathPlaying = false;
   const idle =
     findClip(meta.animClips, /\|Idle$/) ||
     findClip(meta.animClips, /Idle/) ||
@@ -236,10 +237,31 @@ function setupWireCutterAnimation(model, gltf, meta) {
   playCharacterClip(meta, idle);
 }
 
-function updateWireCutterAnimation(meta, dt, { moving = false, speed = 0 } = {}) {
+function updateQuaterniusAnimation(meta, dt, { moving = false, speed = 0, hit = false, dying = false } = {}) {
   if (!meta.mixer) return;
+
+  if (dying && !meta.deathPlaying) {
+    meta.deathPlaying = true;
+    const death = findClip(meta.animClips, /\|Death$/);
+    if (death) {
+      playCharacterClip(meta, death, { loop: false, fade: 0.1 });
+      meta.animState = 'death';
+    }
+  }
+  if (meta.deathPlaying) {
+    meta.mixer.update(dt);
+    return;
+  }
+
+  if (hit || meta.pendingHit) {
+    meta.pendingHit = false;
+    const hitClip =
+      findClip(meta.animClips, /\|HitRecieve$/) || findClip(meta.animClips, /\|HitRecieve_2$/);
+    if (hitClip) playCharacterClip(meta, hitClip, { loop: false, fade: 0.08 });
+  }
+
   const want = moving && speed > 1 ? 'run' : 'idle';
-  if (want !== meta.animState) {
+  if (want !== meta.animState && meta.animState !== 'death') {
     const clip =
       want === 'run'
         ? findClip(meta.animClips, /\|Run$/) || findClip(meta.animClips, /\|Walk$/)
@@ -249,6 +271,7 @@ function updateWireCutterAnimation(meta, dt, { moving = false, speed = 0 } = {})
       meta.animState = want;
     }
   }
+
   meta.mixer.update(dt);
 }
 
@@ -279,10 +302,11 @@ export function createPlayerMesh() {
   if (!modelsReady) return createPlayerMeshProcedural();
   const cloned = cloneTemplate('runner');
   if (!cloned) return createPlayerMeshProcedural();
-  const { root, model } = cloned;
+  const { root, model, gltf } = cloned;
   model.scale.multiplyScalar(VISUAL_SCALE);
-  boostReadabilityMaterials(model, COLORS.cyan, 1.25);
-  addTypeAccent(root, COLORS.cyan, 1.42, 2.4, 0.42);
+  boostReadabilityMaterials(model, COLORS.cyan, 1.2);
+  const visorY = estimateVisorY(model);
+  addTypeAccent(root, COLORS.cyan, visorY, 2.4, 0.42);
   const halo = new THREE.Mesh(
     new THREE.RingGeometry(0.75, 0.95, 24),
     new THREE.MeshBasicMaterial({ color: COLORS.cyan, side: THREE.DoubleSide, transparent: true, opacity: 0.7 })
@@ -291,10 +315,18 @@ export function createPlayerMesh() {
   halo.position.y = 0.08;
   root.add(halo);
   const glow = createGlowSprite(COLORS.cyan, 2.2, 0.28);
-  glow.position.y = 1.25;
+  glow.position.y = visorY * 0.72;
   root.add(glow);
-  const meta = { kind: 'soldier', rigKey: 'runner', usingGlb: true, movePhase: Math.random() * 6.28 };
-  setupSoldierRig(model, meta);
+  const meta = {
+    kind: 'runner',
+    rigKey: 'runner',
+    usingGlb: true,
+    movePhase: Math.random() * 6.28,
+    mixer: null,
+    animAction: null,
+    hitFlash: 0
+  };
+  setupQuaterniusAnimation(model, gltf, meta);
   attachCharacterMeta(root, meta);
   return root;
 }
@@ -303,9 +335,9 @@ export function createEchoMesh() {
   if (!modelsReady) return createEchoMeshProcedural();
   const cloned = cloneTemplate('echo');
   if (!cloned) return createEchoMeshProcedural();
-  const { root, model } = cloned;
+  const { root, model, gltf } = cloned;
   model.scale.multiplyScalar(VISUAL_SCALE);
-  boostReadabilityMaterials(model, COLORS.violet, 1.3);
+  boostReadabilityMaterials(model, COLORS.violet, 1.25);
   model.traverse((o) => {
     if (!o.isMesh || !o.material) return;
     const mats = Array.isArray(o.material) ? o.material : [o.material];
@@ -314,12 +346,21 @@ export function createEchoMesh() {
       m.opacity = 0.78;
     }
   });
-  addTypeAccent(root, COLORS.violet, 1.4, 3.8, 0.64);
+  const visorY = estimateVisorY(model);
+  addTypeAccent(root, COLORS.violet, visorY, 3.8, 0.64);
   const glow = createGlowSprite(COLORS.violet, 3.6, 0.54);
-  glow.position.y = 1.28;
+  glow.position.y = visorY * 0.72;
   root.add(glow);
-  const meta = { kind: 'soldier', rigKey: 'echo', usingGlb: true, movePhase: Math.random() * 6.28 };
-  setupSoldierRig(model, meta);
+  const meta = {
+    kind: 'echo',
+    rigKey: 'echo',
+    usingGlb: true,
+    movePhase: Math.random() * 6.28,
+    mixer: null,
+    animAction: null,
+    hitFlash: 0
+  };
+  setupQuaterniusAnimation(model, gltf, meta);
   attachCharacterMeta(root, meta);
   return root;
 }
@@ -338,8 +379,15 @@ export function createEnemyMesh(type) {
 
   const emBoost = type === 'boss_archon' ? 2.5 : type === 'enforcer' ? 2.05 : 1.85;
   boostReadabilityMaterials(model, cfg.color, emBoost);
+  const visorY = estimateVisorY(model);
   if (type !== 'boss_archon') {
-    addTypeAccent(root, cfg.color, type === 'wire_cutter' ? 1.28 : 1.36, type === 'enforcer' ? 4.0 : 3.5, 0.62);
+    addTypeAccent(
+      root,
+      cfg.color,
+      type === 'wire_cutter' ? visorY * 0.94 : visorY,
+      type === 'enforcer' ? 4.0 : 3.5,
+      0.62
+    );
   } else {
     const glow = createGlowSprite(cfg.color, 8.5, 0.72);
     glow.position.y = 2.8;
@@ -348,7 +396,7 @@ export function createEnemyMesh(type) {
   addEnemyDecor(root, type, cfg);
 
   const meta = {
-    kind: modelKey === 'wire_cutter' ? 'wire_cutter' : modelKey === 'boss' ? 'boss' : 'soldier',
+    kind: modelKey === 'boss' ? 'boss' : modelKey,
     rigKey: modelKey,
     enemyType: type,
     usingGlb: true,
@@ -358,14 +406,12 @@ export function createEnemyMesh(type) {
     hitFlash: 0
   };
 
-  if (modelKey === 'wire_cutter') {
-    setupWireCutterAnimation(model, gltf, meta);
+  if (QUATERNIUS_KEYS.has(modelKey)) {
+    setupQuaterniusAnimation(model, gltf, meta);
   } else if (modelKey === 'boss' && gltf.animations?.length) {
     meta.mixer = new THREE.AnimationMixer(model);
     meta.animClips = indexAnimationClips(gltf);
     playCharacterClip(meta, gltf.animations[0]);
-  } else if (meta.kind === 'soldier') {
-    setupSoldierRig(model, meta);
   }
 
   attachCharacterMeta(root, meta);
@@ -386,18 +432,12 @@ export function tickCharacterAnimations(dt, entries) {
     const hit = !!entry.hit;
     const dying = !!entry.dying;
 
-    if (meta.soldierRig) {
-      updateSoldierProcedural(meta, dt, { moving, speed, hit, dying });
-      mesh.children[0]?.updateMatrixWorld?.(true);
+    if (QUATERNIUS_KEYS.has(meta.rigKey)) {
+      updateQuaterniusAnimation(meta, dt, { moving, speed, hit, dying });
       continue;
     }
     if (!meta.mixer) continue;
-
-    if (meta.rigKey === 'wire_cutter') {
-      updateWireCutterAnimation(meta, dt, { moving, speed });
-    } else {
-      meta.mixer.update(dt);
-    }
+    meta.mixer.update(dt);
   }
 }
 

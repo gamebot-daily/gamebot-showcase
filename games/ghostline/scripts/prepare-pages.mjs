@@ -14,10 +14,6 @@ if (!(await stat(distIndex).catch(() => null))?.isFile()) {
 }
 
 await cp(distIndex, join(root, 'game.html'));
-const distPose = join(dist, 'pose-verify.html');
-if ((await stat(distPose).catch(() => null))?.isFile()) {
-  await cp(distPose, join(root, 'pose-verify.html'));
-}
 await rm(join(root, 'assets'), { recursive: true, force: true });
 await cp(join(dist, 'assets'), join(root, 'assets'), { recursive: true });
 const distModels = join(dist, 'models');
