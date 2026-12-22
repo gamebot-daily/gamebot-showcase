@@ -25,6 +25,22 @@ export class WorldFxLayer {
     this.causeTags = [];
     this._pipEls = new Map();
     this._vec = new THREE.Vector3();
+    this._bbox = new THREE.Box3();
+  }
+
+  /** World-space anchor for multi-HP pips (tracks the enemy GLB, not logical x/z + fixed Y). */
+  _enemyPipAnchor(enemy, out) {
+    out.set(enemy.x, 1.65, enemy.z);
+    const mesh = enemy.mesh;
+    if (!mesh) return out;
+    mesh.updateMatrixWorld(true);
+    this._bbox.setFromObject(mesh);
+    if (this._bbox.isEmpty()) return out;
+    const h = this._bbox.max.y - this._bbox.min.y;
+    out.x = (this._bbox.min.x + this._bbox.max.x) * 0.5;
+    out.y = this._bbox.min.y + h * 0.82;
+    out.z = (this._bbox.min.z + this._bbox.max.z) * 0.5;
+    return out;
   }
 
   spawnCauseTag(worldX, worldY, worldZ, label) {
@@ -90,8 +106,9 @@ export class WorldFxLayer {
         pips[i].classList.toggle('empty', !lit);
       }
 
-      this._project(e.x, 1.65, e.z, camera, rect, w, h, pipWrap);
-      this._clampHudOverlap(pipWrap, w, h);
+      const anchor = this._enemyPipAnchor(e, this._vec);
+      this._project(anchor.x, anchor.y, anchor.z, camera, rect, w, h, pipWrap);
+      this._nudgePipFromCameraCluster(pipWrap);
       pipWrap.style.opacity = '1';
     }
 
@@ -103,31 +120,27 @@ export class WorldFxLayer {
     }
   }
 
-  _clampHudOverlap(el, viewportW, viewportH) {
+  /** Nudge projected HP pips off the camera/sound cluster only (no global band clamp). */
+  _nudgePipFromCameraCluster(el) {
+    const cam = document.getElementById('btn-cam-mode');
+    if (!cam) return;
+    let zone = cam.getBoundingClientRect();
+    const audio = document.getElementById('btn-audio');
+    if (audio) {
+      const ar = audio.getBoundingClientRect();
+      zone = {
+        left: Math.min(zone.left, ar.left),
+        top: Math.min(zone.top, ar.top),
+        right: Math.max(zone.right, ar.right),
+        bottom: Math.max(zone.bottom, ar.bottom)
+      };
+    }
     const box = el.getBoundingClientRect();
     if (!box.width || !box.height) return;
-
-    const margin = 6;
-    const topBand = viewportH * 0.18;
-    const rightBand = viewportW * 0.42;
-    let left = parseFloat(el.style.left) || 0;
-    let top = parseFloat(el.style.top) || 0;
-    const halfW = box.width * 0.5;
-    const halfH = box.height * 0.5;
-
-    const minX = margin + halfW;
-    const maxX = viewportW - rightBand - halfW;
-    if (maxX > minX) {
-      left = Math.min(Math.max(left, minX), maxX);
-    }
-
-    const minY = topBand + halfH;
-    const maxY = viewportH * 0.72 - halfH;
-    if (maxY > minY) {
-      top = Math.min(Math.max(top, minY), maxY);
-    }
-
-    el.style.left = `${left}px`;
+    const hit = !(box.right <= zone.left || box.left >= zone.right || box.bottom <= zone.top || box.top >= zone.bottom);
+    if (!hit) return;
+    let top = parseFloat(el.style.top) || box.top + box.height * 0.5;
+    top = zone.bottom + box.height * 0.5 + 8;
     el.style.top = `${top}px`;
   }
 
