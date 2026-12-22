@@ -114,19 +114,6 @@ function headAccentInRoot(root, model, forward = 0.2) {
   return local;
 }
 
-function chestGlowInRoot(root, model) {
-  model.updateMatrixWorld(true);
-  const box = new THREE.Box3().setFromObject(model);
-  const height = box.max.y - box.min.y;
-  const world = new THREE.Vector3(
-    (box.min.x + box.max.x) * 0.5,
-    box.min.y + height * 0.52,
-    box.max.z + 0.06
-  );
-  root.updateMatrixWorld(true);
-  return root.worldToLocal(world);
-}
-
 function boostReadabilityMaterials(object, accentHex, emissiveBoost = 1.35) {
   const accent = new THREE.Color(accentHex);
   object.traverse((o) => {
@@ -151,7 +138,7 @@ function boostReadabilityMaterials(object, accentHex, emissiveBoost = 1.35) {
   });
 }
 
-/** Worker / guard: brighten albedo only — no accent emissive flood (keeps vest/helmet colors). */
+/** Worker / guard: darken bright helmet & vest so player key light + bloom stay readable. */
 function boostGuardWorkerMaterials(object) {
   object.traverse((o) => {
     if (!o.isMesh || !o.material) return;
@@ -159,16 +146,21 @@ function boostGuardWorkerMaterials(object) {
     for (const m of mats) {
       if (m.color) {
         const base = m.color.clone();
-        base.multiplyScalar(1.34);
-        base.lerp(new THREE.Color(0x9098a0), 0.06);
+        const lum = 0.299 * base.r + 0.587 * base.g + 0.114 * base.b;
+        if (lum > 0.42) {
+          base.multiplyScalar(0.52);
+          base.lerp(new THREE.Color(0x3d3830), 0.18);
+        } else {
+          base.multiplyScalar(0.88);
+        }
         m.color.copy(base);
       }
       if (m.emissive) {
-        m.emissive.multiplyScalar(0.35);
-        if (typeof m.emissiveIntensity === 'number') m.emissiveIntensity = Math.min(m.emissiveIntensity, 0.22);
+        m.emissive.setRGB(0, 0, 0);
+        if (typeof m.emissiveIntensity === 'number') m.emissiveIntensity = 0;
       }
-      if (typeof m.metalness === 'number') m.metalness = Math.min(m.metalness, 0.42);
-      if (typeof m.roughness === 'number') m.roughness = Math.max(m.roughness, 0.5);
+      if (typeof m.metalness === 'number') m.metalness = Math.min(m.metalness, 0.2);
+      if (typeof m.roughness === 'number') m.roughness = Math.max(m.roughness, 0.74);
     }
   });
 }
@@ -202,15 +194,6 @@ function addHeadVisorAccent(root, model, accentHex, { spriteScale = 2.6, opacity
   const glow = createGlowSprite(accentHex, spriteScale, opacity);
   glow.position.copy(pos);
   glow.position.y -= 0.05;
-  glow.name = 'typeChestGlow';
-  root.add(glow);
-}
-
-function addGuardSubtleGlow(root, model, accentHex) {
-  root.updateMatrixWorld(true);
-  const pos = chestGlowInRoot(root, model);
-  const glow = createGlowSprite(accentHex, 2.15, 0.3);
-  glow.position.copy(pos);
   glow.name = 'typeChestGlow';
   root.add(glow);
 }
@@ -261,20 +244,6 @@ function addEnemyDecor(root, type, cfg) {
     root.add(muzzle);
   }
 
-  if (type === 'armored') {
-    const goldMat = new THREE.MeshStandardMaterial({
-      color: COLORS.gold,
-      emissive: COLORS.gold,
-      emissiveIntensity: 1.1,
-      metalness: 0.9,
-      roughness: 0.25
-    });
-    const padL = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.22, 0.42), goldMat);
-    padL.position.set(-0.52 * cfg.scale, 1.35 * cfg.scale, 0.12);
-    const padR = padL.clone();
-    padR.position.x = 0.52 * cfg.scale;
-    root.add(padL, padR);
-  }
 }
 
 function attachCharacterMeta(root, meta) {
@@ -475,10 +444,8 @@ export function createEnemyMesh(type) {
       const box = new THREE.Box3().setFromObject(model);
       const visorY = box.min.y + (box.max.y - box.min.y) * 0.86;
       addWireCutterVisorAccent(root, cfg.color, visorY * 0.94, 3.5, 0.62);
-    } else if (modelKey === 'guard') {
-      addGuardSubtleGlow(root, model, cfg.color);
     } else if (modelKey === 'enforcer') {
-      addHeadVisorAccent(root, model, cfg.color, { spriteScale: 2.9, opacity: 0.55, showVisor: true });
+      addHeadVisorAccent(root, model, cfg.color, { spriteScale: 2.1, opacity: 0.32, showVisor: false });
     }
   } else {
     const glow = createGlowSprite(cfg.color, 8.5, 0.72);
