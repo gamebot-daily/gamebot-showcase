@@ -28,6 +28,32 @@ import { HUD } from '../ui/HUD.js';
 import { Minimap } from '../ui/Minimap.js';
 import { Overlays } from '../ui/Overlays.js';
 
+function lerpAngle(a, b, t) {
+  let d = b - a;
+  while (d > Math.PI) d -= Math.PI * 2;
+  while (d < -Math.PI) d += Math.PI * 2;
+  return a + d * t;
+}
+
+/** Keeps dash travel distance close to constant-speed dash after ease-out scaling. */
+const DASH_EASE_INTEGRAL_NORM = 1 / (0.35 + 0.95 / 3);
+
+const MAX_KILL_FX_PARTS = 96;
+
+let KILL_FX_SHARED = null;
+function getKillFxShared() {
+  if (KILL_FX_SHARED) return KILL_FX_SHARED;
+  const ringGeo = new THREE.RingGeometry(0.55, 0.88, 32);
+  ringGeo.rotateX(-Math.PI * 0.5);
+  KILL_FX_SHARED = {
+    flashGeo: new THREE.SphereGeometry(1, 10, 10),
+    ringGeo,
+    shardBoxGeo: new THREE.BoxGeometry(0.2, 0.2, 0.2),
+    shardTetGeo: new THREE.TetrahedronGeometry(0.24, 0)
+  };
+  return KILL_FX_SHARED;
+}
+
 export class GameEngine {
   constructor() {
     this.canvas = document.getElementById('webgl-canvas');
@@ -65,6 +91,8 @@ export class GameEngine {
     this.projectiles = [];
     this.debris = [];
     this.shockwaves = [];
+    this.killFx = [];
+    this._sectorCompleteCtx = null;
     this.linkLines = [];
     this.decoy = null;
     this.extractPad = null;
@@ -100,6 +128,8 @@ export class GameEngine {
       dashRecharge: 0,
       chrono: 1.0,
       dashTime: 0,
+      dashTotalTime: 0,
+      glideTime: 0,
       dashVx: 0,
       dashVz: 0,
       dashStartX: 0,
@@ -655,6 +685,8 @@ export class GameEngine {
     this.projectiles = [];
     this.debris = [];
     this.shockwaves = [];
+    this.killFx = [];
+    this._sectorCompleteCtx = null;
     this.linkLines = [];
     this.decoy = null;
     this.extractUnlocked = false;
@@ -802,7 +834,11 @@ export class GameEngine {
     }
 
     this.player.dashes--;
-    this.player.dashTime = GAME_CONFIG.dashDuration * (0.68 + power * 0.35);
+    this.player.dashTotalTime = GAME_CONFIG.dashDuration * (0.68 + power * 0.35);
+    this.player.dashTime = this.player.dashTotalTime;
+    this.player.glideTime = 0;
+    this.player.vx = 0;
+    this.player.vz = 0;
     const spd = GAME_CONFIG.dashSpeed;
     this.player.dashVx = dx * spd;
     this.player.dashVz = dz * spd;
@@ -1006,6 +1042,101 @@ export class GameEngine {
     this.decoy = { x, z, life: 2.5, mesh };
   }
 
+  _activeKillFxCount() {
+    return this.killFx.length;
+  }
+
+  _spawnCyberExplosion(x, z, color) {
+    if (this._activeKillFxCount() >= MAX_KILL_FX_PARTS) return;
+    const shared = getKillFxShared();
+
+    const flashMat = new THREE.MeshStandardMaterial({
+      color,
+      emissive: color,
+      emissiveIntensity: 2.4,
+      transparent: true,
+      opacity: 1,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false
+    });
+    const flashMesh = new THREE.Mesh(shared.flashGeo, flashMat);
+    flashMesh.position.set(x, 1.0, z);
+    flashMesh.scale.setScalar(0.35);
+    this.fxGroup.add(flashMesh);
+    this.killFx.push({
+      kind: 'flash',
+      mesh: flashMesh,
+      life: 0.18,
+      maxLife: 0.18
+    });
+
+    const ringMat = new THREE.MeshBasicMaterial({
+      color,
+      transparent: true,
+      opacity: 0.92,
+      side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false
+    });
+    const ringMesh = new THREE.Mesh(shared.ringGeo, ringMat);
+    ringMesh.position.set(x, 0.2, z);
+    ringMesh.scale.setScalar(0.6);
+    this.fxGroup.add(ringMesh);
+    this.killFx.push({
+      kind: 'ring',
+      mesh: ringMesh,
+      life: 0.35,
+      maxLife: 0.35
+    });
+
+    const shardCount = 14 + Math.floor(Math.random() * 5);
+    for (let i = 0; i < shardCount; i++) {
+      if (this._activeKillFxCount() >= MAX_KILL_FX_PARTS) break;
+      const geo = Math.random() < 0.5 ? shared.shardBoxGeo : shared.shardTetGeo;
+      const shardMat = new THREE.MeshStandardMaterial({
+        color,
+        emissive: color,
+        emissiveIntensity: 1.6,
+        transparent: true,
+        opacity: 0.95,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false
+      });
+      const mesh = new THREE.Mesh(geo, shardMat);
+      mesh.position.set(x, 1.05 + Math.random() * 0.35, z);
+      const ang = Math.random() * Math.PI * 2;
+      const spd = 5 + Math.random() * 9;
+      this.fxGroup.add(mesh);
+      this.killFx.push({
+        kind: 'shard',
+        mesh,
+        life: 0.55,
+        maxLife: 0.55,
+        vx: Math.cos(ang) * spd,
+        vy: 3.5 + Math.random() * 5.5,
+        vz: Math.sin(ang) * spd,
+        rx: (Math.random() - 0.5) * 12,
+        rz: (Math.random() - 0.5) * 12,
+        bounced: false
+      });
+    }
+  }
+
+  _killCalloutLabel(killKind) {
+    if (killKind === 'wire') return 'WIRE SNAP!';
+    if (killKind === 'parry') return 'PARRY KILL!';
+    if (killKind === 'emp') return 'EMP SHOCK!';
+    if (killKind === 'gravity') return 'GRAVITY KILL!';
+    return 'SLASHED!';
+  }
+
+  _pushKillCallout(killKind) {
+    const base = this._killCalloutLabel(killKind);
+    const text = this.combo > 1 ? `${base} x${this.combo}` : base;
+    const cls = killKind === 'wire' ? 'magenta' : killKind === 'parry' ? 'cyan' : '';
+    this.hud.pushCallout(text, cls);
+  }
+
   _spawnShockwave(x, z, maxR, color) {
     const geo = new THREE.RingGeometry(0.4, 0.85, 32);
     geo.rotateX(-Math.PI * 0.5);
@@ -1092,7 +1223,7 @@ export class GameEngine {
     }
   }
 
-  _damageEnemy(enemy, dmg, isBisect = false, fxColor = COLORS.magenta) {
+  _damageEnemy(enemy, dmg, isBisect = false, fxColor = COLORS.magenta, killKind = 'slash') {
     if (!enemy.alive) return;
 
     // ARCHON-IX takes reduced damage while Shield Pylons are alive
@@ -1130,9 +1261,11 @@ export class GameEngine {
     }
 
     // Kill enemy
+    const resolvedKind = isBisect ? 'wire' : killKind;
     enemy.alive = false;
     enemy.mesh.visible = false;
     this.sectorKills++;
+    this._spawnCyberExplosion(enemy.x, enemy.z, fxColor);
     if (isBisect || wasFrozen) {
       spawnBisectedHalves(this.fxGroup, enemy.x, enemy.z, fxColor, this.debris);
     }
@@ -1156,7 +1289,8 @@ export class GameEngine {
       this.player.chrono = Math.min(1, this.player.chrono + 0.3);
     }
     this.hitstop = Math.max(this.hitstop, GAME_CONFIG.hitstopKill);
-    this.sceneMgr.kickImpact(0.55, 0.55, 0.3);
+    this.sceneMgr.kickImpact(0.62, 0.65, 0.38);
+    this._pushKillCallout(resolvedKind);
 
     this._checkSectorClear();
   }
@@ -1173,30 +1307,34 @@ export class GameEngine {
       this.extractUnlocked = true;
       this.alarmActive = false;
       this.replaySystem.stopRecording();
+      this._completeSector();
+    }
+  }
 
-      // Trigger 100% Speed VHS Action Replay!
-      if (this.replaySystem.startPlayback()) {
-        this.mode = 'replay';
-        this.replayOverlay.classList.remove('hidden');
-        this.hud.setVisible(false);
-        this.wireSystem.clearSegmentsOnly();
-      } else {
-        this._unlockExtractPad();
-      }
+  _startWatchReplay() {
+    if (!this.replaySystem.hasRecording()) return;
+    this.overlays.hide();
+    this.mode = 'replay';
+    this.hud.setVisible(false);
+    this.wireSystem.clearSegmentsOnly();
+    for (const e of this.enemies) {
+      e.mesh.visible = false;
+    }
+    if (this.replaySystem.startPlayback()) {
+      this.replayOverlay.classList.remove('hidden');
+    } else {
+      this._showSectorCompleteOverlay();
     }
   }
 
   _finishReplay() {
     this.replaySystem.stopPlayback();
     this.replayOverlay.classList.add('hidden');
-    this.mode = 'playing';
-    this.hud.setVisible(true);
-    // Restore enemies hidden & player at final position
     for (const e of this.enemies) {
       e.mesh.visible = false;
     }
     this.playerMesh.position.set(this.player.x, 0, this.player.z);
-    this._unlockExtractPad();
+    this._showSectorCompleteOverlay();
   }
 
   _unlockExtractPad() {
@@ -1210,8 +1348,10 @@ export class GameEngine {
   }
 
   _completeSector() {
-    this.mode = 'overlay';
-    this.hud.setVisible(false);
+    if (this._sectorCompleteCtx) {
+      this._showSectorCompleteOverlay();
+      return;
+    }
 
     const ghostClear = !this.isLoud && !this.sector.isBoss;
     const earned = (this.sector.reward || 350) + (ghostClear ? 500 : 0);
@@ -1227,6 +1367,8 @@ export class GameEngine {
 
     // Boss victory check
     if (this.sector.isBoss) {
+      this.mode = 'overlay';
+      this.hud.setVisible(false);
       this.overlays.showEndScreen(true, this.runState, {
         onStartEndless: () => {
           this.runState.isEndless = true;
@@ -1248,6 +1390,7 @@ export class GameEngine {
     };
 
     const advance = () => {
+      this._sectorCompleteCtx = null;
       if (this.runState.isEndless) {
         this.runState.endlessWave++;
         this._deploySector(generateEndlessSector(this.runState.endlessWave));
@@ -1259,14 +1402,31 @@ export class GameEngine {
       }
     };
 
-    this.overlays.showCyberwareDraft(
-      this.runState,
+    this._sectorCompleteCtx = {
       summary,
-      (modId) => {
+      onPickMod: (modId) => {
         this._installCyberware(modId);
         advance();
       },
-      advance
+      onContinue: advance
+    };
+    this._showSectorCompleteOverlay();
+  }
+
+  _showSectorCompleteOverlay() {
+    const ctx = this._sectorCompleteCtx;
+    if (!ctx) return;
+    this.mode = 'overlay';
+    this.hud.setVisible(false);
+    this.overlays.showCyberwareDraft(
+      this.runState,
+      ctx.summary,
+      ctx.onPickMod,
+      ctx.onContinue,
+      {
+        hasReplay: this.replaySystem.hasRecording(),
+        onWatchReplay: () => this._startWatchReplay()
+      }
     );
   }
 
@@ -1535,12 +1695,22 @@ export class GameEngine {
 
     const wasDashing = p.dashTime > 0;
     if (p.dashTime > 0) {
+      const dashDirLen = Math.hypot(p.dashVx, p.dashVz) || 1;
+      const dashDirX = p.dashVx / dashDirLen;
+      const dashDirZ = p.dashVz / dashDirLen;
+      const totalT = Math.max(0.001, p.dashTotalTime || p.dashTime);
+      const u = 1 - p.dashTime / totalT;
+      const ease = 0.35 + 0.95 * (1 - u) * (1 - u);
+      const stepSpeed = GAME_CONFIG.dashSpeed * ease * DASH_EASE_INTEGRAL_NORM;
+      const targetYaw = Math.atan2(dashDirX, dashDirZ);
+      p.yaw = lerpAngle(p.yaw, targetYaw, 1 - Math.exp(-14 * realDt));
+
       // Sub-step dash for zero tunneling
       const steps = 3;
       const sdt = dt / steps;
       for (let s = 0; s < steps; s++) {
-        p.x += p.dashVx * sdt;
-        p.z += p.dashVz * sdt;
+        p.x += dashDirX * stepSpeed * sdt;
+        p.z += dashDirZ * stepSpeed * sdt;
 
         // Refresh elemental charge if passing near Cryo Conduit / Volt Server
         const nearEl = this._detectNearbyElement(p.x, p.z);
@@ -1652,11 +1822,29 @@ export class GameEngine {
       if (p.dashTime <= 0) {
         if (wasDashing) {
           this.dashParryGrace = GAME_CONFIG.dashParryGrace;
+          const endEase = 0.35;
+          p.vx = dashDirX * GAME_CONFIG.dashSpeed * endEase * 0.28;
+          p.vz = dashDirZ * GAME_CONFIG.dashSpeed * endEase * 0.28;
+          p.glideTime = 0.14;
         }
         p.dashTime = 0;
+        p.dashTotalTime = 0;
         this._commitWireSegment(p.dashStartX, p.dashStartZ, p.x, p.z, p.dashElement, 'player');
       }
+    } else if (p.glideTime > 0) {
+      p.glideTime = Math.max(0, p.glideTime - realDt);
+      p.x += p.vx * dt;
+      p.z += p.vz * dt;
+      const decay = Math.exp(-realDt / 0.055);
+      p.vx *= decay;
+      p.vz *= decay;
+      resolveWallCollisions(p, this._getSolidBoxes(true));
+      if (Math.hypot(p.vx, p.vz) > 0.4) {
+        p.yaw = lerpAngle(p.yaw, Math.atan2(p.vx, p.vz), 1 - Math.exp(-10 * realDt));
+      }
     } else {
+      p.vx = 0;
+      p.vz = 0;
       // Tactical WASD / Arrow movement
       let mx = 0;
       let mz = 0;
@@ -1681,6 +1869,8 @@ export class GameEngine {
 
     this.playerMesh.position.set(p.x, 0, p.z);
     this.playerMesh.rotation.y = p.yaw;
+    const tiltTarget = p.dashTime > 0 ? -0.24 : (p.glideTime > 0 ? -0.1 : 0);
+    this.playerMesh.rotation.x += (tiltTarget - this.playerMesh.rotation.x) * (1 - Math.exp(-12 * realDt));
 
     // Extraction check
     if (this.extractUnlocked && dist2D(p.x, p.z, this.sector.extract.x, this.sector.extract.z) < 2.6) {
@@ -1751,8 +1941,13 @@ export class GameEngine {
         en.falling = false;
         en.mesh.visible = false;
         this.sectorGravityKills++;
+        this._spawnCyberExplosion(en.x, en.z, COLORS.gold);
         this._addScore(450);
+        this.combo++;
+        this.comboTimer = 4.2;
         this.player.dashes = Math.min(this.player.maxDashes, this.player.dashes + 1);
+        this.hitstop = Math.max(this.hitstop, GAME_CONFIG.hitstopKill);
+        this.sceneMgr.kickImpact(0.62, 0.65, 0.38);
         this.hud.pushCallout('ROOFTOP GRAVITY KILL +450!', 'gold');
         this._checkSectorClear();
       }
@@ -1821,7 +2016,7 @@ export class GameEngine {
           for (const e of this.enemies) {
             if (!e.alive || e.falling) continue;
             if (dist2D(pr.x, pr.z, e.x, e.z) < e.radius + 0.45) {
-              this._damageEnemy(e, 2, false, COLORS.cyan);
+              this._damageEnemy(e, 2, false, COLORS.cyan, 'parry');
               remove = true;
               break;
             }
@@ -1859,6 +2054,43 @@ export class GameEngine {
       if (this.decoy.life <= 0) {
         this.fxGroup.remove(this.decoy.mesh);
         this.decoy = null;
+      }
+    }
+
+    // Cyber kill explosions (flash / ring / shards)
+    for (let i = this.killFx.length - 1; i >= 0; i--) {
+      const fx = this.killFx[i];
+      fx.life -= dt;
+      const k = 1 - fx.life / fx.maxLife;
+      if (fx.kind === 'flash') {
+        const s = 0.35 + k * 2.1;
+        fx.mesh.scale.setScalar(s);
+        fx.mesh.material.opacity = 1 - k;
+      } else if (fx.kind === 'ring') {
+        const s = 0.6 + k * 4.0;
+        fx.mesh.scale.setScalar(s);
+        fx.mesh.material.opacity = (1 - k) * 0.92;
+      } else if (fx.kind === 'shard') {
+        fx.vy -= 16 * dt;
+        fx.mesh.position.x += fx.vx * dt;
+        fx.mesh.position.y += fx.vy * dt;
+        fx.mesh.position.z += fx.vz * dt;
+        fx.mesh.rotation.x += fx.rx * dt;
+        fx.mesh.rotation.z += fx.rz * dt;
+        if (fx.mesh.position.y < 0.22 && !fx.bounced) {
+          fx.mesh.position.y = 0.22;
+          fx.vy = Math.abs(fx.vy) * 0.38;
+          fx.vx *= 0.72;
+          fx.vz *= 0.72;
+          fx.bounced = true;
+        }
+        fx.mesh.scale.setScalar(1 - k * 0.85);
+        fx.mesh.material.opacity = (1 - k) * 0.95;
+      }
+      if (fx.life <= 0) {
+        this.fxGroup.remove(fx.mesh);
+        if (fx.mesh.material) fx.mesh.material.dispose();
+        this.killFx.splice(i, 1);
       }
     }
 

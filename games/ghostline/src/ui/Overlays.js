@@ -120,7 +120,8 @@ export class Overlays {
     });
   }
 
-  showCyberwareDraft(runState, summary, onPickMod, onContinue) {
+  showCyberwareDraft(runState, summary, onPickMod, onContinue, replayOpts = {}) {
+    const { hasReplay = false, onWatchReplay } = replayOpts;
     this.show();
     const picks = pickRandomCyberware(runState.ownedMods, 3);
     const cardsHtml = picks.map((m) => `
@@ -144,12 +145,17 @@ export class Overlays {
         <div class="stat-box"><div class="stat-val">${summary.gravityKills}</div><div class="stat-lbl">GRAVITY KILLS</div></div>
       </div>
       <div class="cards-grid">${cardsHtml || '<div class="stat-box">ALL CYBERWARE INSTALLED!</div>'}</div>
-      ${picks.length === 0 ? '<div class="btn-row"><button class="primary-btn" id="ov-cont">CONTINUE</button></div>' : ''}
+      <div class="btn-row">
+        ${hasReplay ? '<button class="ghost-btn" id="ov-watch-replay">WATCH REPLAY</button>' : ''}
+        ${picks.length === 0 ? '<button class="primary-btn" id="ov-cont">CONTINUE</button>' : ''}
+      </div>
     `;
 
     this.content.querySelectorAll('[data-mod]').forEach((el) => {
       el.onclick = () => onPickMod(el.dataset.mod);
     });
+    const watchBtn = document.getElementById('ov-watch-replay');
+    if (watchBtn && onWatchReplay) watchBtn.onclick = () => onWatchReplay();
     const contBtn = document.getElementById('ov-cont');
     if (contBtn) contBtn.onclick = () => onContinue();
   }

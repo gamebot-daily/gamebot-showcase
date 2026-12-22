@@ -5,6 +5,7 @@
 export class ReplaySystem {
   constructor() {
     this.frames = [];
+    this.playbackFrames = null;
     this.recording = false;
     this.playing = false;
     this.playTime = 0;
@@ -12,8 +13,13 @@ export class ReplaySystem {
     this.maxDuration = 18;
   }
 
+  hasRecording() {
+    return this.frames.length >= 10;
+  }
+
   startRecording() {
     this.frames = [];
+    this.playbackFrames = null;
     this.recording = true;
     this.playing = false;
     this.playTime = 0;
@@ -54,9 +60,15 @@ export class ReplaySystem {
   }
 
   startPlayback() {
-    if (this.frames.length < 10) return false;
-    const baseT = this.frames[0].t;
-    for (const f of this.frames) f.t -= baseT;
+    if (!this.hasRecording()) return false;
+    if (!this.playbackFrames) {
+      this.playbackFrames = this.frames.map((f) => ({
+        ...f,
+        enemies: f.enemies.map((e) => ({ ...e }))
+      }));
+      const baseT = this.playbackFrames[0].t;
+      for (const f of this.playbackFrames) f.t -= baseT;
+    }
     this.recording = false;
     this.playing = true;
     this.playTime = 0;
@@ -68,12 +80,14 @@ export class ReplaySystem {
   }
 
   getTotalDuration() {
-    if (this.frames.length === 0) return 0;
-    return this.frames[this.frames.length - 1].t;
+    const src = this.playbackFrames || this.frames;
+    if (src.length === 0) return 0;
+    return src[src.length - 1].t;
   }
 
   stepPlayback(realDt) {
-    if (!this.playing || this.frames.length === 0) return null;
+    const src = this.playbackFrames || this.frames;
+    if (!this.playing || src.length === 0) return null;
     this.playTime += realDt * 1.15;
     const total = this.getTotalDuration();
     if (this.playTime >= total) {
@@ -83,9 +97,9 @@ export class ReplaySystem {
 
     // Find frame bracketing playTime
     let idx = 0;
-    while (idx < this.frames.length - 1 && this.frames[idx + 1].t < this.playTime) {
+    while (idx < src.length - 1 && src[idx + 1].t < this.playTime) {
       idx++;
     }
-    return this.frames[idx];
+    return src[idx];
   }
 }
