@@ -44,11 +44,20 @@ function attachIssueCollector(page, baseOrigin) {
   };
 }
 
-async function launchSectorOne(page, assert) {
+async function openSectorSelect(page) {
   await page.locator('#ov-select').waitFor({ state: 'visible', timeout: 30_000 });
   await page.locator('#ov-select').click();
-  await page.locator('[data-sector="skyline_helipad"]').waitFor({ state: 'visible', timeout: 15_000 });
-  await page.locator('[data-sector="skyline_helipad"]').click();
+  await page.locator('[data-sector]').first().waitFor({ state: 'visible', timeout: 15_000 });
+}
+
+async function launchSector(page, assert, sectorId) {
+  await openSectorSelect(page);
+  await page.locator(`[data-sector="${sectorId}"]`).click();
+
+  if (sectorId === 'ripperdoc_clinic') {
+    await page.locator('#overlay-content .title-main').waitFor({ state: 'visible', timeout: 15_000 });
+    return null;
+  }
 
   await page.locator('#hud').waitFor({ state: 'visible', timeout: 15_000 });
   await page.locator('#webgl-canvas').waitFor({ state: 'visible', timeout: 10_000 });
@@ -63,9 +72,132 @@ async function launchSectorOne(page, assert) {
       dashes: g?.player?.dashes,
     };
   });
-  assert.equal(state.mode, 'playing', 'Sector 1 should be in playing mode');
+  assert.equal(state.mode, 'playing', `${sectorId} should be in playing mode`);
   assert.ok(Number.isFinite(state.x) && Number.isFinite(state.z), 'Runner position should be initialized');
   return state;
+}
+
+async function launchSectorOne(page, assert) {
+  return launchSector(page, assert, 'skyline_helipad');
+}
+
+function rectsOverlap(a, b) {
+  return !(a.right <= b.left || a.left >= b.right || a.bottom <= b.top || a.top >= b.bottom);
+}
+
+/** #1 — guide banner must not overlap any bottom action button. */
+async function assertGuideDoesNotOverlapActions(page, assert, label) {
+  const result = await page.evaluate(() => {
+    const guide = document.getElementById('guide-banner');
+    if (!guide || guide.classList.contains('hidden')) {
+      return { ok: false, reason: 'guide banner not visible' };
+    }
+    const g = guide.getBoundingClientRect();
+    const buttons = [...document.querySelectorAll('.hud-bottom .action-btn')].filter(
+      (b) => !b.classList.contains('hidden') && b.getBoundingClientRect().width > 0,
+    );
+    for (const btn of buttons) {
+      const r = btn.getBoundingClientRect();
+      const hit = !(r.right <= g.left || r.left >= g.right || r.bottom <= g.top || r.top >= g.bottom);
+      if (hit) return { ok: false, id: btn.id };
+    }
+    return { ok: true, guideBottom: g.bottom, buttonCount: buttons.length };
+  });
+  assert.ok(result.ok, `${label}: guide overlaps ${result.id || result.reason || 'action button'}`);
+}
+
+/** #2 — landscape boss HUD: boss bar visible and clear of camera cluster. */
+async function assertLandscapeBossHud(page, assert) {
+  await page.evaluate(() => {
+    const g = window.__GHOSTLINE__;
+    g.score = 640;
+    g.combo = 4;
+  });
+  await page.waitForTimeout(350);
+
+  const layout = await page.evaluate(() => {
+    const boss = document.getElementById('boss-bar-wrap');
+    const cam = document.getElementById('btn-cam-mode');
+    const center = document.querySelector('.hud-top-center');
+    if (!boss || boss.classList.contains('hidden')) {
+      return { ok: false, reason: 'boss bar hidden' };
+    }
+    const centerStyle = center ? getComputedStyle(center) : null;
+    if (center && centerStyle.display === 'none') {
+      return { ok: false, reason: 'hud-top-center display:none' };
+    }
+    const br = boss.getBoundingClientRect();
+    const cr = cam.getBoundingClientRect();
+    if (br.width < 40 || br.height < 8) {
+      return { ok: false, reason: 'boss bar too small / collapsed' };
+    }
+    const overlap = !(br.right <= cr.left || br.left >= cr.right || br.bottom <= cr.top || br.top >= cr.bottom);
+    if (overlap) {
+      return { ok: false, reason: 'boss bar overlaps camera controls' };
+    }
+    return { ok: true };
+  });
+  assert.ok(layout.ok, `landscape boss HUD: ${layout.reason || 'layout ok'}`);
+}
+
+/** #3 — projected HP pips must not cover camera/sound controls (boss uses boss bar only). */
+async function assertWorldPipsAvoidCameraHud(page, assert, label) {
+  await page.evaluate(() => {
+    const g = window.__GHOSTLINE__;
+    for (let i = 0; i < 4; i++) {
+      g.worldFx.update(0.02, g.sceneMgr.camera, g.canvas, g.enemies);
+    }
+  });
+  await page.waitForTimeout(120);
+
+  const pipCheck = await page.evaluate(() => {
+    const cam = document.getElementById('btn-cam-mode');
+    const audio = document.getElementById('btn-audio');
+    if (!cam) return { ok: false, reason: 'missing cam btn' };
+    const zone = cam.getBoundingClientRect();
+    if (audio) {
+      const ar = audio.getBoundingClientRect();
+      zone.left = Math.min(zone.left, ar.left);
+      zone.top = Math.min(zone.top, ar.top);
+      zone.right = Math.max(zone.right, ar.right);
+      zone.bottom = Math.max(zone.bottom, ar.bottom);
+    }
+    const boss = window.__GHOSTLINE__?.enemies?.find((e) => e.type === 'boss_archon' && e.alive);
+    if (boss) {
+      const bossPip = [...document.querySelectorAll('.world-hp-pips')].find((el) => {
+        const id = Number(el.dataset.enemyId);
+        return id === boss.id;
+      });
+      if (bossPip) return { ok: false, reason: 'boss should not use world HP pips' };
+    }
+    for (const pip of document.querySelectorAll('.world-hp-pips')) {
+      const r = pip.getBoundingClientRect();
+      if (r.width <= 0) continue;
+      const hit = !(r.right <= zone.left || r.left >= zone.right || r.bottom <= zone.top || r.top >= zone.bottom);
+      if (hit) return { ok: false, reason: 'world HP pips overlap camera cluster' };
+    }
+    return { ok: true };
+  });
+  assert.ok(pipCheck.ok, `${label}: ${pipCheck.reason || 'pip layout ok'}`);
+}
+
+/** #5 — Ripperdoc overlay opens scrolled to top with header visible. */
+async function assertRipperdocOpensAtTop(page, assert) {
+  const rip = await page.evaluate(() => {
+    const content = document.getElementById('overlay-content');
+    const hero = content?.querySelector('.title-main');
+    if (!content || !hero) return { ok: false, reason: 'ripperdoc overlay missing' };
+    const contentTop = content.getBoundingClientRect().top;
+    const heroTop = hero.getBoundingClientRect().top;
+    return {
+      ok: content.scrollTop <= 2 && heroTop >= contentTop - 4,
+      scrollTop: content.scrollTop,
+      title: hero.textContent?.trim(),
+      heroTop,
+      contentTop,
+    };
+  });
+  assert.ok(rip.ok, `ripperdoc scroll-top (scroll=${rip.scrollTop}, title=${rip.title})`);
 }
 
 async function assertZoomAndMapScale(page, assert) {
@@ -355,6 +487,14 @@ export async function run({ page, url, assert, screenshot }) {
   assert.ok(await page.locator('#guide-banner').isVisible(), 'Guide banner returns when Guide is ON');
   assert.equal((await page.locator('#guide-text').textContent())?.trim(), GUIDE_STEP2);
 
+  await assertGuideDoesNotOverlapActions(page, assert, 'Sector 1 portrait guide ON');
+  await screenshot('ghostline-sector1-guide-portrait-390.png');
+
+  const echoHudKbd = await page.locator('.bars-grid .hint-kbd').count();
+  assert.equal(echoHudKbd, 1, 'ECHO meter should carry keyboard hint span for desktop CSS');
+  const kbdVisible = await page.locator('.bars-grid .hint-kbd').isVisible();
+  assert.ok(!kbdVisible, 'touch/mobile: ECHO [R] keyboard hint should be hidden');
+
   const hazardCounts = await page.evaluate(() => {
     const g = window.__GHOSTLINE__;
     return {
@@ -430,6 +570,29 @@ export async function run({ page, url, assert, screenshot }) {
 
   await screenshot('ghostline-sector1-mobile.png');
   mobileCollector.assertClean('mobile viewport');
+
+  await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 60_000 });
+  await page.waitForTimeout(500);
+  await launchSector(page, assert, 'penthouse_sanctum');
+  await page.waitForTimeout(600);
+  await assertGuideDoesNotOverlapActions(page, assert, 'Boss sector portrait guide ON');
+  await assertWorldPipsAvoidCameraHud(page, assert, 'Boss portrait');
+  await screenshot('ghostline-boss-portrait-390.png');
+
+  await page.setViewportSize({ width: 844, height: 390 });
+  await page.waitForTimeout(400);
+  await assertGuideDoesNotOverlapActions(page, assert, 'Boss sector landscape guide ON');
+  await assertLandscapeBossHud(page, assert);
+  await screenshot('ghostline-boss-landscape-844.png');
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.waitForTimeout(300);
+  await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 60_000 });
+  await page.waitForTimeout(500);
+  await launchSector(page, assert, 'ripperdoc_clinic');
+  await page.waitForTimeout(200);
+  await assertRipperdocOpensAtTop(page, assert);
+  await screenshot('ghostline-ripperdoc-portrait-390.png');
 
   await page.setViewportSize({ width: 1280, height: 720 });
   await page.waitForTimeout(400);

@@ -16,4 +16,8 @@ if (!(await stat(distIndex).catch(() => null))?.isFile()) {
 await cp(distIndex, join(root, 'game.html'));
 await rm(join(root, 'assets'), { recursive: true, force: true });
 await cp(join(dist, 'assets'), join(root, 'assets'), { recursive: true });
+const distFavicon = join(dist, 'favicon.svg');
+if ((await stat(distFavicon).catch(() => null))?.isFile()) {
+  await cp(distFavicon, join(root, 'favicon.svg'));
+}
 console.log('Prepared games/ghostline/game.html and assets/ for GitHub Pages');

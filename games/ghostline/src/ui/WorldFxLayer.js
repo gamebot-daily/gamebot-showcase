@@ -62,7 +62,9 @@ export class WorldFxLayer {
       t.el.style.transform = `translate(-50%, -50%) scale(${0.88 + k * 0.18})`;
     }
 
-    const livingMulti = enemies.filter((e) => e.alive && !e.falling && e.maxHp > 1);
+    const livingMulti = enemies.filter(
+      (e) => e.alive && !e.falling && e.maxHp > 1 && e.type !== 'boss_archon',
+    );
     const seen = new Set();
 
     for (const e of livingMulti) {
@@ -89,6 +91,7 @@ export class WorldFxLayer {
       }
 
       this._project(e.x, 1.65, e.z, camera, rect, w, h, pipWrap);
+      this._clampHudOverlap(pipWrap, w, h);
       pipWrap.style.opacity = '1';
     }
 
@@ -98,6 +101,34 @@ export class WorldFxLayer {
         this._pipEls.delete(id);
       }
     }
+  }
+
+  _clampHudOverlap(el, viewportW, viewportH) {
+    const box = el.getBoundingClientRect();
+    if (!box.width || !box.height) return;
+
+    const margin = 6;
+    const topBand = viewportH * 0.18;
+    const rightBand = viewportW * 0.42;
+    let left = parseFloat(el.style.left) || 0;
+    let top = parseFloat(el.style.top) || 0;
+    const halfW = box.width * 0.5;
+    const halfH = box.height * 0.5;
+
+    const minX = margin + halfW;
+    const maxX = viewportW - rightBand - halfW;
+    if (maxX > minX) {
+      left = Math.min(Math.max(left, minX), maxX);
+    }
+
+    const minY = topBand + halfH;
+    const maxY = viewportH * 0.72 - halfH;
+    if (maxY > minY) {
+      top = Math.min(Math.max(top, minY), maxY);
+    }
+
+    el.style.left = `${left}px`;
+    el.style.top = `${top}px`;
   }
 
   _project(wx, wy, wz, camera, rect, w, h, el) {

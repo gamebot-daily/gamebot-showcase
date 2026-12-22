@@ -106,7 +106,7 @@ export class SceneManager {
       this.composer = new EffectComposer(this.renderer);
       this.composer.addPass(new RenderPass(this.scene, this.camera));
 
-      const bloom = new UnrealBloomPass(new THREE.Vector2(w, h), 0.55, 0.45, 0.42);
+      const bloom = new UnrealBloomPass(new THREE.Vector2(w, h), 0.38, 0.45, 0.52);
       this.composer.addPass(bloom);
 
       this.noirPass = new ShaderPass(NoirPostShader);

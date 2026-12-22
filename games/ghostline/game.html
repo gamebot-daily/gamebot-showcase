@@ -6,9 +6,10 @@
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="theme-color" content="#050810" />
+  <link rel="icon" href="./favicon.svg" type="image/svg+xml" />
   <title>GHOSTLINE 3D // OVERDRIVE</title>
-  <script type="module" crossorigin src="./assets/index-zFFPojuE.js"></script>
-  <link rel="stylesheet" crossorigin href="./assets/index-DRoEwtOV.css">
+  <script type="module" crossorigin src="./assets/index-DwBuYUk1.js"></script>
+  <link rel="stylesheet" crossorigin href="./assets/index-C2QbDQu1.css">
 </head>
 <body>
   <div id="game-root">
@@ -57,7 +58,7 @@
             <div class="meter-track"><div id="hud-chrono-fill"></div></div>
           </div>
           <div class="bar-group">
-            <span class="bar-lbl">ECHO [R]</span>
+            <span class="bar-lbl">ECHO<span class="hint-kbd"> [R]</span></span>
             <div class="meter-track echo-track"><div id="hud-echo-fill"></div></div>
           </div>
         </div>
@@ -97,38 +98,38 @@
         </div>
       </div>
 
-      <!-- Bottom Action Controls (Touch & Quick Click) -->
-      <div class="hud-bottom">
-        <button id="btn-echo" class="action-btn echo-btn">
-          <span class="key-hint">R</span>
-          <span id="btn-echo-label">TIME-ECHO</span>
-        </button>
-        <button id="btn-parry" class="action-btn parry-btn" type="button" aria-label="Blade Parry">
-          <span class="key-hint">Q</span>
-          <span id="btn-parry-label">BLADE PARRY</span>
-        </button>
-        <button id="btn-emp" class="action-btn emp-btn">
-          <span class="key-hint">E</span>
-          <span id="btn-emp-label">EMP PULSE</span>
-        </button>
-        <button id="btn-web-mode" class="action-btn web-btn">
-          <span class="key-hint">Q</span>
-          <span id="btn-web-label">WEB: AUTO</span>
-        </button>
-        <button id="btn-web-snap" class="action-btn snap-btn hidden">
-          <span class="key-hint">F</span>
-          <span>DETONATE</span>
-        </button>
-        <button id="btn-chrono" class="action-btn chrono-btn">
-          <span class="key-hint">SPC</span>
-          <span>CHRONO</span>
-        </button>
+      <!-- Bottom guide + action controls (stacked so guide never covers buttons) -->
+      <div class="hud-bottom-cluster">
+        <div id="guide-banner" class="hidden" aria-live="polite">
+          <div id="guide-text"></div>
+        </div>
+        <div class="hud-bottom">
+          <button id="btn-echo" class="action-btn echo-btn">
+            <span class="key-hint">R</span>
+            <span id="btn-echo-label">TIME-ECHO</span>
+          </button>
+          <button id="btn-parry" class="action-btn parry-btn" type="button" aria-label="Blade Parry">
+            <span class="key-hint">Q</span>
+            <span id="btn-parry-label">BLADE PARRY</span>
+          </button>
+          <button id="btn-emp" class="action-btn emp-btn">
+            <span class="key-hint">E</span>
+            <span id="btn-emp-label">EMP PULSE</span>
+          </button>
+          <button id="btn-web-mode" class="action-btn web-btn">
+            <span class="key-hint">Q</span>
+            <span id="btn-web-label">WEB: AUTO</span>
+          </button>
+          <button id="btn-web-snap" class="action-btn snap-btn hidden">
+            <span class="key-hint">F</span>
+            <span>DETONATE</span>
+          </button>
+          <button id="btn-chrono" class="action-btn chrono-btn">
+            <span class="key-hint">SPC</span>
+            <span>CHRONO</span>
+          </button>
+        </div>
       </div>
-    </div>
-
-    <!-- Live onboarding guide (toggle via HUD) -->
-    <div id="guide-banner" class="hidden" aria-live="polite">
-      <div id="guide-text"></div>
     </div>
 
     <!-- Tactical Sector Briefing Toast -->

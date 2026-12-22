@@ -83,7 +83,7 @@ export function createPlayerMesh() {
   const neonMat = new THREE.MeshStandardMaterial({
     color: COLORS.cyan,
     emissive: COLORS.cyan,
-    emissiveIntensity: 1.8,
+    emissiveIntensity: 2.15,
     roughness: 0.15
   });
 
@@ -194,7 +194,7 @@ export function createEnemyMesh(type) {
   const accentMat = new THREE.MeshStandardMaterial({
     color: cfg.color,
     emissive: cfg.color,
-    emissiveIntensity: 1.6,
+    emissiveIntensity: 1.9,
     roughness: 0.2
   });
 
@@ -363,10 +363,24 @@ export function createWallMesh(wall) {
     body.receiveShadow = true;
     group.add(body);
 
-    const trim = new THREE.Mesh(
-      new THREE.BoxGeometry(wall.w + 0.06, 0.12, wall.d + 0.06),
-      new THREE.MeshBasicMaterial({ color: COLORS.wallTrim })
-    );
+    const perimeter = wall.perimeter === true;
+    const trimColor = perimeter ? 0x006e88 : COLORS.wallTrim;
+    const trimMat = perimeter
+      ? new THREE.MeshStandardMaterial({
+          color: trimColor,
+          emissive: trimColor,
+          emissiveIntensity: 0.22,
+          roughness: 0.55,
+          metalness: 0.4
+        })
+      : new THREE.MeshStandardMaterial({
+          color: COLORS.wallTrim,
+          emissive: COLORS.wallTrim,
+          emissiveIntensity: 0.55,
+          roughness: 0.4,
+          metalness: 0.35
+        });
+    const trim = new THREE.Mesh(new THREE.BoxGeometry(wall.w + 0.06, 0.12, wall.d + 0.06), trimMat);
     trim.position.y = h + 0.04;
     group.add(trim);
   }
