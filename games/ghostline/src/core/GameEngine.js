@@ -143,6 +143,13 @@ export class GameEngine {
     // Input state
     this.keys = new Set();
     this.chronoBtnHeld = false;
+    this.chronoTapToggle = false;
+    this.chronoTapSurgeLeft = 0;
+    this._chronoBtnDownAt = 0;
+    this._chronoPointerId = null;
+    this.cinematicBurstTimer = 0;
+    this.cinematicBurstPeak = 1;
+    this.cinematicSlowScale = 1;
     this.pointerDown = false;
     this.dragStartScreen = null;
     this.dragCurrentScreen = null;
@@ -306,8 +313,9 @@ export class GameEngine {
     }
 
     p.dashes = Math.min(p.maxDashes, p.dashes + 1);
-    p.chrono = Math.min(1, p.chrono + 0.35);
-    this.hitstop = GAME_CONFIG.hitstopParry;
+    p.chrono = Math.min(1, p.chrono + 0.4);
+    this._triggerCinematicSlowMo(0.28, 0.22);
+    this.hitstop = Math.min(this.hitstop + GAME_CONFIG.hitstopParry, GAME_CONFIG.hitstopSnap);
     this.sound.playParry();
     this.sceneMgr.kickImpact(0.65, 0.75, 0.45);
     this._addScore(250);
@@ -526,8 +534,27 @@ export class GameEngine {
     }
 
     const btnChrono = document.getElementById('btn-chrono');
-    btnChrono.addEventListener('pointerdown', () => { this.chronoBtnHeld = true; });
-    window.addEventListener('pointerup', () => { this.chronoBtnHeld = false; });
+    const releaseChronoPointer = (e) => {
+      if (this._chronoPointerId !== null && e.pointerId !== this._chronoPointerId) return;
+      const heldMs = performance.now() - this._chronoBtnDownAt;
+      this.chronoBtnHeld = false;
+      if (heldMs < 280) {
+        this.chronoTapToggle = !this.chronoTapToggle;
+        this.chronoTapSurgeLeft = this.chronoTapToggle ? GAME_CONFIG.chronoTapSurgeSec : 0;
+      }
+      this._chronoPointerId = null;
+    };
+    btnChrono.addEventListener('pointerdown', (e) => {
+      this._chronoPointerId = e.pointerId;
+      this._chronoBtnDownAt = performance.now();
+      this.chronoBtnHeld = true;
+      try { btnChrono.setPointerCapture(e.pointerId); } catch { /* ignore */ }
+    });
+    btnChrono.addEventListener('pointerup', releaseChronoPointer);
+    btnChrono.addEventListener('pointercancel', releaseChronoPointer);
+    window.addEventListener('pointerup', (e) => {
+      if (this.chronoBtnHeld && this._chronoPointerId === e.pointerId) releaseChronoPointer(e);
+    });
 
     document.getElementById('btn-skip-replay').onclick = () => this._finishReplay();
 
@@ -553,6 +580,22 @@ export class GameEngine {
     }
     if (this.extractUnlocked) {
       return 'Dash into the glowing green Exit Portal to clear the sector!';
+    }
+    if (this.sectorKills > 0 && enemiesAlive > 0) {
+      const px = this.player.x;
+      const pz = this.player.z;
+      const nearBarrel = this.props.some(
+        (p) => !p.destroyed && p.type === 'plasma_barrel' && dist2D(px, pz, p.x, p.z) < 9
+      );
+      const nearTurret = this.props.some(
+        (p) => !p.destroyed && p.type === 'hack_turret' && !p.hacked && dist2D(px, pz, p.x, p.z) < 9
+      );
+      if (nearBarrel) {
+        return 'Orange plasma barrels chain-detonate — dash through one for a heroic blast (you\'re safe while dashing)!';
+      }
+      if (nearTurret) {
+        return 'Dash, EMP, or wire-loop an amber turret to hack it — it will fire cyan bolts at hostiles.';
+      }
     }
     if (this.sectorKills === 0 && enemiesAlive > 0) {
       return 'Dash through a red guard to slash them, or loop your wire around enemies to snap-kill them.';
@@ -705,6 +748,12 @@ export class GameEngine {
     this.parryCooldown = 0;
     this.dashParryGrace = 0;
     if (this.parryShieldRing) this.parryShieldRing.visible = false;
+    this.cinematicBurstTimer = 0;
+    this.cinematicBurstPeak = 1;
+    this.cinematicSlowScale = 1;
+    this.chronoTapToggle = false;
+    this.chronoTapSurgeLeft = 0;
+    this._syncChronoPresentation(false);
 
     // Floor slab
     const floorTex = getFloorTexture();
@@ -764,7 +813,18 @@ export class GameEngine {
     for (const p of (sectorData.props || [])) {
       const mesh = createPropMesh(p);
       this.levelGroup.add(mesh);
-      this.props.push({ ...p, destroyed: false, mesh });
+      const entry = { ...p, destroyed: false, mesh };
+      if (p.type === 'plasma_barrel') {
+        entry.pendingDetonation = false;
+        entry.fuseTimer = 0;
+        entry.chainIndex = 1;
+        entry.playerHeroImmune = false;
+      } else if (p.type === 'hack_turret') {
+        entry.hacked = false;
+        entry.hackTimer = 0;
+        entry.fireCooldown = 0.35;
+      }
+      this.props.push(entry);
     }
 
     // Extraction Lift Pad
@@ -915,7 +975,9 @@ export class GameEngine {
       for (const p of this.props) {
         if (p.destroyed) continue;
         if (pointInPolygon(p.x, p.z, poly)) {
-          if (p.type === 'alarm' || p.type === 'power_node' || p.type === 'cryo_canister' || p.type === 'data_vault') {
+          if (p.type === 'plasma_barrel' || p.type === 'hack_turret') {
+            this._triggerInteractiveHazard(p);
+          } else if (p.type === 'alarm' || p.type === 'power_node' || p.type === 'cryo_canister' || p.type === 'data_vault') {
             this._triggerProp(p);
           }
         }
@@ -1014,6 +1076,13 @@ export class GameEngine {
       if (!p.friendly && dist2D(this.player.x, this.player.z, p.x, p.z) <= GAME_CONFIG.empRadius) {
         this.fxGroup.remove(p.mesh);
         this.projectiles.splice(i, 1);
+      }
+    }
+    for (const p of this.props) {
+      if (p.destroyed) continue;
+      if (p.type !== 'plasma_barrel' && p.type !== 'hack_turret') continue;
+      if (dist2D(this.player.x, this.player.z, p.x, p.z) <= GAME_CONFIG.empRadius) {
+        this._triggerInteractiveHazard(p);
       }
     }
     this.hud.pushCallout(hits > 0 ? `EMP PULSE // ${hits} STUNNED` : 'EMP PULSE!', '');
@@ -1153,6 +1222,247 @@ export class GameEngine {
     this.shockwaves.push({ mesh, life: 0.36, maxLife: 0.36, maxR });
   }
 
+  _triggerKillCinematic(isBisect) {
+    if (this.combo > 1 || isBisect) {
+      this._triggerCinematicSlowMo(0.42, 0.18);
+    } else {
+      this._triggerCinematicSlowMo(0.22, 0.32);
+    }
+  }
+
+  _triggerCinematicSlowMo(duration, peakScale) {
+    if (this.cinematicBurstTimer <= 0) {
+      this.cinematicBurstPeak = peakScale;
+    } else {
+      this.cinematicBurstPeak = Math.min(this.cinematicBurstPeak, peakScale);
+    }
+    this.cinematicBurstTimer = Math.max(this.cinematicBurstTimer, duration);
+  }
+
+  _updateCinematicSlowMo(realDt) {
+    if (this.cinematicBurstTimer > 0) {
+      this.cinematicBurstTimer -= realDt;
+      const snap = 1 - Math.exp(-22 * realDt);
+      this.cinematicSlowScale += (this.cinematicBurstPeak - this.cinematicSlowScale) * snap;
+      if (this.cinematicBurstTimer <= 0) {
+        this.cinematicBurstPeak = 1;
+      }
+    } else if (this.cinematicSlowScale < 0.999) {
+      const ease = 1 - Math.exp(-7 * realDt);
+      this.cinematicSlowScale += (1 - this.cinematicSlowScale) * ease;
+    } else {
+      this.cinematicSlowScale = 1;
+    }
+  }
+
+  _getGameplayTimeScale(isBulletTime) {
+    const aimScale = isBulletTime ? GAME_CONFIG.chronoTimeScale : 1;
+    return Math.min(aimScale, this.cinematicSlowScale);
+  }
+
+  _syncChronoPresentation(isSlowActive) {
+    const root = document.getElementById('game-root');
+    if (root) root.classList.toggle('chrono-slow', isSlowActive);
+    const btn = document.getElementById('btn-chrono');
+    if (btn) btn.classList.toggle('active', isSlowActive);
+  }
+
+  _triggerInteractiveHazard(prop, opts = {}) {
+    if (!prop || prop.destroyed) return;
+    if (prop.type === 'plasma_barrel') {
+      this.ignitePlasmaBarrel(prop, 1, opts);
+    } else if (prop.type === 'hack_turret') {
+      this._hackTurret(prop);
+    }
+  }
+
+  ignitePlasmaBarrel(prop, chainIndex = 1, opts = {}) {
+    if (!prop || prop.destroyed || prop.type !== 'plasma_barrel') return;
+    if (prop.pendingDetonation) return;
+    prop.pendingDetonation = true;
+    prop.chainIndex = chainIndex;
+    prop.playerHeroImmune = prop.playerHeroImmune || !!opts.playerHeroDash;
+    const fuse = chainIndex > 1 ? GAME_CONFIG.plasmaBarrelChainFuse : 0;
+    if (fuse <= 0) {
+      this._detonatePlasmaBarrel(prop);
+    } else {
+      prop.fuseTimer = fuse;
+    }
+  }
+
+  _detonatePlasmaBarrel(prop) {
+    if (!prop || prop.destroyed) return;
+    prop.destroyed = true;
+    prop.mesh.visible = false;
+
+    const { x, z } = prop;
+    const chainIndex = prop.chainIndex || 1;
+    const blastR = GAME_CONFIG.plasmaBarrelBlastRadius;
+
+    this.sound.playBarrelBoom();
+    this._triggerCinematicSlowMo(0.38, 0.2);
+    this.sceneMgr.kickImpact(1.05, 1.25, 0.55);
+    this._spawnShockwave(x, z, blastR, 0xff6a22);
+    this._spawnShockwave(x, z, blastR * 0.75, COLORS.cyan);
+    this._spawnBarrelExplosionFx(x, z);
+
+    if (chainIndex >= 2) {
+      this.hud.pushCallout(`CHAIN BLAST x${chainIndex}!`, 'gold');
+      this.player.chrono = Math.min(1, this.player.chrono + 0.4);
+      this._addScore(220 * chainIndex);
+    } else {
+      this._addScore(120);
+    }
+
+    for (const e of this.enemies) {
+      if (!e.alive || e.falling) continue;
+      if (dist2D(e.x, e.z, x, z) <= blastR) {
+        this._damageEnemy(e, GAME_CONFIG.plasmaBarrelDamage, false, 0xff6a22, 'emp');
+      }
+    }
+
+    if (!prop.playerHeroImmune && this.player.dashTime <= 0 && this.player.invuln <= 0) {
+      if (dist2D(this.player.x, this.player.z, x, z) <= blastR) {
+        this._damagePlayer();
+      }
+    }
+
+    for (const other of this.props) {
+      if (other === prop || other.destroyed || other.type !== 'plasma_barrel') continue;
+      if (other.pendingDetonation) continue;
+      if (dist2D(other.x, other.z, x, z) <= blastR) {
+        this.ignitePlasmaBarrel(other, chainIndex + 1);
+      }
+    }
+  }
+
+  _spawnBarrelExplosionFx(x, z) {
+    const shared = getKillFxShared();
+    const emberColors = [0xff6a22, 0xff2e18, COLORS.cyan, 0xffbe2e];
+    const shardCount = 18 + Math.floor(Math.random() * 7);
+    for (let i = 0; i < shardCount; i++) {
+      if (this._activeKillFxCount() >= MAX_KILL_FX_PARTS) break;
+      const color = emberColors[i % emberColors.length];
+      const geo = Math.random() < 0.55 ? shared.shardBoxGeo : shared.shardTetGeo;
+      const shardMat = new THREE.MeshStandardMaterial({
+        color,
+        emissive: color,
+        emissiveIntensity: 1.9,
+        transparent: true,
+        opacity: 0.98,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false
+      });
+      const mesh = new THREE.Mesh(geo, shardMat);
+      mesh.position.set(x, 0.85 + Math.random() * 0.55, z);
+      const ang = Math.random() * Math.PI * 2;
+      const spd = 6 + Math.random() * 12;
+      this.fxGroup.add(mesh);
+      this.killFx.push({
+        kind: 'shard',
+        mesh,
+        life: 0.68,
+        maxLife: 0.68,
+        vx: Math.cos(ang) * spd,
+        vy: 4.5 + Math.random() * 7,
+        vz: Math.sin(ang) * spd,
+        rx: (Math.random() - 0.5) * 14,
+        rz: (Math.random() - 0.5) * 14,
+        bounced: false
+      });
+    }
+  }
+
+  _hackTurret(prop) {
+    if (!prop || prop.destroyed || prop.type !== 'hack_turret' || prop.hacked) return;
+    prop.hacked = true;
+    prop.hackTimer = GAME_CONFIG.hackTurretDuration;
+    prop.fireCooldown = 0.25;
+    const head = prop.mesh.getObjectByName('headCore');
+    if (head?.material) {
+      head.material.emissive.setHex(COLORS.cyan);
+      head.material.emissiveIntensity = 1.65;
+      head.material.color.setHex(0x0a3040);
+    }
+    const ring = prop.mesh.getObjectByName('friendRing');
+    if (ring?.material) ring.material.opacity = 0.78;
+    this.sound.playParry();
+    this.hud.pushCallout('TURRET HACKED!', 'cyan');
+    this._addScore(200);
+    this.player.chrono = Math.min(1, this.player.chrono + 0.25);
+  }
+
+  _updatePlasmaBarrelFuses(dt) {
+    for (const p of this.props) {
+      if (p.destroyed || p.type !== 'plasma_barrel' || !p.pendingDetonation) continue;
+      p.fuseTimer -= dt;
+      if (p.fuseTimer <= 0) {
+        this._detonatePlasmaBarrel(p);
+      }
+    }
+  }
+
+  _updateHackTurrets(dt) {
+    for (const p of this.props) {
+      if (p.destroyed || p.type !== 'hack_turret' || !p.hacked) continue;
+      if (this.extractUnlocked) {
+        p.hacked = false;
+        p.hackTimer = 0;
+        const head = p.mesh.getObjectByName('headCore');
+        if (head?.material) {
+          head.material.emissive.setHex(COLORS.gold);
+          head.material.emissiveIntensity = 1.1;
+          head.material.color.setHex(0x3a3018);
+        }
+        const ring = p.mesh.getObjectByName('friendRing');
+        if (ring?.material) ring.material.opacity = 0;
+        continue;
+      }
+      p.hackTimer -= dt;
+      if (p.hackTimer <= 0) {
+        p.hacked = false;
+        const headOff = p.mesh.getObjectByName('headCore');
+        if (headOff?.material) {
+          headOff.material.emissive.setHex(COLORS.gold);
+          headOff.material.emissiveIntensity = 1.1;
+          headOff.material.color.setHex(0x3a3018);
+        }
+        const ringOff = p.mesh.getObjectByName('friendRing');
+        if (ringOff?.material) ringOff.material.opacity = 0;
+        continue;
+      }
+
+      let target = null;
+      let bestD = GAME_CONFIG.hackTurretRange;
+      for (const e of this.enemies) {
+        if (!e.alive || e.falling) continue;
+        const d = dist2D(e.x, e.z, p.x, p.z);
+        if (d < bestD) {
+          bestD = d;
+          target = e;
+        }
+      }
+
+      const headGroup = p.mesh.getObjectByName('turretHead');
+      if (headGroup) {
+        headGroup.rotation.y += dt * 0.85;
+        if (target) {
+          const desired = Math.atan2(target.x - p.x, target.z - p.z);
+          headGroup.rotation.y = lerpAngle(headGroup.rotation.y, desired, 1 - Math.exp(-9 * dt));
+        }
+      }
+
+      p.fireCooldown -= dt;
+      if (target && p.fireCooldown <= 0) {
+        p.fireCooldown = GAME_CONFIG.hackTurretFireInterval;
+        const dx = target.x - p.x;
+        const dz = target.z - p.z;
+        const len = Math.hypot(dx, dz) || 1;
+        this._spawnProjectile(p.x, p.z, dx / len, dz / len, 28, COLORS.cyan, null, true);
+      }
+    }
+  }
+
   _spawnProjectile(x, z, dx, dz, speed, color, owner, friendly = false) {
     const mesh = new THREE.Mesh(
       new THREE.SphereGeometry(friendly ? 0.32 : 0.28, 8, 8),
@@ -1285,10 +1595,12 @@ export class GameEngine {
     this._addScore(200 * Math.min(6, this.combo));
     this.player.dashes = Math.min(this.player.maxDashes, this.player.dashes + 1);
     this.echoSystem.addCharge(this.hasMod('chrono_leech') ? 0.28 : 0.14);
+    this.player.chrono = Math.min(1, this.player.chrono + 0.25);
     if (this.hasMod('chrono_leech')) {
-      this.player.chrono = Math.min(1, this.player.chrono + 0.3);
+      this.player.chrono = Math.min(1, this.player.chrono + 0.05);
     }
-    this.hitstop = Math.max(this.hitstop, GAME_CONFIG.hitstopKill);
+    this._triggerKillCinematic(isBisect);
+    this.hitstop = Math.min(Math.max(this.hitstop, GAME_CONFIG.hitstopKill), GAME_CONFIG.hitstopSnap);
     this.sceneMgr.kickImpact(0.62, 0.65, 0.38);
     this._pushKillCallout(resolvedKind);
 
@@ -1543,24 +1855,43 @@ export class GameEngine {
       return;
     }
 
-    // Hitstop freeze frames for crisp impact feel
+    this._updateCinematicSlowMo(realDt);
+
+    // Hitstop freeze frames for crisp impact feel (timers still advance)
     if (this.hitstop > 0) {
       this.hitstop -= realDt;
-      this.sceneMgr.updateEffects(realDt, true);
+      if (this.chronoTapToggle) {
+        this.chronoTapSurgeLeft = Math.max(0, this.chronoTapSurgeLeft - realDt);
+        if (this.chronoTapSurgeLeft <= 0) this.chronoTapToggle = false;
+      }
+      const slowFx = this.cinematicSlowScale < 0.92;
+      this._syncChronoPresentation(slowFx);
+      this.sceneMgr.updateEffects(realDt, slowFx);
       this.sceneMgr.render();
-      return;
+      if (this.hitstop > 0) return;
     }
 
-    // Bullet-Time logic (holding drag OR Space/Shift OR HUD Chrono button)
-    const wantsBT = this.pointerDown || this.keys.has(' ') || this.keys.has('shift') || this.chronoBtnHeld;
+    const chronoTapActive = this.chronoTapToggle && this.chronoTapSurgeLeft > 0;
+    // Bullet-Time logic (holding drag OR Space/Shift OR HUD Chrono button / tap toggle)
+    const wantsBT = this.pointerDown || this.keys.has(' ') || this.keys.has('shift')
+      || this.chronoBtnHeld || (chronoTapActive && this.player.chrono > 0.03);
     const isBulletTime = wantsBT && this.player.chrono > 0.03;
     if (isBulletTime) {
       this.player.chrono = Math.max(0, this.player.chrono - GAME_CONFIG.chronoDrainRate * realDt);
+      if (chronoTapActive && this.player.chrono <= 0.03) {
+        this.chronoTapToggle = false;
+        this.chronoTapSurgeLeft = 0;
+      }
     } else {
       this.player.chrono = Math.min(1, this.player.chrono + GAME_CONFIG.chronoRegenRate * realDt);
     }
+    if (chronoTapActive) {
+      this.chronoTapSurgeLeft = Math.max(0, this.chronoTapSurgeLeft - realDt);
+      if (this.chronoTapSurgeLeft <= 0) this.chronoTapToggle = false;
+    }
 
-    const dt = realDt * (isBulletTime ? GAME_CONFIG.chronoTimeScale : 1.0);
+    const dt = realDt * this._getGameplayTimeScale(isBulletTime);
+    this._syncChronoPresentation(isBulletTime || this.cinematicSlowScale < 0.92);
 
     this.sound.update(realDt, isBulletTime, this.isLoud, this.combo);
     this.sceneMgr.updateMood(this.isLoud, secTime);
@@ -1810,8 +2141,13 @@ export class GameEngine {
         for (const prop of this.props) {
           if (prop.destroyed) continue;
           if (prop.type === 'cryo_conduit' || prop.type === 'volt_server') continue;
-          if (dist2D(p.x, p.z, prop.x, prop.z) < 2.1) {
-            this._triggerProp(prop);
+          const hitR = prop.type === 'plasma_barrel' || prop.type === 'hack_turret' ? 1.65 : 2.1;
+          if (dist2D(p.x, p.z, prop.x, prop.z) < hitR) {
+            if (prop.type === 'plasma_barrel' || prop.type === 'hack_turret') {
+              this._triggerInteractiveHazard(prop, { playerHeroDash: true });
+            } else {
+              this._triggerProp(prop);
+            }
           }
         }
 
@@ -2010,6 +2346,17 @@ export class GameEngine {
         }
       }
 
+      if (!remove) {
+        for (const prop of this.props) {
+          if (prop.destroyed || prop.type !== 'plasma_barrel') continue;
+          if (dist2D(pr.x, pr.z, prop.x, prop.z) < 1.35) {
+            this.ignitePlasmaBarrel(prop, 1);
+            remove = true;
+            break;
+          }
+        }
+      }
+
       // Entity hit
       if (!remove) {
         if (pr.friendly) {
@@ -2038,6 +2385,9 @@ export class GameEngine {
   }
 
   _updatePropsAndFX(dt, time) {
+    this._updatePlasmaBarrelFuses(dt);
+    this._updateHackTurrets(dt);
+
     // Animate props
     for (const p of this.props) {
       if (p.destroyed) continue;
@@ -2045,6 +2395,16 @@ export class GameEngine {
       if (spinner) spinner.rotation.y += dt * 2.6;
       const beacon = p.mesh.getObjectByName('beacon');
       if (beacon) beacon.scale.setScalar(0.9 + Math.sin(time * (this.alarmActive ? 16 : 4)) * 0.22);
+      const warnRing = p.mesh.getObjectByName('warnRing');
+      if (warnRing) {
+        const pulse = 0.92 + Math.sin(time * 7.5) * 0.14;
+        warnRing.scale.setScalar(pulse);
+        warnRing.material.opacity = 0.38 + (Math.sin(time * 9) + 1) * 0.22;
+      }
+      const friendRing = p.mesh.getObjectByName('friendRing');
+      if (friendRing && p.hacked) {
+        friendRing.material.opacity = 0.55 + (Math.sin(time * 5) + 1) * 0.16;
+      }
     }
 
     // Phantom Decoy timer

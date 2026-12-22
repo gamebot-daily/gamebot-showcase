@@ -208,6 +208,13 @@ export class SoundEngine {
     this._noise(0.24, 0.24, 700);
   }
 
+  playBarrelBoom() {
+    this._tone(90, 28, 0.48, 'sawtooth', 0.5);
+    this._tone(180, 52, 0.32, 'sine', 0.38);
+    this._noise(0.32, 0.36, 420);
+    this._tone(920, 340, 0.14, 'triangle', 0.22);
+  }
+
   playGlass() {
     this._noise(0.18, 0.34, 4800);
     this._tone(1900, 740, 0.12, 'triangle', 0.16);

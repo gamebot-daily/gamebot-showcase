@@ -336,6 +336,56 @@ export async function run({ page, url, assert, screenshot }) {
   assert.ok(await page.locator('#guide-banner').isVisible(), 'Guide banner returns when Guide is ON');
   assert.equal((await page.locator('#guide-text').textContent())?.trim(), GUIDE_STEP2);
 
+  const hazardCounts = await page.evaluate(() => {
+    const g = window.__GHOSTLINE__;
+    return {
+      barrels: g.props.filter((p) => p.type === 'plasma_barrel' && !p.destroyed).length,
+      turrets: g.props.filter((p) => p.type === 'hack_turret' && !p.destroyed).length,
+    };
+  });
+  assert.ok(hazardCounts.barrels >= 2, 'Sector 1 should spawn plasma_barrel props');
+  assert.ok(hazardCounts.turrets >= 1, 'Sector 1 should spawn hack_turret props');
+
+  await page.evaluate(() => {
+    const g = window.__GHOSTLINE__;
+    const barrels = g.props.filter((p) => p.type === 'plasma_barrel' && !p.destroyed);
+    if (barrels.length >= 2) {
+      barrels[0].x = 0;
+      barrels[0].z = 0;
+      barrels[1].x = 2.5;
+      barrels[1].z = 0;
+      barrels[0].mesh.position.set(0, 0, 0);
+      barrels[1].mesh.position.set(2.5, 0, 0);
+      g.ignitePlasmaBarrel(barrels[0], 1, { playerHeroDash: true });
+      for (let i = 0; i < 16; i++) g._updatePlasmaBarrelFuses(0.05);
+    }
+  });
+  await page.waitForTimeout(200);
+  const barrelsDestroyed = await page.evaluate(() => {
+    const g = window.__GHOSTLINE__;
+    return g.props.filter((p) => p.type === 'plasma_barrel' && p.destroyed).length;
+  });
+  assert.ok(barrelsDestroyed >= 2, 'plasma barrel detonation should chain-destroy nearby barrels');
+
+  const turretHacked = await page.evaluate(() => {
+    const g = window.__GHOSTLINE__;
+    const t = g.props.find((p) => p.type === 'hack_turret' && !p.destroyed);
+    if (!t) return false;
+    g._hackTurret(t);
+    return t.hacked === true;
+  });
+  assert.ok(turretHacked, 'hack_turret should flip friendly when hacked');
+
+  const chronoBtn = page.locator('#btn-chrono');
+  await chronoBtn.click();
+  await page.waitForTimeout(120);
+  let chronoToggle = await page.evaluate(() => window.__GHOSTLINE__.chronoTapToggle);
+  assert.ok(chronoToggle, 'CHRONO tap-toggle should engage on mobile tap');
+  await chronoBtn.click();
+  await page.waitForTimeout(120);
+  chronoToggle = await page.evaluate(() => window.__GHOSTLINE__.chronoTapToggle);
+  assert.ok(!chronoToggle, 'CHRONO tap-toggle should disengage on second tap');
+
   await tapHudActions(page);
 
   await page.evaluate(() => {

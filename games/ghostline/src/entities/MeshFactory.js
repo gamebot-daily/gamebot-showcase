@@ -434,6 +434,92 @@ export function createPropMesh(prop) {
     const spr = createGlowSprite(COLORS.gold, 3.4, 0.55);
     spr.position.y = 1.6;
     g.add(spr);
+  } else if (prop.type === 'plasma_barrel') {
+    const body = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.52, 0.58, 1.15, 14),
+      new THREE.MeshStandardMaterial({
+        color: 0x4a1208,
+        emissive: 0xff6a22,
+        emissiveIntensity: 1.45,
+        roughness: 0.35,
+        metalness: 0.55
+      })
+    );
+    body.position.y = 0.58;
+    g.add(body);
+    const cap = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.54, 0.54, 0.14, 14),
+      new THREE.MeshStandardMaterial({
+        color: 0xff2e18,
+        emissive: 0xff4400,
+        emissiveIntensity: 1.8,
+        metalness: 0.7
+      })
+    );
+    cap.position.y = 1.22;
+    g.add(cap);
+    const warnRing = new THREE.Mesh(
+      new THREE.RingGeometry(1.05, 1.28, 32),
+      new THREE.MeshBasicMaterial({
+        color: 0xff6a22,
+        transparent: true,
+        opacity: 0.55,
+        side: THREE.DoubleSide
+      })
+    );
+    warnRing.rotation.x = -Math.PI * 0.5;
+    warnRing.position.y = 0.06;
+    warnRing.name = 'warnRing';
+    g.add(warnRing);
+  } else if (prop.type === 'hack_turret') {
+    const base = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.55, 0.72, 0.42, 10),
+      new THREE.MeshStandardMaterial({ color: 0x1a1e28, roughness: 0.45, metalness: 0.8 })
+    );
+    base.position.y = 0.21;
+    g.add(base);
+    const pedestal = new THREE.Mesh(
+      new THREE.BoxGeometry(0.5, 0.85, 0.5),
+      new THREE.MeshStandardMaterial({ color: 0x242a38, roughness: 0.4, metalness: 0.75 })
+    );
+    pedestal.position.y = 0.84;
+    g.add(pedestal);
+    const headGroup = new THREE.Group();
+    headGroup.name = 'turretHead';
+    headGroup.position.y = 1.35;
+    const head = new THREE.Mesh(
+      new THREE.BoxGeometry(0.72, 0.38, 1.05),
+      new THREE.MeshStandardMaterial({
+        color: 0x3a3018,
+        emissive: COLORS.gold,
+        emissiveIntensity: 1.1,
+        metalness: 0.8,
+        roughness: 0.25
+      })
+    );
+    head.name = 'headCore';
+    headGroup.add(head);
+    const barrelL = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.09, 0.09, 0.65, 8),
+      new THREE.MeshStandardMaterial({ color: 0x8899aa, metalness: 0.9, roughness: 0.2 })
+    );
+    barrelL.rotation.x = Math.PI * 0.5;
+    barrelL.position.set(0, 0.02, 0.58);
+    headGroup.add(barrelL);
+    g.add(headGroup);
+    const friendRing = new THREE.Mesh(
+      new THREE.RingGeometry(1.35, 1.58, 32),
+      new THREE.MeshBasicMaterial({
+        color: COLORS.cyan,
+        transparent: true,
+        opacity: 0,
+        side: THREE.DoubleSide
+      })
+    );
+    friendRing.rotation.x = -Math.PI * 0.5;
+    friendRing.position.y = 0.06;
+    friendRing.name = 'friendRing';
+    g.add(friendRing);
   }
   return g;
 }
