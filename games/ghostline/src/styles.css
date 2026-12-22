@@ -473,6 +473,11 @@ html, body, #game-root {
 
 .action-btn.echo-btn { border-color: rgba(182, 77, 255, 0.75); color: #e2b8ff; }
 .action-btn.echo-btn.active { background: rgba(182, 77, 255, 0.38); box-shadow: 0 0 16px rgba(182, 77, 255, 0.8); }
+.action-btn.parry-btn { border-color: rgba(0, 240, 255, 0.85); color: var(--cyan); }
+.action-btn.parry-btn.active {
+  background: rgba(0, 240, 255, 0.28);
+  box-shadow: 0 0 18px rgba(0, 240, 255, 0.75);
+}
 .action-btn.emp-btn  { border-color: rgba(0, 240, 255, 0.65); color: var(--cyan); }
 .action-btn.web-btn  { border-color: rgba(255, 190, 46, 0.65); color: var(--gold); }
 .action-btn.snap-btn { border-color: var(--magenta); background: rgba(255, 30, 122, 0.3); color: #fff; box-shadow: 0 0 14px rgba(255, 30, 122, 0.6); }

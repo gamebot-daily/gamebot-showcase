@@ -37,6 +37,8 @@ export class HUD {
     this.btnAudio = document.getElementById('btn-audio');
     this.btnEcho = document.getElementById('btn-echo');
     this.elEchoLabel = document.getElementById('btn-echo-label');
+    this.btnParry = document.getElementById('btn-parry');
+    this.elParryLabel = document.getElementById('btn-parry-label');
     this.btnEmp = document.getElementById('btn-emp');
     this.elEmpLabel = document.getElementById('btn-emp-label');
     this.elWebLabel = document.getElementById('btn-web-label');
@@ -150,6 +152,22 @@ export class HUD {
       this.btnEcho.classList.add('disabled');
       this.btnEcho.classList.remove('active');
       this.elEchoLabel.textContent = state.echoHasHistory ? `ECHO ${Math.round(state.echoCharge * 100)}%` : 'DASH FIRST';
+    }
+
+    // Blade Parry button
+    if (this.btnParry) {
+      const parryActive = state.parryWindow > 0;
+      this.btnParry.classList.toggle('active', parryActive);
+      if (parryActive) {
+        this.btnParry.classList.remove('disabled');
+        this.elParryLabel.textContent = 'PARRY!';
+      } else if (state.parryCooldown <= 0) {
+        this.btnParry.classList.remove('disabled');
+        this.elParryLabel.textContent = 'BLADE PARRY';
+      } else {
+        this.btnParry.classList.add('disabled');
+        this.elParryLabel.textContent = `PARRY ${state.parryCooldown.toFixed(1)}s`;
+      }
     }
 
     // EMP button

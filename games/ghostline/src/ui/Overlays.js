@@ -46,7 +46,7 @@ export class Overlays {
         </div>
         <div class="ctrl-card">
           <strong>PARRY, EMP & GRAVITY KILLS</strong>
-          Dash through bolts to Blade Parry. Press <b>E</b> for EMP. Blast hostiles through glass railings off open skyscraper ledges!
+          Tap <b>PARRY</b> or press <b>Q</b>/<b>F</b> for Blade Parry; dash through bolts to reflect them. Press <b>E</b> for EMP. Knock hostiles off open skyscraper ledges!
         </div>
       </div>
     `;

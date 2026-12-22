@@ -68,6 +68,55 @@ async function launchSectorOne(page, assert) {
   return state;
 }
 
+async function dispatchSlingshotTouch(page, { startX, startY, endX, endY, touchId = 77 }) {
+  await page.evaluate(
+    ({ startX, startY, endX, endY, touchId }) => {
+      const canvas = document.getElementById('webgl-canvas');
+
+      const makeTouch = (id, x, y) =>
+        new Touch({
+          identifier: id,
+          target: canvas,
+          clientX: x,
+          clientY: y,
+          pageX: x,
+          pageY: y,
+          radiusX: 1,
+          radiusY: 1,
+          rotationAngle: 0,
+          force: 1,
+        });
+
+      const fireOn = (target, type, touches, changed) => {
+        target.dispatchEvent(
+          new TouchEvent(type, {
+            cancelable: true,
+            bubbles: true,
+            touches,
+            targetTouches: touches,
+            changedTouches: changed,
+          }),
+        );
+      };
+
+      const t0 = makeTouch(touchId, startX, startY);
+      fireOn(canvas, 'touchstart', [t0], [t0]);
+
+      const steps = 8;
+      for (let i = 1; i <= steps; i++) {
+        const k = i / steps;
+        const x = startX + (endX - startX) * k;
+        const y = startY + (endY - startY) * k;
+        const tm = makeTouch(touchId, x, y);
+        fireOn(window, 'touchmove', [tm], [tm]);
+      }
+      const t1 = makeTouch(touchId, endX, endY);
+      fireOn(window, 'touchend', [], [t1]);
+    },
+    { startX, startY, endX, endY, touchId },
+  );
+}
+
 async function touchShortTap(page) {
   await page.evaluate(() => {
     const canvas = document.getElementById('webgl-canvas');
@@ -89,8 +138,8 @@ async function touchShortTap(page) {
         force: 1,
       });
 
-    const fire = (type, touches, changed) => {
-      canvas.dispatchEvent(
+    const fire = (target, type, touches, changed) => {
+      target.dispatchEvent(
         new TouchEvent(type, {
           cancelable: true,
           bubbles: true,
@@ -102,72 +151,32 @@ async function touchShortTap(page) {
     };
 
     const t0 = makeTouch(55, cx, cy);
-    fire('touchstart', [t0], [t0]);
-    const t1 = makeTouch(55, cx + 3, cy + 2);
-    fire('touchend', [], [t1]);
+    fire(canvas, 'touchstart', [t0], [t0]);
+    const t1 = makeTouch(55, cx + 8, cy + 6);
+    fire(window, 'touchend', [], [t1]);
   });
 }
 
-async function touchSlingshotDash(page) {
-  await page.evaluate(() => {
+async function touchCanvasCenter(page) {
+  return page.evaluate(() => {
     const canvas = document.getElementById('webgl-canvas');
     const rect = canvas.getBoundingClientRect();
-    const cx = rect.left + rect.width * 0.5;
-    const cy = rect.top + rect.height * 0.55;
-    const tx = rect.left + rect.width * 0.5;
-    const ty = rect.top + rect.height * 0.22;
-
-    const makeTouch = (id, x, y) =>
-      new Touch({
-        identifier: id,
-        target: canvas,
-        clientX: x,
-        clientY: y,
-        pageX: x,
-        pageY: y,
-        radiusX: 1,
-        radiusY: 1,
-        rotationAngle: 0,
-        force: 1,
-      });
-
-    const fire = (type, touches, changed) => {
-      canvas.dispatchEvent(
-        new TouchEvent(type, {
-          cancelable: true,
-          bubbles: true,
-          touches,
-          targetTouches: touches,
-          changedTouches: changed,
-        }),
-      );
+    return {
+      cx: rect.left + rect.width * 0.5,
+      cy: rect.top + rect.height * 0.55,
     };
-
-    const t0 = makeTouch(77, cx, cy);
-    fire('touchstart', [t0], [t0]);
-    const steps = 8;
-    for (let i = 1; i <= steps; i++) {
-      const k = i / steps;
-      const x = cx + (tx - cx) * k;
-      const y = cy + (ty - cy) * k;
-      const tm = makeTouch(77, x, y);
-      fire('touchmove', [tm], [tm]);
-    }
-    const t1 = makeTouch(77, tx, ty);
-    fire('touchend', [], [t1]);
   });
 }
 
-async function mouseSlingshotDash(page, assert) {
+async function mouseSlingshotDrag(page, assert, { endOffsetX = 0, endOffsetY = 0 }) {
   const canvas = page.locator('#webgl-canvas');
   const box = await canvas.boundingBox();
   assert.ok(box && box.width > 0, 'canvas bounding box');
   const cx = box.x + box.width * 0.5;
   const cy = box.y + box.height * 0.55;
-  const ty = box.y + box.height * 0.22;
   await page.mouse.move(cx, cy);
   await page.mouse.down();
-  await page.mouse.move(cx, ty, { steps: 10 });
+  await page.mouse.move(cx + endOffsetX, cy + endOffsetY, { steps: 10 });
   await page.mouse.up();
 }
 
@@ -204,8 +213,30 @@ async function assertRunnerMoved(page, assert, before, label) {
   assert.ok(dist > 0.35 || after.dashTime > 0, `${label}: Runner should dash or move (Δ=${dist.toFixed(2)})`);
 }
 
+async function assertSlingshotDirection(page, assert, before, { expectDeltaX, expectDeltaZ }, label) {
+  await page.waitForTimeout(650);
+  const after = await page.evaluate(() => {
+    const g = window.__GHOSTLINE__;
+    return { x: g.player.x, z: g.player.z };
+  });
+  const dx = after.x - before.x;
+  const dz = after.z - before.z;
+  if (expectDeltaX !== 0) {
+    assert.ok(
+      expectDeltaX * dx > 0.15,
+      `${label}: expected world X ${expectDeltaX > 0 ? 'increase' : 'decrease'} (Δx=${dx.toFixed(2)})`,
+    );
+  }
+  if (expectDeltaZ !== 0) {
+    assert.ok(
+      expectDeltaZ * dz > 0.15,
+      `${label}: expected world Z ${expectDeltaZ > 0 ? 'increase' : 'decrease'} (Δz=${dz.toFixed(2)})`,
+    );
+  }
+}
+
 async function tapHudActions(page) {
-  for (const id of ['#btn-echo', '#btn-emp', '#btn-cam-mode']) {
+  for (const id of ['#btn-echo', '#btn-parry', '#btn-emp', '#btn-cam-mode']) {
     const btn = page.locator(id);
     await btn.waitFor({ state: 'visible', timeout: 8000 });
     const box = await btn.boundingBox();
@@ -214,7 +245,7 @@ async function tapHudActions(page) {
     } else {
       await btn.click({ force: true });
     }
-    await page.waitForTimeout(250);
+    await page.waitForTimeout(280);
   }
 }
 
@@ -227,7 +258,6 @@ export async function run({ page, url, assert, screenshot }) {
   await screenshot('ghostline-title-mobile.png');
 
   const guideText0 = await page.locator('#guide-text').textContent().catch(() => '');
-  // Guide banner appears after sector launch (not on title)
 
   const beforeShortTap = await launchSectorOne(page, assert);
   const guideText1 = (await page.locator('#guide-text').textContent())?.trim() || '';
@@ -237,13 +267,56 @@ export async function run({ page, url, assert, screenshot }) {
   await touchShortTap(page);
   await assertRunnerUnchanged(page, assert, beforeShortTap, 'mobile short tap');
 
+  const { cx, cy } = await touchCanvasCenter(page);
+
+  const refillDashes = () =>
+    page.evaluate(() => {
+      const g = window.__GHOSTLINE__;
+      g.player.dashes = g.player.maxDashes;
+    });
+
+  const beforeDownPull = await page.evaluate(() => {
+    const g = window.__GHOSTLINE__;
+    return { x: g.player.x, z: g.player.z };
+  });
+  await dispatchSlingshotTouch(page, {
+    startX: cx,
+    startY: cy,
+    endX: cx,
+    endY: cy + 90,
+    touchId: 81,
+  });
+  await assertSlingshotDirection(page, assert, beforeDownPull, { expectDeltaX: 0, expectDeltaZ: -1 }, 'pull DOWN launches UP');
+  await refillDashes();
+  await page.waitForTimeout(200);
+
+  const beforeLeftPull = await page.evaluate(() => {
+    const g = window.__GHOSTLINE__;
+    return { x: g.player.x, z: g.player.z };
+  });
+  await dispatchSlingshotTouch(page, {
+    startX: cx,
+    startY: cy,
+    endX: cx - 90,
+    endY: cy,
+    touchId: 82,
+  });
+  await assertSlingshotDirection(page, assert, beforeLeftPull, { expectDeltaX: 1, expectDeltaZ: 0 }, 'pull LEFT launches RIGHT');
+  await refillDashes();
+  await page.waitForTimeout(200);
+
   const beforeMobile = await page.evaluate(() => {
     const g = window.__GHOSTLINE__;
     return { x: g.player.x, z: g.player.z };
   });
-
-  await touchSlingshotDash(page);
-  await assertRunnerMoved(page, assert, beforeMobile, 'mobile touch slingshot');
+  await dispatchSlingshotTouch(page, {
+    startX: cx,
+    startY: cy,
+    endX: cx,
+    endY: cy - 100,
+    touchId: 83,
+  });
+  await assertRunnerMoved(page, assert, beforeMobile, 'mobile touch slingshot up-pull');
 
   await page.waitForTimeout(400);
   const guideText2 = (await page.locator('#guide-text').textContent())?.trim() || '';
@@ -264,6 +337,13 @@ export async function run({ page, url, assert, screenshot }) {
   assert.equal((await page.locator('#guide-text').textContent())?.trim(), GUIDE_STEP2);
 
   await tapHudActions(page);
+
+  const parryLabel = await page.locator('#btn-parry-label').textContent();
+  assert.ok(
+    parryLabel && (parryLabel.includes('PARRY') || parryLabel.includes('COOL')),
+    `PARRY HUD should update after tap (got: ${parryLabel})`,
+  );
+
   await screenshot('ghostline-sector1-mobile.png');
   mobileCollector.assertClean('mobile viewport');
 
@@ -283,11 +363,15 @@ export async function run({ page, url, assert, screenshot }) {
     const g = window.__GHOSTLINE__;
     return { x: g.player.x, z: g.player.z };
   });
-  await mouseSlingshotDash(page, assert);
+  await mouseSlingshotDrag(page, assert, { endOffsetX: 0, endOffsetY: -120 });
   await assertRunnerMoved(page, assert, beforeDesktop, 'desktop mouse slingshot');
 
   const echoLabel = await page.locator('#btn-echo-label').textContent();
   assert.ok(echoLabel && echoLabel.length > 2, 'ECHO button label should render');
+  await page.locator('#btn-parry').click();
+  await page.waitForTimeout(200);
+  const parryDesktopLabel = await page.locator('#btn-parry-label').textContent();
+  assert.ok(parryDesktopLabel?.includes('PARRY'), 'Desktop PARRY tap activates HUD state');
   await page.locator('#btn-emp').click();
   await page.locator('#btn-web-mode').click();
   await page.waitForTimeout(400);
