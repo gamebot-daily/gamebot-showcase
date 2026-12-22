@@ -71,7 +71,7 @@ export class SceneManager {
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     this.renderer.setSize(window.innerWidth, window.innerHeight);
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.15;
+    this.renderer.toneMappingExposure = 1.28;
     try {
       this.renderer.shadowMap.enabled = true;
       this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -137,6 +137,14 @@ export class SceneManager {
     this.moodLight = new THREE.PointLight(COLORS.cyan, 1.8, 70);
     this.moodLight.position.set(0, 14, 0);
     this.scene.add(this.moodLight);
+
+    this.characterFill = new THREE.DirectionalLight(0xb8ddff, 1.05);
+    this.characterFill.position.set(-10, 22, 14);
+    this.scene.add(this.characterFill);
+
+    this.characterRim = new THREE.DirectionalLight(0xffffff, 0.55);
+    this.characterRim.position.set(14, 8, -12);
+    this.scene.add(this.characterRim);
   }
 
   _initSkylineAndRain() {

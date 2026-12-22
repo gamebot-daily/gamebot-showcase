@@ -2,6 +2,11 @@
  * GHOSTLINE 3D: OVERDRIVE — desktop + mobile touch smoke.
  */
 
+import { join, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const ARTIFACTS_DIR = join(dirname(fileURLToPath(import.meta.url)), '../../test-artifacts');
+
 const GUIDE_STEP1 =
   'Pull back anywhere to aim in slow-mo, release to dash. Release inside the ring to cancel.';
 const GUIDE_STEP2 =
@@ -85,19 +90,22 @@ function rectsOverlap(a, b) {
   return !(a.right <= b.left || a.left >= b.right || a.bottom <= b.top || a.top >= b.bottom);
 }
 
-/** Sector briefing card must not overlap guide banner or bottom action buttons. */
+/** Sector briefing must not overlap guide banner or bottom action buttons while both show. */
 async function assertBriefingDoesNotOverlapBottomHud(page, assert, label) {
   const result = await page.evaluate(() => {
     const briefing = document.getElementById('briefing-banner');
+    const guide = document.getElementById('guide-banner');
     if (!briefing || briefing.classList.contains('hidden')) {
       return { ok: false, reason: 'briefing banner not visible' };
     }
     const b = briefing.getBoundingClientRect();
-    const guide = document.getElementById('guide-banner');
-  if (guide && !guide.classList.contains('hidden')) {
+    if (guide && !guide.classList.contains('hidden')) {
       const g = guide.getBoundingClientRect();
+      const gapPx = g.top - b.bottom;
       const hitGuide = !(b.bottom <= g.top || b.top >= g.bottom || b.right <= g.left || b.left >= g.right);
-      if (hitGuide) return { ok: false, id: 'guide-banner' };
+      if (hitGuide || gapPx < 8) {
+        return { ok: false, id: 'guide-banner', gapPx, hitGuide };
+      }
     }
     const buttons = [...document.querySelectorAll('.hud-bottom .action-btn')].filter(
       (btn) => !btn.classList.contains('hidden') && btn.getBoundingClientRect().width > 0,
@@ -107,15 +115,38 @@ async function assertBriefingDoesNotOverlapBottomHud(page, assert, label) {
       const hit = !(r.right <= b.left || r.left >= b.right || r.bottom <= b.top || r.top >= b.bottom);
       if (hit) return { ok: false, id: btn.id };
     }
-    const cluster = document.querySelector('.hud-bottom-cluster');
-    const cbr = cluster?.getBoundingClientRect();
-    const insideCluster = cbr && b.top >= cbr.top - 2 && b.bottom <= cbr.bottom + 2;
-    return { ok: true, insideCluster: !!insideCluster, buttonCount: buttons.length };
+    return { ok: true, gapPx: guide && !guide.classList.contains('hidden')
+      ? guide.getBoundingClientRect().top - b.bottom
+      : null };
   });
   assert.ok(
-    result.ok && result.insideCluster !== false,
-    `${label}: briefing overlaps ${result.id || result.reason || 'HUD'} (in cluster: ${result.insideCluster})`,
+    result.ok,
+    `${label}: briefing overlaps ${result.id || result.reason || 'HUD'} (gap=${result.gapPx})`,
   );
+}
+
+async function ensureGuideOn(page) {
+  await page.evaluate(() => {
+    const g = window.__GHOSTLINE__;
+    g.guideEnabled = true;
+    localStorage.setItem('ghostline_guide_enabled', 'true');
+    g.hud.syncGuideToggle(true);
+    g.hud.updateGuide(g._computeGuideText());
+  });
+  await page.waitForTimeout(80);
+}
+
+async function screenshotCanvasCenter(page, filename) {
+  const box = await page.locator('#webgl-canvas').boundingBox();
+  if (!box || box.width <= 0) throw new Error('canvas bounding box for center crop');
+  const w = Math.floor(box.width * 0.72);
+  const h = Math.floor(box.height * 0.52);
+  const x = Math.floor(box.x + (box.width - w) / 2);
+  const y = Math.floor(box.y + box.height * 0.22);
+  await page.screenshot({
+    path: join(ARTIFACTS_DIR, filename),
+    clip: { x, y, width: w, height: h },
+  });
 }
 
 async function assertCharacterModelsLoaded(page, assert, label) {
@@ -499,6 +530,7 @@ export async function run({ page, url, assert, screenshot }) {
   const guideText0 = await page.locator('#guide-text').textContent().catch(() => '');
 
   const beforeShortTap = await launchSectorOne(page, assert);
+  await ensureGuideOn(page);
   await assertBriefingDoesNotOverlapBottomHud(page, assert, 'Sector 1 portrait briefing');
   await assertCharacterModelsLoaded(page, assert, 'Sector 1');
   await assertZoomAndMapScale(page, assert);
@@ -579,6 +611,21 @@ export async function run({ page, url, assert, screenshot }) {
   assert.equal((await page.locator('#guide-text').textContent())?.trim(), GUIDE_STEP2);
 
   await assertGuideDoesNotOverlapActions(page, assert, 'Sector 1 portrait guide ON');
+  await page.evaluate(() => {
+    const g = window.__GHOSTLINE__;
+    const e = g.enemies.find((en) => en.alive && en.type === 'striker') || g.enemies.find((en) => en.alive);
+    if (e) {
+      g.player.x = e.x - 4.2;
+      g.player.z = e.z;
+      g.player.vx = 0;
+      g.player.vz = 0;
+      g.player.dashTime = 0;
+      g.playerMesh.position.set(g.player.x, 0, g.player.z);
+      e.mesh.position.set(e.x, 0, e.z);
+    }
+  });
+  await page.waitForTimeout(500);
+  await screenshotCanvasCenter(page, 'ghostline-characters-close-portrait-390.png');
   await screenshot('ghostline-sector1-models-portrait-390.png');
   await screenshot('ghostline-sector1-guide-portrait-390.png');
 
@@ -667,8 +714,23 @@ export async function run({ page, url, assert, screenshot }) {
   await page.waitForFunction(() => window.__GHOSTLINE__?.characterModels != null, { timeout: 45_000 });
   await page.waitForTimeout(500);
   await launchSector(page, assert, 'server_farm');
-  await page.waitForTimeout(500);
+  await ensureGuideOn(page);
+  await assertBriefingDoesNotOverlapBottomHud(page, assert, 'Sector 5 portrait briefing + guide');
+  await page.waitForTimeout(300);
+  await screenshot('ghostline-sector5-portrait-briefing-guide-390.png');
   await screenshot('ghostline-sector5-palette-portrait-390.png');
+
+  await page.setViewportSize({ width: 844, height: 390 });
+  await page.waitForTimeout(200);
+  await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 60_000 });
+  await page.waitForFunction(() => window.__GHOSTLINE__?.characterModels != null, { timeout: 45_000 });
+  await page.waitForTimeout(400);
+  await launchSector(page, assert, 'server_farm');
+  await ensureGuideOn(page);
+  await assertBriefingDoesNotOverlapBottomHud(page, assert, 'Sector 5 landscape briefing + guide');
+  await screenshot('ghostline-sector5-landscape-briefing-guide-844.png');
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.waitForTimeout(250);
 
   await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 60_000 });
   await page.waitForFunction(() => window.__GHOSTLINE__?.characterModels != null, { timeout: 45_000 });
@@ -680,6 +742,7 @@ export async function run({ page, url, assert, screenshot }) {
   await page.waitForFunction(() => window.__GHOSTLINE__?.characterModels != null, { timeout: 45_000 });
   await page.waitForTimeout(500);
   await launchSector(page, assert, 'penthouse_sanctum');
+  await ensureGuideOn(page);
   await assertBriefingDoesNotOverlapBottomHud(page, assert, 'Boss sector portrait briefing');
   await page.waitForTimeout(600);
   await assertGuideDoesNotOverlapActions(page, assert, 'Boss sector portrait guide ON');
@@ -687,7 +750,12 @@ export async function run({ page, url, assert, screenshot }) {
   await screenshot('ghostline-boss-portrait-390.png');
 
   await page.setViewportSize({ width: 844, height: 390 });
+  await page.waitForTimeout(200);
+  await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 60_000 });
+  await page.waitForFunction(() => window.__GHOSTLINE__?.characterModels != null, { timeout: 45_000 });
   await page.waitForTimeout(400);
+  await launchSector(page, assert, 'penthouse_sanctum');
+  await ensureGuideOn(page);
   await assertBriefingDoesNotOverlapBottomHud(page, assert, 'Boss sector landscape briefing');
   await screenshot('ghostline-briefing-landscape-844.png');
   await assertGuideDoesNotOverlapActions(page, assert, 'Boss sector landscape guide ON');

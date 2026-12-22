@@ -30,14 +30,17 @@ const ENEMY_TYPE_TO_MODEL = {
   boss_archon: 'boss'
 };
 
+/** Visual-only heights (collision radii stay in constants / EnemyAI). */
 const TARGET_HEIGHT = {
-  runner: 2.05,
-  echo: 2.05,
-  guard: 2.05,
-  enforcer: 2.35,
-  wire_cutter: 2.0,
-  boss: 5.2
+  runner: 2.95,
+  echo: 2.95,
+  guard: 2.88,
+  enforcer: 3.25,
+  wire_cutter: 2.78,
+  boss: 6.6
 };
+
+const VISUAL_SCALE = 1.22;
 
 const ENEMY_PALETTE = {
   turret: { color: 0xff4d4d, scale: 1.0, ring: 0xff3b55 },
@@ -81,18 +84,41 @@ function cloneTemplate(key) {
   return { root, gltf: tpl, model };
 }
 
-function tintEmissiveMeshes(object, hex, intensity = 1.6) {
+function boostReadabilityMaterials(object, accentHex, emissiveBoost = 2.8) {
+  const accent = new THREE.Color(accentHex);
   object.traverse((o) => {
     if (!o.isMesh || !o.material) return;
     const mats = Array.isArray(o.material) ? o.material : [o.material];
     for (const m of mats) {
+      if (m.color) {
+        const base = m.color.clone();
+        base.lerp(new THREE.Color(0x88aacc), 0.22);
+        base.lerp(accent, 0.12);
+        m.color.copy(base);
+      }
       if (m.emissive) {
         m.emissive = m.emissive.clone?.() || m.emissive;
-        m.emissive.setHex(hex);
-        m.emissiveIntensity = intensity;
+        m.emissive.copy(accent);
+        m.emissiveIntensity = emissiveBoost;
       }
+      if (typeof m.metalness === 'number') m.metalness = Math.min(m.metalness, 0.45);
+      if (typeof m.roughness === 'number') m.roughness = Math.max(m.roughness, 0.42);
     }
   });
+}
+
+function addTypeAccent(root, accentHex, y = 1.38, spriteScale = 4.2, opacity = 0.78) {
+  const visor = new THREE.Mesh(
+    new THREE.BoxGeometry(0.42, 0.1, 0.18),
+    new THREE.MeshBasicMaterial({ color: accentHex })
+  );
+  visor.position.set(0, y, 0.32);
+  visor.name = 'typeVisorAccent';
+  root.add(visor);
+  const glow = createGlowSprite(accentHex, spriteScale, opacity);
+  glow.position.y = y - 0.05;
+  glow.name = 'typeChestGlow';
+  root.add(glow);
 }
 
 function addEnemyDecor(root, type, cfg) {
@@ -188,7 +214,10 @@ export function createPlayerMesh() {
   if (!modelsReady) return createPlayerMeshProcedural();
   const cloned = cloneTemplate('runner');
   if (!cloned) return createPlayerMeshProcedural();
-  const { root } = cloned;
+  const { root, model } = cloned;
+  model.scale.multiplyScalar(VISUAL_SCALE);
+  boostReadabilityMaterials(model, COLORS.cyan, 3.1);
+  addTypeAccent(root, COLORS.cyan, 1.42, 4.6, 0.82);
   const halo = new THREE.Mesh(
     new THREE.RingGeometry(0.75, 0.95, 24),
     new THREE.MeshBasicMaterial({ color: COLORS.cyan, side: THREE.DoubleSide, transparent: true, opacity: 0.7 })
@@ -196,8 +225,8 @@ export function createPlayerMesh() {
   halo.rotation.x = -Math.PI * 0.5;
   halo.position.y = 0.08;
   root.add(halo);
-  const glow = createGlowSprite(COLORS.cyan, 2.8, 0.42);
-  glow.position.y = 1.1;
+  const glow = createGlowSprite(COLORS.cyan, 4.2, 0.62);
+  glow.position.y = 1.25;
   root.add(glow);
   attachCharacterMeta(root, { kind: 'soldier', rigKey: 'runner', usingGlb: true, movePhase: Math.random() * 6.28 });
   return root;
@@ -208,20 +237,19 @@ export function createEchoMesh() {
   const cloned = cloneTemplate('echo');
   if (!cloned) return createEchoMeshProcedural();
   const { root, model } = cloned;
+  model.scale.multiplyScalar(VISUAL_SCALE);
+  boostReadabilityMaterials(model, COLORS.violet, 3.2);
   model.traverse((o) => {
     if (!o.isMesh || !o.material) return;
     const mats = Array.isArray(o.material) ? o.material : [o.material];
     for (const m of mats) {
       m.transparent = true;
-      m.opacity = 0.72;
-      if (m.emissive) {
-        m.emissive.setHex(COLORS.violet);
-        m.emissiveIntensity = 1.8;
-      }
+      m.opacity = 0.78;
     }
   });
-  const glow = createGlowSprite(COLORS.violet, 3.6, 0.6);
-  glow.position.y = 1.1;
+  addTypeAccent(root, COLORS.violet, 1.4, 4.8, 0.85);
+  const glow = createGlowSprite(COLORS.violet, 4.4, 0.72);
+  glow.position.y = 1.28;
   root.add(glow);
   attachCharacterMeta(root, { kind: 'soldier', rigKey: 'echo', usingGlb: true, movePhase: Math.random() * 6.28 });
   return root;
@@ -235,10 +263,19 @@ export function createEnemyMesh(type) {
   if (!cloned) return createEnemyMeshProcedural(type);
 
   const { root, gltf, model } = cloned;
-  const extraScale = type === 'enforcer' ? 1.08 : type === 'boss_archon' ? 1 : cfg.scale * (type === 'wire_cutter' ? 1 : 0.98);
-  if (extraScale !== 1) root.scale.multiplyScalar(extraScale);
+  model.scale.multiplyScalar(VISUAL_SCALE);
+  const extraScale = type === 'enforcer' ? 1.06 : type === 'boss_archon' ? 1.05 : cfg.scale * (type === 'wire_cutter' ? 1 : 0.96);
+  if (extraScale !== 1) model.scale.multiplyScalar(extraScale);
 
-  tintEmissiveMeshes(model, cfg.color, type === 'boss_archon' ? 2.2 : 1.65);
+  const emBoost = type === 'boss_archon' ? 3.4 : type === 'enforcer' ? 3.0 : 2.85;
+  boostReadabilityMaterials(model, cfg.color, emBoost);
+  if (type !== 'boss_archon') {
+    addTypeAccent(root, cfg.color, type === 'wire_cutter' ? 1.28 : 1.36, type === 'enforcer' ? 5.2 : 4.4, 0.8);
+  } else {
+    const glow = createGlowSprite(cfg.color, 8.5, 0.72);
+    glow.position.y = 2.8;
+    root.add(glow);
+  }
   addEnemyDecor(root, type, cfg);
 
   const meta = {

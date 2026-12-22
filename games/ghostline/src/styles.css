@@ -561,16 +561,27 @@ html, body, #game-root {
   min-height: 44px;
 }
 
-/* Sector briefing toast — lives in .hud-bottom-cluster above guide + actions */
+/* Sector briefing — upper HUD band (guide stays in bottom cluster) */
+.hud-briefing-anchor {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  top: clamp(148px, 26vh, 220px);
+  width: min(520px, 92vw);
+  max-width: 92vw;
+  pointer-events: none;
+  z-index: 11;
+}
+
 #briefing-banner {
   width: 100%;
   pointer-events: none;
   text-align: center;
-  background: rgba(6, 12, 24, 0.9);
+  background: rgba(6, 12, 24, 0.92);
   border-top: 2px solid var(--cyan);
   border-bottom: 2px solid var(--magenta);
   border-radius: 4px;
-  padding: 8px 16px;
+  padding: 8px 14px;
   backdrop-filter: blur(8px);
   box-shadow: 0 4px 18px rgba(0, 0, 0, 0.35);
 }
@@ -585,10 +596,10 @@ html, body, #game-root {
 
 #briefing-sub {
   font-size: 11px;
-  line-height: 1.35;
+  line-height: 1.38;
   color: var(--text);
   margin-top: 4px;
-  max-height: 3.2em;
+  max-height: 4.2em;
   overflow: hidden;
 }
 
@@ -1051,6 +1062,21 @@ html, body, #game-root {
     font-size: 9px;
   }
 
+  .hud-briefing-anchor {
+    top: clamp(132px, 22vh, 200px);
+    width: min(520px, 94vw);
+  }
+
+  #briefing-title {
+    font-size: 13px;
+    letter-spacing: 0.12em;
+  }
+
+  #briefing-sub {
+    font-size: 10px;
+    max-height: 4.4em;
+  }
+
   .hud-bottom-cluster {
     bottom: max(12px, env(safe-area-inset-bottom));
     max-width: 96vw;
@@ -1101,6 +1127,20 @@ html, body, #game-root {
 }
 
 @media (orientation: landscape) and (max-height: 500px) {
+  .hud-briefing-anchor {
+    top: max(44px, env(safe-area-inset-top));
+    width: min(360px, 46vw);
+  }
+
+  #briefing-title {
+    font-size: 11px;
+  }
+
+  #briefing-sub {
+    font-size: 9px;
+    max-height: 3.6em;
+  }
+
   .hud-top-left {
     max-width: 34vw;
   }
