@@ -27,7 +27,11 @@ export const SECTORS = [
     ],
     props: [
       { type: 'alarm', x: 11, z: -8.5 },
-      { type: 'cryo_canister', x: 2, z: -5.5 }
+      { type: 'cryo_canister', x: 2, z: -5.5 },
+      { type: 'plasma_barrel', x: 6.5, z: -3.8 },
+      { type: 'plasma_barrel', x: 9.5, z: 3.2 },
+      { type: 'plasma_barrel', x: 3, z: 6 },
+      { type: 'hack_turret', x: 4.5, z: -1.5 }
     ],
     enemies: [
       { type: 'turret', x: 1, z: -2.5 },
@@ -57,7 +61,9 @@ export const SECTORS = [
     props: [
       { type: 'cryo_conduit', x: 0, z: 0 },
       { type: 'alarm', x: 12, z: 9 },
-      { type: 'cryo_canister', x: -7, z: -7 }
+      { type: 'cryo_canister', x: -7, z: -7 },
+      { type: 'plasma_barrel', x: 6, z: -4 },
+      { type: 'plasma_barrel', x: -5, z: 5 }
     ],
     enemies: [
       { type: 'shield', x: -1, z: -2.5 },
@@ -91,7 +97,9 @@ export const SECTORS = [
     props: [
       { type: 'power_node', id: 'n1', x: -12, z: -8 },
       { type: 'volt_server', x: 8, z: 6 },
-      { type: 'alarm', x: 14, z: 8 }
+      { type: 'alarm', x: 14, z: 8 },
+      { type: 'plasma_barrel', x: 0, z: -3 },
+      { type: 'hack_turret', x: -6, z: 0 }
     ],
     enemies: [
       { type: 'striker', x: -4, z: 6 },
@@ -127,7 +135,9 @@ export const SECTORS = [
       { type: 'cryo_conduit', x: 1, z: 0 },
       { type: 'cryo_canister', x: 10, z: -5 },
       { type: 'cryo_canister', x: 10, z: 5 },
-      { type: 'alarm', x: 13, z: -9 }
+      { type: 'alarm', x: 13, z: -9 },
+      { type: 'plasma_barrel', x: 5, z: -6 },
+      { type: 'plasma_barrel', x: -4, z: 4 }
     ],
     enemies: [
       { type: 'sniper', x: 12, z: -7 },
@@ -161,7 +171,11 @@ export const SECTORS = [
       { type: 'volt_server', x: -4, z: -2 },
       { type: 'volt_server', x: 4,  z: 3 },
       { type: 'data_vault',  x: 13, z: -9 },
-      { type: 'alarm',       x: -12, z: 9 }
+      { type: 'alarm',       x: -12, z: 9 },
+      { type: 'plasma_barrel', x: -2, z: -6 },
+      { type: 'plasma_barrel', x: 8, z: 2 },
+      { type: 'plasma_barrel', x: 0, z: 5 },
+      { type: 'hack_turret', x: 11, z: -1 }
     ],
     enemies: [
       { type: 'wire_cutter', x: -3, z: 4 },
@@ -197,7 +211,9 @@ export const SECTORS = [
     props: [
       { type: 'cryo_canister', x: -3, z: -6.5 },
       { type: 'cryo_canister', x: 4,  z: 6.5 },
-      { type: 'alarm', x: 15, z: -6.5 }
+      { type: 'alarm', x: 15, z: -6.5 },
+      { type: 'plasma_barrel', x: 2, z: -2 },
+      { type: 'plasma_barrel', x: -5, z: 2 }
     ],
     enemies: [
       { type: 'link_twin', pairId: 'tw1', x: -2, z: -6 },
@@ -237,7 +253,10 @@ export const SECTORS = [
       { type: 'power_node', id: 'sec_n2', x: 14,  z: 9 },
       { type: 'alarm', x: -14, z: -9 },
       { type: 'alarm', x: 14,  z: -9 },
-      { type: 'volt_server', x: 0, z: -1 }
+      { type: 'volt_server', x: 0, z: -1 },
+      { type: 'plasma_barrel', x: -2, z: -5 },
+      { type: 'plasma_barrel', x: 3, z: 3 },
+      { type: 'hack_turret', x: -8, z: -2 }
     ],
     enemies: [
       { type: 'enforcer', x: -4, z: -8 },
@@ -274,7 +293,10 @@ export const SECTORS = [
       { type: 'cryo_conduit', x: -4, z: -2 },
       { type: 'volt_server',  x: 4,  z: -2 },
       { type: 'data_vault',   x: -15, z: -10 },
-      { type: 'alarm',        x: 15,  z: -10 }
+      { type: 'alarm',        x: 15,  z: -10 },
+      { type: 'plasma_barrel', x: 0, z: 5 },
+      { type: 'plasma_barrel', x: -10, z: -3 },
+      { type: 'hack_turret', x: 10, z: 2 }
     ],
     enemies: [
       { type: 'link_twin', pairId: 'gg1', x: -11, z: -7 },
@@ -330,7 +352,11 @@ export const SECTORS = [
       { type: 'cryo_conduit', x: -15, z: 0 },
       { type: 'volt_server',  x: 15,  z: 0 },
       { type: 'cryo_canister', x: -6, z: -9 },
-      { type: 'cryo_canister', x: 6,  z: -9 }
+      { type: 'cryo_canister', x: 6,  z: -9 },
+      { type: 'plasma_barrel', x: -4, z: 2 },
+      { type: 'plasma_barrel', x: 4, z: 2 },
+      { type: 'plasma_barrel', x: 0, z: -8 },
+      { type: 'hack_turret', x: -10, z: -6 }
     ],
     enemies: [
       { type: 'boss_archon', x: 0, z: -3 },
@@ -375,6 +401,14 @@ export function generateEndlessSector(wave) {
   props.push({ type: 'volt_server',  x: w * 0.25,  z: 0 });
   props.push({ type: 'alarm',        x: w * 0.36,  z: -d * 0.34 });
   props.push({ type: 'cryo_canister', x: 0, z: 0 });
+  props.push({ type: 'plasma_barrel', x: -4, z: -d * 0.22 });
+  props.push({ type: 'plasma_barrel', x: 5, z: d * 0.18 });
+  if (wave >= 2) {
+    props.push({ type: 'hack_turret', x: 0, z: -d * 0.12 });
+  }
+  if (wave >= 4) {
+    props.push({ type: 'plasma_barrel', x: w * 0.2, z: 0 });
+  }
 
   const pool = ['striker', 'turret', 'shield', 'sniper', 'wire_cutter', 'enforcer'];
   const count = Math.min(13, 4 + wave);

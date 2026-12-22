@@ -68,6 +68,8 @@ export class Minimap {
       ctx.fillStyle =
         p.type === 'cryo_conduit' || p.type === 'cryo_canister' ? '#72e8ff' :
         p.type === 'volt_server' || p.type === 'data_vault' ? '#ffbe2e' :
+        p.type === 'plasma_barrel' ? '#ff6a22' :
+        p.type === 'hack_turret' ? (p.hacked ? '#00f0ff' : '#ffbe2e') :
         p.type === 'alarm' ? '#ff3355' : '#ff1e7a';
       ctx.beginPath();
       ctx.arc(tx(p.x), tz(p.z), 3, 0, Math.PI * 2);

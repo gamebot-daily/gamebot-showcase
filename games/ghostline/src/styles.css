@@ -482,6 +482,27 @@ html, body, #game-root {
 .action-btn.web-btn  { border-color: rgba(255, 190, 46, 0.65); color: var(--gold); }
 .action-btn.snap-btn { border-color: var(--magenta); background: rgba(255, 30, 122, 0.3); color: #fff; box-shadow: 0 0 14px rgba(255, 30, 122, 0.6); }
 .action-btn.chrono-btn { border-color: rgba(114, 232, 255, 0.65); color: var(--ice); }
+.action-btn.chrono-btn.active {
+  background: rgba(114, 232, 255, 0.28);
+  box-shadow: 0 0 18px rgba(114, 232, 255, 0.75);
+}
+
+#game-root.chrono-slow::after {
+  content: '';
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 9;
+  box-shadow:
+    inset 0 0 90px 24px rgba(114, 232, 255, 0.22),
+    inset 0 0 140px 48px rgba(182, 77, 255, 0.14);
+  animation: chrono-vignette-pulse 1.35s ease-in-out infinite;
+}
+
+@keyframes chrono-vignette-pulse {
+  0%, 100% { opacity: 0.72; }
+  50% { opacity: 1; }
+}
 
 .key-hint {
   font-size: 10px;
