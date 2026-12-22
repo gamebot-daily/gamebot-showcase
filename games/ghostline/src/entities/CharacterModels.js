@@ -138,7 +138,7 @@ function boostReadabilityMaterials(object, accentHex, emissiveBoost = 1.35) {
   });
 }
 
-/** Worker / guard: darken bright helmet & vest so player key light + bloom stay readable. */
+/** Worker / guard: keep mesh albedo readable without accent emissive bloom near the player light. */
 function boostGuardWorkerMaterials(object) {
   object.traverse((o) => {
     if (!o.isMesh || !o.material) return;
@@ -147,22 +147,73 @@ function boostGuardWorkerMaterials(object) {
       if (m.color) {
         const base = m.color.clone();
         const lum = 0.299 * base.r + 0.587 * base.g + 0.114 * base.b;
-        if (lum > 0.42) {
-          base.multiplyScalar(0.52);
-          base.lerp(new THREE.Color(0x3d3830), 0.18);
+        if (lum > 0.5) {
+          base.multiplyScalar(0.82);
+          base.lerp(new THREE.Color(0x7a7268), 0.06);
+        } else if (lum < 0.2) {
+          base.multiplyScalar(1.22);
+          base.lerp(new THREE.Color(0x98a0a8), 0.14);
         } else {
-          base.multiplyScalar(0.88);
+          base.multiplyScalar(1.1);
         }
         m.color.copy(base);
       }
       if (m.emissive) {
-        m.emissive.setRGB(0, 0, 0);
-        if (typeof m.emissiveIntensity === 'number') m.emissiveIntensity = 0;
+        m.emissive.multiplyScalar(0.08);
+        if (typeof m.emissiveIntensity === 'number') m.emissiveIntensity = Math.min(m.emissiveIntensity, 0.05);
       }
-      if (typeof m.metalness === 'number') m.metalness = Math.min(m.metalness, 0.2);
-      if (typeof m.roughness === 'number') m.roughness = Math.max(m.roughness, 0.74);
+      if (typeof m.metalness === 'number') m.metalness = Math.min(m.metalness, 0.34);
+      if (typeof m.roughness === 'number') m.roughness = Math.max(m.roughness, 0.56);
     }
   });
+}
+
+const _boundsCorner = new THREE.Vector3();
+
+function modelLocalBounds(model) {
+  const box = new THREE.Box3();
+  model.traverse((child) => {
+    if (!child.isMesh || !child.geometry) return;
+    const geom = child.geometry;
+    if (!geom.boundingBox) geom.computeBoundingBox();
+    const bb = geom.boundingBox;
+    for (let i = 0; i < 8; i++) {
+      _boundsCorner.set(
+        i & 1 ? bb.max.x : bb.min.x,
+        i & 2 ? bb.max.y : bb.min.y,
+        i & 4 ? bb.max.z : bb.min.z
+      );
+      _boundsCorner.applyMatrix4(child.matrix);
+      box.expandByPoint(_boundsCorner);
+    }
+  });
+  return box;
+}
+
+/** Armored type marker: twin gold pads on the upper back (parented to the GLB so they track animation). */
+function addArmoredBackPads(model) {
+  const box = modelLocalBounds(model);
+  if (box.isEmpty()) return;
+  const height = box.max.y - box.min.y;
+  const width = box.max.x - box.min.x;
+  const y = box.min.y + height * 0.68;
+  const z = box.max.z + 0.03;
+  const xOff = Math.max(width * 0.17, 0.14);
+  const padMat = new THREE.MeshStandardMaterial({
+    color: COLORS.gold,
+    emissive: COLORS.gold,
+    emissiveIntensity: 0.42,
+    metalness: 0.5,
+    roughness: 0.48
+  });
+  const padGeom = new THREE.BoxGeometry(0.2, 0.16, 0.05);
+  const padL = new THREE.Mesh(padGeom, padMat);
+  padL.name = 'armoredBackPadL';
+  padL.position.set(-xOff, y, z);
+  const padR = new THREE.Mesh(padGeom, padMat);
+  padR.name = 'armoredBackPadR';
+  padR.position.set(xOff, y, z);
+  model.add(padL, padR);
 }
 
 function addWireCutterVisorAccent(root, accentHex, y, spriteScale = 4.2, opacity = 0.78) {
@@ -434,6 +485,7 @@ export function createEnemyMesh(type) {
 
   if (modelKey === 'guard') {
     boostGuardWorkerMaterials(model);
+    if (type === 'armored') addArmoredBackPads(model);
   } else {
     const emBoost = type === 'boss_archon' ? 2.5 : type === 'enforcer' ? 2.05 : 1.85;
     boostReadabilityMaterials(model, cfg.color, emBoost);
