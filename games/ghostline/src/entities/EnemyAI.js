@@ -2,12 +2,17 @@ import * as THREE from 'three';
 import { COLORS } from '../config/constants.js';
 import { dist2D, hasLineOfSight, resolveCircleAABB } from '../systems/Collision.js';
 
+const FIRE_CADENCE = 1 / 1.2;
+const BULLET_SPEED = 1.2;
+
 export function createEnemyState(id, spec, mesh, disabledBossPylon = false) {
-  const maxHp =
+  const typeHp =
     spec.type === 'boss_archon' ? 14 :
     spec.type === 'enforcer' ? 3 :
     spec.type === 'shield' ? 2 :
-    spec.type === 'link_twin' ? 2 : 1;
+    spec.type === 'link_twin' ? 2 :
+    spec.type === 'armored' ? 2 : 1;
+  const maxHp = spec.hp != null ? spec.hp : typeHp;
 
   const enemy = {
     id,
@@ -20,14 +25,15 @@ export function createEnemyState(id, spec, mesh, disabledBossPylon = false) {
     vz: 0,
     vy: 0,
     yaw: Math.random() * Math.PI * 2,
-    radius: spec.type === 'boss_archon' ? 2.1 : spec.type === 'enforcer' ? 1.05 : 0.78,
+    radius: spec.type === 'boss_archon' ? 2.1 : spec.type === 'enforcer' ? 1.05 : spec.type === 'armored' ? 0.88 : 0.78,
     hp: maxHp,
     maxHp,
     alive: true,
     falling: false,
     stunTimer: 0,
     freezeTimer: 0,
-    fireCooldown: 1.15 + Math.random() * 1.45,
+    fireCooldown: (1.15 + Math.random() * 1.45) * FIRE_CADENCE,
+    muzzleCharge: 0,
     patrolDir: Math.random() * Math.PI * 2,
     patrolTimer: 2.0 + Math.random() * 2.5,
     rebootTimer: 0,
@@ -81,6 +87,15 @@ export function updateEnemyAI(enemy, dt, ctx) {
   // Update visual freeze cube
   const iceCube = enemy.mesh.getObjectByName('iceBlock');
   if (iceCube) iceCube.visible = enemy.freezeTimer > 0;
+  const muzzleGlow = enemy.mesh.getObjectByName('muzzleCharge');
+  if (muzzleGlow) {
+    muzzleGlow.visible = enemy.muzzleCharge > 0;
+    if (enemy.muzzleCharge > 0 && muzzleGlow.material) {
+      const pulse = 0.55 + Math.sin(performance.now() * 0.038) * 0.38;
+      muzzleGlow.material.opacity = pulse;
+      muzzleGlow.scale.setScalar(0.85 + (1 - enemy.muzzleCharge / 0.25) * 0.5);
+    }
+  }
 
   if (enemy.freezeTimer > 0) {
     enemy.freezeTimer -= dt;
@@ -163,14 +178,24 @@ export function updateEnemyAI(enemy, dt, ctx) {
 
     enemy.fireCooldown -= dt;
     if (enemy.fireCooldown <= 0) {
-      const count = enemy.bossPhase === 2 ? 7 : 5;
-      const spread = enemy.bossPhase === 2 ? 0.95 : 0.7;
-      for (let i = 0; i < count; i++) {
-        const offset = (i / (count - 1) - 0.5) * spread;
-        const a = enemy.yaw + offset;
-        ctx.spawnProjectile(enemy.x, enemy.z, Math.sin(a), Math.cos(a), 12, COLORS.magenta, enemy);
+      if (enemy.muzzleCharge <= 0) {
+        enemy.muzzleCharge = 0.25;
+      } else {
+        enemy.muzzleCharge -= dt;
+        if (enemy.muzzleCharge <= 0) {
+          const count = enemy.bossPhase === 2 ? 7 : 5;
+          const spread = enemy.bossPhase === 2 ? 0.95 : 0.7;
+          for (let i = 0; i < count; i++) {
+            const offset = (i / (count - 1) - 0.5) * spread;
+            const a = enemy.yaw + offset;
+            ctx.spawnProjectile(enemy.x, enemy.z, Math.sin(a), Math.cos(a), 12 * BULLET_SPEED, COLORS.magenta, enemy);
+          }
+          enemy.fireCooldown = (enemy.bossPhase === 2 ? 1.9 : 2.75) * FIRE_CADENCE;
+          enemy.muzzleCharge = 0;
+        }
       }
-      enemy.fireCooldown = enemy.bossPhase === 2 ? 1.9 : 2.75;
+    } else if (enemy.muzzleCharge > 0 && enemy.fireCooldown > 0) {
+      enemy.muzzleCharge = Math.max(0, enemy.muzzleCharge - dt * 4);
     }
 
     ctx.resolveEnemyBounds(enemy);
@@ -205,7 +230,7 @@ export function updateEnemyAI(enemy, dt, ctx) {
   const dz = target.z - enemy.z;
   enemy.yaw = Math.atan2(dx, dz);
 
-  if (enemy.type === 'striker' || enemy.type === 'enforcer' || enemy.type === 'link_twin' || enemy.type === 'shield') {
+  if (enemy.type === 'striker' || enemy.type === 'enforcer' || enemy.type === 'link_twin' || enemy.type === 'shield' || enemy.type === 'armored') {
     const desired = enemy.type === 'enforcer' ? 5.5 : 7.5;
     if (dist > desired) {
       const spd = enemy.type === 'enforcer' ? 3.4 : enemy.type === 'shield' ? 2.5 : 3.8;
@@ -216,19 +241,30 @@ export function updateEnemyAI(enemy, dt, ctx) {
   }
 
   enemy.fireCooldown -= dt;
-  if (enemy.fireCooldown <= 0 && hasLineOfSight(enemy.x, enemy.z, target.x, target.z, ctx.solidBoxes)) {
-    const speed = enemy.type === 'sniper' ? 22 : enemy.type === 'enforcer' ? 14 : 12;
-    const color = enemy.type === 'sniper' ? COLORS.gold : COLORS.magenta;
-    if (enemy.type === 'enforcer') {
-      for (const ang of [-0.16, 0, 0.16]) {
-        const a = enemy.yaw + ang;
-        ctx.spawnProjectile(enemy.x, enemy.z, Math.sin(a), Math.cos(a), speed, color, enemy);
-      }
-      enemy.fireCooldown = 2.5;
+  const canShoot = enemy.fireCooldown <= 0 && hasLineOfSight(enemy.x, enemy.z, target.x, target.z, ctx.solidBoxes);
+  if (canShoot) {
+    if (enemy.muzzleCharge <= 0) {
+      enemy.muzzleCharge = 0.25;
     } else {
-      ctx.spawnProjectile(enemy.x, enemy.z, dx / dist, dz / dist, speed, color, enemy);
-      enemy.fireCooldown = enemy.type === 'sniper' ? 3.1 : enemy.type === 'turret' ? 1.9 : 2.3;
+      enemy.muzzleCharge -= dt;
+      if (enemy.muzzleCharge <= 0) {
+        const speed = (enemy.type === 'sniper' ? 22 : enemy.type === 'enforcer' ? 14 : 12) * BULLET_SPEED;
+        const color = enemy.type === 'sniper' ? COLORS.gold : COLORS.magenta;
+        if (enemy.type === 'enforcer') {
+          for (const ang of [-0.16, 0, 0.16]) {
+            const a = enemy.yaw + ang;
+            ctx.spawnProjectile(enemy.x, enemy.z, Math.sin(a), Math.cos(a), speed, color, enemy);
+          }
+          enemy.fireCooldown = 2.5 * FIRE_CADENCE;
+        } else {
+          ctx.spawnProjectile(enemy.x, enemy.z, dx / dist, dz / dist, speed, color, enemy);
+          enemy.fireCooldown = (enemy.type === 'sniper' ? 3.1 : enemy.type === 'turret' ? 1.9 : 2.3) * FIRE_CADENCE;
+        }
+        enemy.muzzleCharge = 0;
+      }
     }
+  } else if (enemy.muzzleCharge > 0) {
+    enemy.muzzleCharge = Math.max(0, enemy.muzzleCharge - dt * 4);
   }
 
   enemy.mesh.position.set(enemy.x, 0, enemy.z);

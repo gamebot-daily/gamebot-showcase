@@ -1106,3 +1106,54 @@ html, body, #game-root {
     min-height: 40px;
   }
 }
+
+#world-fx-layer {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 12;
+  overflow: hidden;
+}
+
+.world-hp-pips {
+  position: absolute;
+  display: flex;
+  gap: 3px;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+}
+
+.world-hp-pip {
+  width: 7px;
+  height: 7px;
+  border-radius: 1px;
+  background: rgba(40, 22, 28, 0.85);
+  border: 1px solid rgba(255, 120, 80, 0.35);
+  box-shadow: none;
+}
+
+.world-hp-pip.lit {
+  background: #ff4d3a;
+  border-color: #ffbe2e;
+  box-shadow: 0 0 6px rgba(255, 80, 50, 0.85);
+}
+
+.world-cause-tag {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  font-family: var(--mono);
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  text-shadow: 0 0 8px currentColor;
+  pointer-events: none;
+  white-space: nowrap;
+}
+
+.fx-cause-slash { color: #00f0ff; }
+.fx-cause-wire { color: #e040ff; }
+.fx-cause-parry { color: #00fff5; }
+.fx-cause-barrel { color: #ffbe2e; }
+.fx-cause-turret { color: #72e8ff; }
+.fx-cause-emp { color: #b64dff; }
+.fx-cause-armor { color: #ffbe2e; }

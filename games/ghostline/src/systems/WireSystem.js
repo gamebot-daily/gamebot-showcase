@@ -244,7 +244,7 @@ export class WireSystem {
   /**
    * Spawn a translucent 3D glowing polygon plane for Vector Snap impact!
    */
-  spawnPolygonFlash(poly, color = COLORS.magenta, opacity = 0.65, persistent = false) {
+  spawnPolygonFlash(poly, color = COLORS.magenta, opacity = 0.72, persistent = false) {
     if (poly.length < 3) return;
     const shape = new THREE.Shape();
     shape.moveTo(poly[0].x, -poly[0].z);
@@ -264,9 +264,10 @@ export class WireSystem {
       depthWrite: false
     });
     const mesh = new THREE.Mesh(geo, mat);
-    mesh.position.y = persistent ? 0.16 : 0.45;
+    mesh.position.y = 0.16;
     this.group.add(mesh);
-    this.flashMeshes.push({ mesh, life: 0.48, maxLife: 0.48, persistent });
+    const snapDuration = persistent ? 0.48 : 0.4;
+    this.flashMeshes.push({ mesh, life: snapDuration, maxLife: snapDuration, persistent });
   }
 
   update(dt) {
@@ -290,8 +291,8 @@ export class WireSystem {
         this.flashMeshes.splice(i, 1);
       } else {
         const k = f.life / f.maxLife;
-        f.mesh.material.opacity = k * 0.75;
-        f.mesh.position.y = 0.45 + (1 - k) * 0.7;
+        f.mesh.material.opacity = k * 0.82;
+        f.mesh.position.y = 0.16;
       }
     }
   }

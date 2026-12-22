@@ -35,6 +35,7 @@ export const SECTORS = [
     ],
     enemies: [
       { type: 'turret', x: 1, z: -2.5 },
+      { type: 'armored', x: 5, z: -1 },
       { type: 'striker', x: 8, z: -5 },
       { type: 'striker', x: 12.5, z: 4.5 },
       { type: 'turret', x: 9, z: 7 }
@@ -68,6 +69,7 @@ export const SECTORS = [
     enemies: [
       { type: 'shield', x: -1, z: -2.5 },
       { type: 'shield', x: 1, z: 2.5 },
+      { type: 'armored', x: 4, z: -4 },
       { type: 'striker', x: 9, z: 6 },
       { type: 'turret', x: -9, z: -8 },
       { type: 'sniper', x: 12, z: -2 }
@@ -103,6 +105,7 @@ export const SECTORS = [
     ],
     enemies: [
       { type: 'striker', x: -4, z: 6 },
+      { type: 'armored', x: 0, z: 4 },
       { type: 'striker', x: 9,  z: 6 },
       { type: 'wire_cutter', x: 2, z: -6 },
       { type: 'sniper', x: 13, z: -8 },
@@ -144,6 +147,7 @@ export const SECTORS = [
       { type: 'sniper', x: 12, z: 7 },
       { type: 'shield', x: 1,  z: 5 },
       { type: 'shield', x: 1,  z: -5 },
+      { type: 'armored', x: -5, z: 0 },
       { type: 'striker', x: -8, z: 8 },
       { type: 'wire_cutter', x: 10, z: 0 }
     ]
@@ -183,6 +187,7 @@ export const SECTORS = [
       { type: 'turret',      x: -11, z: 4 },
       { type: 'turret',      x: 12, z: -4 },
       { type: 'enforcer',    x: 2,  z: -8 },
+      { type: 'armored',     x: -2, z: -4 },
       { type: 'striker',     x: 11, z: 5 }
     ]
   },
@@ -221,6 +226,7 @@ export const SECTORS = [
       { type: 'sniper', x: 14, z: -5 },
       { type: 'sniper', x: 14, z: 5 },
       { type: 'shield', x: 5, z: 0 },
+      { type: 'armored', x: -8, z: 0 },
       { type: 'striker', x: -11, z: 5 },
       { type: 'enforcer', x: 12, z: 0 }
     ]
@@ -261,6 +267,7 @@ export const SECTORS = [
     enemies: [
       { type: 'enforcer', x: -4, z: -8 },
       { type: 'enforcer', x: 4,  z: -8 },
+      { type: 'armored', x: 0, z: 3 },
       { type: 'turret',   x: -13, z: -5 },
       { type: 'turret',   x: 13,  z: -5 },
       { type: 'wire_cutter', x: -5, z: 5 },
@@ -303,6 +310,8 @@ export const SECTORS = [
       { type: 'link_twin', pairId: 'gg1', x: 11,  z: -7 },
       { type: 'shield',      x: -4, z: 7 },
       { type: 'shield',      x: 4,  z: 7 },
+      { type: 'armored',     x: -8, z: 4 },
+      { type: 'armored',     x: 8,  z: 4 },
       { type: 'wire_cutter', x: 0,  z: 0 },
       { type: 'sniper',      x: -16, z: 0 },
       { type: 'sniper',      x: 16,  z: 0 },
@@ -360,6 +369,8 @@ export const SECTORS = [
     ],
     enemies: [
       { type: 'boss_archon', x: 0, z: -3 },
+      { type: 'armored', x: -10, z: -2 },
+      { type: 'armored', x: 10, z: -2 },
       { type: 'turret', x: -16, z: 10 },
       { type: 'turret', x: 16,  z: 10 }
     ]
@@ -410,7 +421,7 @@ export function generateEndlessSector(wave) {
     props.push({ type: 'plasma_barrel', x: w * 0.2, z: 0 });
   }
 
-  const pool = ['striker', 'turret', 'shield', 'sniper', 'wire_cutter', 'enforcer'];
+  const pool = ['striker', 'turret', 'shield', 'sniper', 'wire_cutter', 'enforcer', 'armored'];
   const count = Math.min(13, 4 + wave);
   for (let i = 0; i < count; i++) {
     const angle = (i / count) * Math.PI * 2;
@@ -418,7 +429,9 @@ export function generateEndlessSector(wave) {
     const radZ = d * 0.30;
     const ex = Math.cos(angle) * radX;
     const ez = Math.sin(angle) * radZ;
-    const type = pool[(i + wave) % pool.length];
+    let type = pool[(i + wave) % pool.length];
+    if (type === 'armored' && wave < 2 && i % 3 !== 0) type = 'striker';
+    if (wave >= 5 && type === 'striker' && i % 4 === 0) type = 'armored';
     enemies.push({ type, x: ex, z: ez });
   }
 
