@@ -597,7 +597,24 @@ async function assertSlingshotDirection(page, assert, before, { expectDeltaX, ex
   }
 }
 
+async function waitForGameplayHud(page) {
+  await page.waitForFunction(
+    () => {
+      const g = window.__GHOSTLINE__;
+      if (!g || g.mode !== 'playing') return false;
+      const backdrop = document.getElementById('overlay-backdrop');
+      if (backdrop && !backdrop.classList.contains('hidden')) return false;
+      const cam = document.getElementById('btn-cam-mode');
+      if (!cam || cam.classList.contains('hidden')) return false;
+      const r = cam.getBoundingClientRect();
+      return r.width > 2 && r.height > 2;
+    },
+    { timeout: 15_000 },
+  );
+}
+
 async function tapHudActions(page) {
+  await waitForGameplayHud(page);
   for (const id of ['#btn-echo', '#btn-parry', '#btn-emp', '#btn-cam-mode']) {
     const btn = page.locator(id);
     await btn.waitFor({ state: 'visible', timeout: 8000 });
@@ -753,6 +770,18 @@ export async function run({ page, url, assert, screenshot }) {
   const kbdVisible = await page.locator('.bars-grid .hint-kbd').isVisible();
   assert.ok(!kbdVisible, 'touch/mobile: ECHO [R] keyboard hint should be hidden');
 
+  const chronoBtnEarly = page.locator('#btn-chrono');
+  await chronoBtnEarly.click();
+  await page.waitForTimeout(120);
+  let chronoToggleEarly = await page.evaluate(() => window.__GHOSTLINE__.chronoTapToggle);
+  assert.ok(chronoToggleEarly, 'CHRONO tap-toggle should engage on mobile tap');
+  await chronoBtnEarly.click();
+  await page.waitForTimeout(120);
+  chronoToggleEarly = await page.evaluate(() => window.__GHOSTLINE__.chronoTapToggle);
+  assert.ok(!chronoToggleEarly, 'CHRONO tap-toggle should disengage on second tap');
+
+  await tapHudActions(page);
+
   const hazardCounts = await page.evaluate(() => {
     const g = window.__GHOSTLINE__;
     return {
@@ -792,18 +821,6 @@ export async function run({ page, url, assert, screenshot }) {
     return t.hacked === true;
   });
   assert.ok(turretHacked, 'hack_turret should flip friendly when hacked');
-
-  const chronoBtn = page.locator('#btn-chrono');
-  await chronoBtn.click();
-  await page.waitForTimeout(120);
-  let chronoToggle = await page.evaluate(() => window.__GHOSTLINE__.chronoTapToggle);
-  assert.ok(chronoToggle, 'CHRONO tap-toggle should engage on mobile tap');
-  await chronoBtn.click();
-  await page.waitForTimeout(120);
-  chronoToggle = await page.evaluate(() => window.__GHOSTLINE__.chronoTapToggle);
-  assert.ok(!chronoToggle, 'CHRONO tap-toggle should disengage on second tap');
-
-  await tapHudActions(page);
 
   await page.evaluate(() => {
     const g = window.__GHOSTLINE__;

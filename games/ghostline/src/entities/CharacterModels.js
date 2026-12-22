@@ -87,10 +87,44 @@ function cloneTemplate(key) {
   return { root, gltf: tpl, model };
 }
 
-function estimateVisorY(model) {
+const _headPos = new THREE.Vector3();
+const _headQ = new THREE.Quaternion();
+const _headOff = new THREE.Vector3();
+
+function findHeadBone(model) {
+  let head = null;
+  model.traverse((o) => {
+    if (o.isBone && /^head$/i.test(o.name)) head = o;
+  });
+  return head;
+}
+
+/** Accent anchor at head (model posed at bind); converted to root local space. */
+function headAccentInRoot(root, model, forward = 0.2) {
+  const head = findHeadBone(model);
+  if (!head) return null;
+  model.updateMatrixWorld(true);
+  head.getWorldPosition(_headPos);
+  head.getWorldQuaternion(_headQ);
+  _headOff.set(0, 0.035, forward).applyQuaternion(_headQ);
+  _headPos.add(_headOff);
+  root.updateMatrixWorld(true);
+  const local = _headPos.clone();
+  root.worldToLocal(local);
+  return local;
+}
+
+function chestGlowInRoot(root, model) {
   model.updateMatrixWorld(true);
   const box = new THREE.Box3().setFromObject(model);
-  return box.min.y + (box.max.y - box.min.y) * 0.86;
+  const height = box.max.y - box.min.y;
+  const world = new THREE.Vector3(
+    (box.min.x + box.max.x) * 0.5,
+    box.min.y + height * 0.52,
+    box.max.z + 0.06
+  );
+  root.updateMatrixWorld(true);
+  return root.worldToLocal(world);
 }
 
 function boostReadabilityMaterials(object, accentHex, emissiveBoost = 1.35) {
@@ -117,7 +151,29 @@ function boostReadabilityMaterials(object, accentHex, emissiveBoost = 1.35) {
   });
 }
 
-function addTypeAccent(root, accentHex, y, spriteScale = 4.2, opacity = 0.78) {
+/** Worker / guard: brighten albedo only — no accent emissive flood (keeps vest/helmet colors). */
+function boostGuardWorkerMaterials(object) {
+  object.traverse((o) => {
+    if (!o.isMesh || !o.material) return;
+    const mats = Array.isArray(o.material) ? o.material : [o.material];
+    for (const m of mats) {
+      if (m.color) {
+        const base = m.color.clone();
+        base.multiplyScalar(1.34);
+        base.lerp(new THREE.Color(0x9098a0), 0.06);
+        m.color.copy(base);
+      }
+      if (m.emissive) {
+        m.emissive.multiplyScalar(0.35);
+        if (typeof m.emissiveIntensity === 'number') m.emissiveIntensity = Math.min(m.emissiveIntensity, 0.22);
+      }
+      if (typeof m.metalness === 'number') m.metalness = Math.min(m.metalness, 0.42);
+      if (typeof m.roughness === 'number') m.roughness = Math.max(m.roughness, 0.5);
+    }
+  });
+}
+
+function addWireCutterVisorAccent(root, accentHex, y, spriteScale = 4.2, opacity = 0.78) {
   const visor = new THREE.Mesh(
     new THREE.BoxGeometry(0.38, 0.08, 0.16),
     new THREE.MeshBasicMaterial({ color: accentHex })
@@ -126,7 +182,35 @@ function addTypeAccent(root, accentHex, y, spriteScale = 4.2, opacity = 0.78) {
   visor.name = 'typeVisorAccent';
   root.add(visor);
   const glow = createGlowSprite(accentHex, spriteScale, opacity);
-  glow.position.y = y - 0.06;
+  glow.position.set(0, y - 0.06, 0.22);
+  glow.name = 'typeChestGlow';
+  root.add(glow);
+}
+
+function addHeadVisorAccent(root, model, accentHex, { spriteScale = 2.6, opacity = 0.48, showVisor = true } = {}) {
+  const pos = headAccentInRoot(root, model);
+  if (!pos) return;
+  if (showVisor) {
+    const visor = new THREE.Mesh(
+      new THREE.BoxGeometry(0.22, 0.055, 0.1),
+      new THREE.MeshBasicMaterial({ color: accentHex, transparent: true, opacity: 0.85 })
+    );
+    visor.position.copy(pos);
+    visor.name = 'typeVisorAccent';
+    root.add(visor);
+  }
+  const glow = createGlowSprite(accentHex, spriteScale, opacity);
+  glow.position.copy(pos);
+  glow.position.y -= 0.05;
+  glow.name = 'typeChestGlow';
+  root.add(glow);
+}
+
+function addGuardSubtleGlow(root, model, accentHex) {
+  root.updateMatrixWorld(true);
+  const pos = chestGlowInRoot(root, model);
+  const glow = createGlowSprite(accentHex, 2.15, 0.3);
+  glow.position.copy(pos);
   glow.name = 'typeChestGlow';
   root.add(glow);
 }
@@ -304,9 +388,9 @@ export function createPlayerMesh() {
   if (!cloned) return createPlayerMeshProcedural();
   const { root, model, gltf } = cloned;
   model.scale.multiplyScalar(VISUAL_SCALE);
-  boostReadabilityMaterials(model, COLORS.cyan, 1.2);
-  const visorY = estimateVisorY(model);
-  addTypeAccent(root, COLORS.cyan, visorY, 2.4, 0.42);
+  boostReadabilityMaterials(model, COLORS.cyan, 1.15);
+  const headY = headAccentInRoot(root, model);
+  addHeadVisorAccent(root, model, COLORS.cyan, { spriteScale: 2.2, opacity: 0.38, showVisor: true });
   const halo = new THREE.Mesh(
     new THREE.RingGeometry(0.75, 0.95, 24),
     new THREE.MeshBasicMaterial({ color: COLORS.cyan, side: THREE.DoubleSide, transparent: true, opacity: 0.7 })
@@ -315,7 +399,8 @@ export function createPlayerMesh() {
   halo.position.y = 0.08;
   root.add(halo);
   const glow = createGlowSprite(COLORS.cyan, 2.2, 0.28);
-  glow.position.y = visorY * 0.72;
+  if (headY) glow.position.copy(headY);
+  glow.position.y *= 0.72;
   root.add(glow);
   const meta = {
     kind: 'runner',
@@ -346,10 +431,11 @@ export function createEchoMesh() {
       m.opacity = 0.78;
     }
   });
-  const visorY = estimateVisorY(model);
-  addTypeAccent(root, COLORS.violet, visorY, 3.8, 0.64);
-  const glow = createGlowSprite(COLORS.violet, 3.6, 0.54);
-  glow.position.y = visorY * 0.72;
+  const headY = headAccentInRoot(root, model);
+  addHeadVisorAccent(root, model, COLORS.violet, { spriteScale: 2.8, opacity: 0.52, showVisor: false });
+  const glow = createGlowSprite(COLORS.violet, 3.2, 0.48);
+  if (headY) glow.position.copy(headY);
+  glow.position.y *= 0.72;
   root.add(glow);
   const meta = {
     kind: 'echo',
@@ -377,17 +463,23 @@ export function createEnemyMesh(type) {
   const extraScale = type === 'enforcer' ? 1.06 : type === 'boss_archon' ? 1.05 : cfg.scale * (type === 'wire_cutter' ? 1 : 0.96);
   if (extraScale !== 1) model.scale.multiplyScalar(extraScale);
 
-  const emBoost = type === 'boss_archon' ? 2.5 : type === 'enforcer' ? 2.05 : 1.85;
-  boostReadabilityMaterials(model, cfg.color, emBoost);
-  const visorY = estimateVisorY(model);
+  if (modelKey === 'guard') {
+    boostGuardWorkerMaterials(model);
+  } else {
+    const emBoost = type === 'boss_archon' ? 2.5 : type === 'enforcer' ? 2.05 : 1.85;
+    boostReadabilityMaterials(model, cfg.color, emBoost);
+  }
   if (type !== 'boss_archon') {
-    addTypeAccent(
-      root,
-      cfg.color,
-      type === 'wire_cutter' ? visorY * 0.94 : visorY,
-      type === 'enforcer' ? 4.0 : 3.5,
-      0.62
-    );
+    if (modelKey === 'wire_cutter') {
+      model.updateMatrixWorld(true);
+      const box = new THREE.Box3().setFromObject(model);
+      const visorY = box.min.y + (box.max.y - box.min.y) * 0.86;
+      addWireCutterVisorAccent(root, cfg.color, visorY * 0.94, 3.5, 0.62);
+    } else if (modelKey === 'guard') {
+      addGuardSubtleGlow(root, model, cfg.color);
+    } else if (modelKey === 'enforcer') {
+      addHeadVisorAccent(root, model, cfg.color, { spriteScale: 2.9, opacity: 0.55, showVisor: true });
+    }
   } else {
     const glow = createGlowSprite(cfg.color, 8.5, 0.72);
     glow.position.y = 2.8;
