@@ -178,6 +178,7 @@ const ENEMY_PALETTE = {
   wire_cutter: { color: 0x2bff88, scale: 0.92, ring: 0x2bff88 },
   link_twin:   { color: 0xff7b29, scale: 1.12, ring: 0xff7b29 },
   enforcer:    { color: 0xe6194b, scale: 1.38, ring: 0xff1e50 },
+  armored:     { color: 0xff8c2e, scale: 1.18, ring: 0xffbe2e },
   boss_archon: { color: 0xff1e7a, scale: 2.35, ring: 0xff1e7a }
 };
 
@@ -208,6 +209,14 @@ export function createEnemyMesh(type) {
     const eye = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.24, 0.5), accentMat);
     eye.position.set(0, 1.28, 0.45);
     root.add(eye);
+    const muzzle = new THREE.Mesh(
+      new THREE.SphereGeometry(0.22, 8, 8),
+      new THREE.MeshBasicMaterial({ color: COLORS.red, transparent: true, opacity: 0 })
+    );
+    muzzle.position.set(0, 1.28, 0.72);
+    muzzle.name = 'muzzleCharge';
+    muzzle.visible = false;
+    root.add(muzzle);
   } else if (type === 'wire_cutter') {
     const body = new THREE.Mesh(new THREE.OctahedronGeometry(0.65, 0), hullMat);
     body.scale.set(1.1, 0.65, 1.35);
@@ -254,6 +263,34 @@ export function createEnemyMesh(type) {
       shield.position.set(0, 1.0, 0.95);
       shield.name = 'frontShield';
       root.add(shield);
+    }
+
+    if (type === 'armored') {
+      const goldMat = new THREE.MeshStandardMaterial({
+        color: COLORS.gold,
+        emissive: COLORS.gold,
+        emissiveIntensity: 1.1,
+        metalness: 0.9,
+        roughness: 0.25
+      });
+      const padL = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.22, 0.42), goldMat);
+      padL.position.set(-0.52 * cfg.scale, 1.35 * cfg.scale, 0.12);
+      const padR = padL.clone();
+      padR.position.x = 0.52 * cfg.scale;
+      const collar = new THREE.Mesh(new THREE.BoxGeometry(0.95 * cfg.scale, 0.14, 0.5), goldMat);
+      collar.position.set(0, 1.52 * cfg.scale, 0.02);
+      root.add(padL, padR, collar);
+    }
+
+    if (type !== 'boss_archon' && type !== 'wire_cutter') {
+      const muzzle = new THREE.Mesh(
+        new THREE.SphereGeometry(0.18, 8, 8),
+        new THREE.MeshBasicMaterial({ color: COLORS.red, transparent: true, opacity: 0.85 })
+      );
+      muzzle.position.set(0, 1.22 * cfg.scale, 0.48 * cfg.scale);
+      muzzle.name = 'muzzleCharge';
+      muzzle.visible = false;
+      root.add(muzzle);
     }
   }
 
@@ -406,6 +443,26 @@ export function createPropMesh(prop) {
     );
     barrel.position.y = 0.68;
     g.add(barrel);
+  } else if (prop.type === 'plasma_barrel') {
+    const barrel = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.5, 0.5, 1.25, 10),
+      new THREE.MeshStandardMaterial({
+        color: 0x442208,
+        emissive: COLORS.gold,
+        emissiveIntensity: 1.15,
+        metalness: 0.75,
+        roughness: 0.28
+      })
+    );
+    barrel.position.y = 0.64;
+    g.add(barrel);
+    const band = new THREE.Mesh(
+      new THREE.TorusGeometry(0.52, 0.06, 6, 16),
+      new THREE.MeshBasicMaterial({ color: COLORS.magenta })
+    );
+    band.rotation.x = Math.PI * 0.5;
+    band.position.y = 0.95;
+    g.add(band);
   } else if (prop.type === 'power_node') {
     const core = new THREE.Mesh(
       new THREE.OctahedronGeometry(0.7, 0),

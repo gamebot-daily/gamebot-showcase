@@ -443,5 +443,46 @@ export async function run({ page, url, assert, screenshot }) {
   await screenshot('ghostline-sector1-desktop.png');
   desktopCollector.assertClean('desktop viewport');
 
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await page.waitForTimeout(600);
+  const fxCollector = attachIssueCollector(page, baseOrigin);
+  await launchSectorOne(page, assert);
+
+  assert.ok(await page.locator('#world-fx-layer').count() > 0, '#world-fx-layer should exist');
+
+  const fxProbe = await page.evaluate(() => {
+    const g = window.__GHOSTLINE__;
+    const tickFx = () => g.worldFx.update(0.02, g.sceneMgr.camera, g.canvas, g.enemies);
+    tickFx();
+    const armored = g.enemies.find((e) => e.alive && e.maxHp > 1);
+    if (!armored) return { ok: false, reason: 'no multi-hp enemy' };
+    const pipBefore = document.querySelectorAll('.world-hp-pip').length;
+    g._damageEnemy(armored, 1, false, 0x00f0ff, 'SLASH');
+    tickFx();
+    return {
+      ok: true,
+      id: armored.id,
+      hp: armored.hp,
+      maxHp: armored.maxHp,
+      pipCount: document.querySelectorAll('.world-hp-pip').length,
+      pipBefore,
+      tagCount: document.querySelectorAll('.world-cause-tag').length,
+      tagText: document.querySelector('.world-cause-tag')?.textContent || '',
+    };
+  });
+  assert.ok(fxProbe.ok, fxProbe.reason || 'multi-HP enemy for FX probe');
+  assert.ok(
+    fxProbe.pipBefore >= fxProbe.maxHp,
+    'multi-HP enemies should render visible HP pips',
+  );
+  assert.ok(fxProbe.tagCount >= 1, 'damaging enemy should spawn a cause tag');
+  assert.ok(
+    fxProbe.tagText === 'ARMOR -1' || fxProbe.tagText === 'SLASH',
+    `expected combat tag (got: ${fxProbe.tagText})`,
+  );
+
+  await page.waitForTimeout(400);
+  fxCollector.assertClean('world-fx combat tags');
+
   void guideText0;
 }

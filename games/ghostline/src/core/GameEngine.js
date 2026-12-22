@@ -27,6 +27,7 @@ import { createEnemyState, updateEnemyAI, resolveWallCollisions } from '../entit
 import { HUD } from '../ui/HUD.js';
 import { Minimap } from '../ui/Minimap.js';
 import { Overlays } from '../ui/Overlays.js';
+import { WorldFxLayer } from '../ui/WorldFxLayer.js';
 
 function lerpAngle(a, b, t) {
   let d = b - a;
@@ -65,6 +66,7 @@ export class GameEngine {
     this.hud = new HUD();
     this.minimap = new Minimap(document.getElementById('minimap-canvas'));
     this.overlays = new Overlays();
+    this.worldFx = new WorldFxLayer();
 
     this.replayOverlay = document.getElementById('replay-overlay');
     this.replayTimerEl = document.getElementById('replay-timer');
@@ -92,6 +94,7 @@ export class GameEngine {
     this.debris = [];
     this.shockwaves = [];
     this.killFx = [];
+    this.slashArcs = [];
     this._sectorCompleteCtx = null;
     this.linkLines = [];
     this.decoy = null;
@@ -729,12 +732,14 @@ export class GameEngine {
     this.debris = [];
     this.shockwaves = [];
     this.killFx = [];
+    this.slashArcs = [];
     this._sectorCompleteCtx = null;
     this.linkLines = [];
     this.decoy = null;
     this.extractUnlocked = false;
     this.sectorSlingshotDashed = false;
     this.sectorKills = 0;
+    this.worldFx.clear();
     this.sectorScore = 0;
     this.combo = 0;
     this.comboTimer = 0;
@@ -956,8 +961,8 @@ export class GameEngine {
             this.sound.playCryo();
             this.hud.pushCallout('CRYO SNAP // FROZEN SOLID!', 'ice');
           } else {
-            const dmg = e.type === 'boss_archon' ? (isCoopEcho ? 4 : 3) : 99;
-            this._damageEnemy(e, dmg, true, isCoopEcho ? COLORS.violet : COLORS.magenta);
+            const dmg = e.type === 'boss_archon' ? (isCoopEcho ? 4 : 3) : 3;
+            this._damageEnemy(e, dmg, true, isCoopEcho ? COLORS.violet : COLORS.magenta, 'WIRE SNAP');
           }
         }
       }
@@ -1067,6 +1072,7 @@ export class GameEngine {
           if (sh) sh.visible = false;
           e.hp = 1;
         }
+        this._damageEnemy(e, 1, false, COLORS.violet, 'EMP');
         hits++;
       }
     }
@@ -1191,19 +1197,75 @@ export class GameEngine {
     }
   }
 
-  _killCalloutLabel(killKind) {
-    if (killKind === 'wire') return 'WIRE SNAP!';
-    if (killKind === 'parry') return 'PARRY KILL!';
-    if (killKind === 'emp') return 'EMP SHOCK!';
-    if (killKind === 'gravity') return 'GRAVITY KILL!';
+  _killCalloutLabel(cause) {
+    if (cause === 'WIRE SNAP') return 'WIRE SNAP!';
+    if (cause === 'PARRY') return 'PARRY KILL!';
+    if (cause === 'EMP') return 'EMP SHOCK!';
+    if (cause === 'BARREL') return 'BARREL BLAST!';
+    if (cause === 'TURRET') return 'TURRET SHRED!';
+    if (cause === 'gravity') return 'GRAVITY KILL!';
     return 'SLASHED!';
   }
 
-  _pushKillCallout(killKind) {
-    const base = this._killCalloutLabel(killKind);
+  _pushKillCallout(cause) {
+    const base = this._killCalloutLabel(cause);
     const text = this.combo > 1 ? `${base} x${this.combo}` : base;
-    const cls = killKind === 'wire' ? 'magenta' : killKind === 'parry' ? 'cyan' : '';
+    const cls = cause === 'WIRE SNAP' ? 'magenta' : cause === 'PARRY' ? 'cyan' : cause === 'BARREL' ? 'gold' : '';
     this.hud.pushCallout(text, cls);
+  }
+
+  _spawnBladeSlashArc(x, z, dirX, dirZ) {
+    const len = Math.max(0.08, Math.hypot(dirX, dirZ));
+    const nx = dirX / len;
+    const nz = dirZ / len;
+    const geo = new THREE.RingGeometry(0.95, 1.45, 24, 1, -Math.PI * 0.42, Math.PI * 0.84);
+    geo.rotateX(-Math.PI * 0.5);
+    const mat = new THREE.MeshBasicMaterial({
+      color: COLORS.cyan,
+      transparent: true,
+      opacity: 0.95,
+      side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false
+    });
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.position.set(x, 1.1, z);
+    mesh.rotation.y = Math.atan2(nx, nz);
+    this.fxGroup.add(mesh);
+    this.slashArcs.push({ mesh, life: 0.22, maxLife: 0.22 });
+  }
+
+  _spawnArmorSpark(x, z) {
+    this._spawnShockwave(x, z, 2.2, COLORS.gold);
+    for (let i = 0; i < 4; i++) {
+      const ang = (i / 4) * Math.PI * 2 + Math.random() * 0.6;
+      const shardMat = new THREE.MeshBasicMaterial({
+        color: COLORS.gold,
+        transparent: true,
+        opacity: 0.9,
+        blending: THREE.AdditiveBlending
+      });
+      const mesh = new THREE.Mesh(getKillFxShared().shardBoxGeo, shardMat);
+      mesh.position.set(x, 1.2, z);
+      mesh.scale.setScalar(0.35);
+      this.fxGroup.add(mesh);
+      this.killFx.push({
+        kind: 'shard',
+        mesh,
+        life: 0.28,
+        maxLife: 0.28,
+        vx: Math.cos(ang) * 6,
+        vy: 2.2,
+        vz: Math.sin(ang) * 6,
+        rx: 8,
+        rz: 6,
+        bounced: true
+      });
+    }
+  }
+
+  _spawnCombatTag(enemy, cause) {
+    this.worldFx.spawnCauseTag(enemy.x, 2.1, enemy.z, cause);
   }
 
   _spawnShockwave(x, z, maxR, color) {
@@ -1506,6 +1568,15 @@ export class GameEngine {
         }
       }
       this.hud.pushCallout('CRYO CANISTER RUPTURED!', 'ice');
+    } else if (prop.type === 'plasma_barrel') {
+      this.sound.playEmp();
+      this._spawnShockwave(prop.x, prop.z, 6.2, COLORS.gold);
+      for (const e of this.enemies) {
+        if (e.alive && !e.falling && dist2D(e.x, e.z, prop.x, prop.z) < 6.2) {
+          this._damageEnemy(e, 3, false, COLORS.gold, 'BARREL');
+        }
+      }
+      this.hud.pushCallout('PLASMA BARREL DETONATED!', 'gold');
     } else if (prop.type === 'data_vault') {
       this.runState.credits += 650;
       this.sound.playParry();
@@ -1533,7 +1604,7 @@ export class GameEngine {
     }
   }
 
-  _damageEnemy(enemy, dmg, isBisect = false, fxColor = COLORS.magenta, killKind = 'slash') {
+  _damageEnemy(enemy, dmg, isBisect = false, fxColor = COLORS.magenta, cause = 'SLASH') {
     if (!enemy.alive) return;
 
     // ARCHON-IX takes reduced damage while Shield Pylons are alive
@@ -1565,13 +1636,21 @@ export class GameEngine {
     }
 
     enemy.hp -= dmg;
-    if (enemy.hp > 0) {
+    const survived = enemy.hp > 0;
+    const tagLabel =
+      survived && enemy.maxHp > 1 && dmg === 1 && cause === 'SLASH'
+        ? 'ARMOR -1'
+        : cause;
+    this._spawnCombatTag(enemy, tagLabel);
+
+    if (survived) {
+      if (enemy.maxHp > 1 && dmg === 1) this._spawnArmorSpark(enemy.x, enemy.z);
       this.sceneMgr.kickImpact(0.35, 0.4, 0.2);
       return;
     }
 
     // Kill enemy
-    const resolvedKind = isBisect ? 'wire' : killKind;
+    const resolvedKind = isBisect ? 'WIRE SNAP' : cause;
     enemy.alive = false;
     enemy.mesh.visible = false;
     this.sectorKills++;
@@ -1956,6 +2035,7 @@ export class GameEngine {
     this.hud.update(uiState, this.sceneMgr.camera);
     this.hud.updateGuide(this._computeGuideText());
     this.minimap.render(uiState);
+    this.worldFx.update(realDt, this.sceneMgr.camera, this.canvas, this.enemies);
   }
 
   _stepReplay(realDt, secTime) {
@@ -2128,12 +2208,8 @@ export class GameEngine {
             e.vx += (p.dashVx / dMag) * 26 * kbMult;
             e.vz += (p.dashVz / dMag) * 26 * kbMult;
 
-            // Only instant-kill if not pushed near open edge or if low HP
-            if (e.hp <= 1 || e.freezeTimer > 0) {
-              this._damageEnemy(e, 1, false, COLORS.cyan);
-            } else {
-              this._damageEnemy(e, 1, false, COLORS.cyan);
-            }
+            this._spawnBladeSlashArc(e.x, e.z, dashDirX, dashDirZ);
+            this._damageEnemy(e, 1, false, COLORS.cyan, 'SLASH');
           }
         }
 
@@ -2225,7 +2301,7 @@ export class GameEngine {
           if (dist2D(ex, ez, e.x, e.z) < 2.1 + e.radius * 0.5) {
             hitSet.add(e.id);
             this.sound.playSlash(2);
-            this._damageEnemy(e, 1, false, COLORS.violet);
+            this._damageEnemy(e, 1, false, COLORS.violet, 'SLASH');
           }
         }
       }
@@ -2317,7 +2393,7 @@ export class GameEngine {
         e.stunTimer = 1.6;
         this.sound.playVolt();
         this._spawnShockwave(e.x, e.z, 2.4, COLORS.gold);
-        this._damageEnemy(e, 1, false, COLORS.gold);
+        this._damageEnemy(e, 1, false, COLORS.gold, 'SLASH');
         if (!e.alive) continue;
       }
 
@@ -2363,12 +2439,22 @@ export class GameEngine {
           for (const e of this.enemies) {
             if (!e.alive || e.falling) continue;
             if (dist2D(pr.x, pr.z, e.x, e.z) < e.radius + 0.45) {
-              this._damageEnemy(e, 2, false, COLORS.cyan, 'parry');
+              this._damageEnemy(e, 3, false, COLORS.cyan, 'PARRY');
               remove = true;
               break;
             }
           }
-        } else if (this._isParryActive()
+        } else if (pr.owner?.type === 'turret') {
+          for (const e of this.enemies) {
+            if (!e.alive || e.falling || e === pr.owner) continue;
+            if (dist2D(pr.x, pr.z, e.x, e.z) < e.radius + 0.35) {
+              this._damageEnemy(e, 1, false, COLORS.ice, 'TURRET');
+              remove = true;
+              break;
+            }
+          }
+        }
+        if (!remove && this._isParryActive()
           && dist2D(pr.x, pr.z, this.player.x, this.player.z) <= GAME_CONFIG.parryRadius) {
           this._executeBladeParry(pr);
         } else if (dist2D(pr.x, pr.z, this.player.x, this.player.z) < this.player.radius + 0.25) {
@@ -2451,6 +2537,21 @@ export class GameEngine {
         this.fxGroup.remove(fx.mesh);
         if (fx.mesh.material) fx.mesh.material.dispose();
         this.killFx.splice(i, 1);
+      }
+    }
+
+    // Dash slash arc flashes
+    for (let i = this.slashArcs.length - 1; i >= 0; i--) {
+      const sa = this.slashArcs[i];
+      sa.life -= dt;
+      const k = 1 - sa.life / sa.maxLife;
+      sa.mesh.material.opacity = (1 - k) * 0.95;
+      sa.mesh.scale.setScalar(1 + k * 0.35);
+      if (sa.life <= 0) {
+        this.fxGroup.remove(sa.mesh);
+        sa.mesh.geometry.dispose();
+        sa.mesh.material.dispose();
+        this.slashArcs.splice(i, 1);
       }
     }
 
