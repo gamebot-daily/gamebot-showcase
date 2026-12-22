@@ -24,6 +24,12 @@ import {
   spawnBisectedHalves
 } from '../entities/MeshFactory.js';
 import { createEnemyState, updateEnemyAI, resolveWallCollisions } from '../entities/EnemyAI.js';
+import { getSectorTheme } from '../config/sectorThemes.js';
+import { spawnSectorDressings } from '../entities/setDressing.js';
+import {
+  getCharacterModelsStatus,
+  tickCharacterAnimations
+} from '../entities/CharacterModels.js';
 import { HUD } from '../ui/HUD.js';
 import { Minimap } from '../ui/Minimap.js';
 import { Overlays } from '../ui/Overlays.js';
@@ -97,8 +103,11 @@ export class GameEngine {
     this.slashArcs = [];
     this._sectorCompleteCtx = null;
     this.linkLines = [];
+    this.sniperLasers = new Map();
+    this.bossPhaseLight = null;
     this.decoy = null;
     this.extractPad = null;
+    this.characterModels = getCharacterModelsStatus();
     this.extractUnlocked = false;
 
     // Sector stats
@@ -740,6 +749,12 @@ export class GameEngine {
     this.sectorSlingshotDashed = false;
     this.sectorKills = 0;
     this.worldFx.clear();
+    for (const ln of this.sniperLasers.values()) this.fxGroup.remove(ln);
+    this.sniperLasers.clear();
+    if (this.bossPhaseLight) {
+      this.sceneMgr.scene.remove(this.bossPhaseLight);
+      this.bossPhaseLight = null;
+    }
     this.sectorScore = 0;
     this.combo = 0;
     this.comboTimer = 0;
@@ -760,11 +775,18 @@ export class GameEngine {
     this.chronoTapSurgeLeft = 0;
     this._syncChronoPresentation(false);
 
+    const theme = getSectorTheme(sectorData.id);
+    this.sceneMgr.applySectorTheme(theme);
+    this.dressGroup = spawnSectorDressings(this.levelGroup, sectorData, theme);
+
     // Floor slab
     const floorTex = getFloorTexture();
     floorTex.repeat.set(sectorData.width / 8, sectorData.depth / 8);
     const floorMat = new THREE.MeshStandardMaterial({
       map: floorTex,
+      color: theme.floor,
+      emissive: theme.accent,
+      emissiveIntensity: 0.08,
       roughness: 0.34,
       metalness: 0.62
     });
@@ -787,7 +809,7 @@ export class GameEngine {
     if (!open.includes('east'))  perim.push({ x: hw + 0.5,  z: 0, w: 1, d: sectorData.depth + 2, type: 'wall', perimeter: true });
 
     // Glowing danger edge strips on open abyss edges
-    const edgeMat = new THREE.MeshBasicMaterial({ color: COLORS.magenta });
+    const edgeMat = new THREE.MeshBasicMaterial({ color: theme.accent2 || COLORS.magenta });
     if (open.includes('north')) { const s = new THREE.Mesh(new THREE.BoxGeometry(sectorData.width, 0.12, 0.28), edgeMat); s.position.set(0, 0.05, -hd + 0.14); this.levelGroup.add(s); }
     if (open.includes('south')) { const s = new THREE.Mesh(new THREE.BoxGeometry(sectorData.width, 0.12, 0.28), edgeMat); s.position.set(0, 0.05, hd - 0.14); this.levelGroup.add(s); }
     if (open.includes('west'))  { const s = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.12, sectorData.depth), edgeMat); s.position.set(-hw + 0.14, 0.05, 0); this.levelGroup.add(s); }
@@ -2290,6 +2312,54 @@ export class GameEngine {
     }
   }
 
+  _setSniperLaser(enemy, x0, z0, x1, z1, visible) {
+    let ln = this.sniperLasers.get(enemy.id);
+    if (!visible) {
+      if (ln) {
+        ln.visible = false;
+      }
+      return;
+    }
+    if (!ln) {
+      const geo = new THREE.BufferGeometry();
+      const mat = new THREE.LineBasicMaterial({
+        color: COLORS.gold,
+        transparent: true,
+        opacity: 0.85
+      });
+      ln = new THREE.Line(geo, mat);
+      this.fxGroup.add(ln);
+      this.sniperLasers.set(enemy.id, ln);
+    }
+    ln.visible = true;
+    ln.geometry.setFromPoints([
+      new THREE.Vector3(x0, 1.25, z0),
+      new THREE.Vector3(x1, 0.55, z1)
+    ]);
+  }
+
+  _onBossPhaseChange(boss) {
+    if (boss.bossPhase === 2) {
+      this.sceneMgr.kickImpact(1.2, 1.4, 0.9);
+      this.hud.pushCallout('ARCHON-IX // PHASE II OVERDRIVE', 'magenta');
+      if (!this.bossPhaseLight) {
+        this.bossPhaseLight = new THREE.PointLight(COLORS.magenta, 4.2, 38);
+        this.sceneMgr.scene.add(this.bossPhaseLight);
+      }
+    }
+    if (this.bossPhaseLight) {
+      this.bossPhaseLight.intensity = boss.bossPhase === 2 ? 5.5 : 2.0;
+    }
+    boss.mesh.traverse((o) => {
+      if (!o.isMesh || !o.material) return;
+      const mats = Array.isArray(o.material) ? o.material : [o.material];
+      for (const m of mats) {
+        if (m.emissive) m.emissiveIntensity = boss.bossPhase === 2 ? 3.2 : 1.85;
+      }
+    });
+    this.hud.elBossWrap?.classList.toggle('phase-ii', boss.bossPhase === 2);
+  }
+
   _updateEcho(dt) {
     this.echoSystem.update(dt, {
       onSegmentComplete: (ax, az, bx, bz, el) => {
@@ -2348,6 +2418,9 @@ export class GameEngine {
         this._spawnShockwave(x, z, 2.8, COLORS.green);
         this.hud.pushCallout('WIRE-CUTTER SEVERED PLASMA WIRE!', 'magenta');
       },
+      setSniperLaser: (enemy, x0, z0, x1, z1, visible) =>
+        this._setSniperLaser(enemy, x0, z0, x1, z1, visible),
+      onBossPhaseChange: (boss) => this._onBossPhaseChange(boss),
       onGravityKill: (en) => {
         en.alive = false;
         en.falling = false;
@@ -2398,6 +2471,19 @@ export class GameEngine {
       }
 
       updateEnemyAI(e, dt, aiCtx);
+    }
+
+    const animMeshes = [
+      this.playerMesh,
+      ...(this.echoSystem.active ? [this.echoSystem.active.mesh] : []),
+      ...this.enemies.filter((en) => en.alive && !en.falling).map((en) => en.mesh)
+    ];
+    tickCharacterAnimations(dt, animMeshes, {
+      moving: this.player.dashTime > 0 || Math.hypot(this.player.vx, this.player.vz) > 0.3
+    });
+    if (this.bossPhaseLight) {
+      const boss = this.enemies.find((e) => e.type === 'boss_archon' && e.alive);
+      if (boss) this.bossPhaseLight.position.set(boss.x, 3.2, boss.z);
     }
   }
 

@@ -72,7 +72,7 @@ export function createGlowSprite(color, scale = 3.2, opacity = 0.65) {
   return sprite;
 }
 
-export function createPlayerMesh() {
+export function createPlayerMeshProcedural() {
   const root = new THREE.Group();
 
   const bodyMat = new THREE.MeshStandardMaterial({
@@ -136,7 +136,7 @@ export function createPlayerMesh() {
   return root;
 }
 
-export function createEchoMesh() {
+export function createEchoMeshProcedural() {
   const root = new THREE.Group();
   const holoMat = new THREE.MeshBasicMaterial({
     color: COLORS.violet,
@@ -182,7 +182,7 @@ const ENEMY_PALETTE = {
   boss_archon: { color: 0xff1e7a, scale: 2.35, ring: 0xff1e7a }
 };
 
-export function createEnemyMesh(type) {
+export function createEnemyMeshProcedural(type) {
   const cfg = ENEMY_PALETTE[type] || ENEMY_PALETTE.striker;
   const root = new THREE.Group();
 
@@ -667,3 +667,12 @@ export function spawnBisectedHalves(scene, x, z, color, debrisList) {
     });
   }
 }
+
+export {
+  createPlayerMesh,
+  createEchoMesh,
+  createEnemyMesh,
+  preloadCharacterModels,
+  getCharacterModelsStatus,
+  tickCharacterAnimations
+} from './CharacterModels.js';

@@ -203,6 +203,7 @@ export class HUD {
     if (boss) {
       this.elBossWrap.classList.remove('hidden');
       this.elBossPhase.textContent = boss.bossPhase === 2 ? 'PHASE II // OVERDRIVE' : 'PHASE I';
+      this.elBossWrap.classList.toggle('phase-ii', boss.bossPhase === 2);
       this.elBossFill.style.width = `${Math.max(0, (boss.hp / boss.maxHp) * 100)}%`;
     } else {
       this.elBossWrap.classList.add('hidden');

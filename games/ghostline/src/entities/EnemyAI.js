@@ -38,6 +38,11 @@ export function createEnemyState(id, spec, mesh, disabledBossPylon = false) {
     patrolTimer: 2.0 + Math.random() * 2.5,
     rebootTimer: 0,
     bossPhase: 1,
+    _lastBossPhase: 1,
+    flankSign: Math.random() < 0.5 ? 1 : -1,
+    enforcerCharging: false,
+    sniperAimX: spec.x,
+    sniperAimZ: spec.z,
     pylons: [],
     mesh
   };
@@ -155,6 +160,10 @@ export function updateEnemyAI(enemy, dt, ctx) {
   if (enemy.type === 'boss_archon') {
     const livePylons = enemy.pylons.filter((p) => p.alive);
     enemy.bossPhase = enemy.hp <= enemy.maxHp * 0.5 ? 2 : 1;
+    if (enemy.bossPhase !== enemy._lastBossPhase) {
+      enemy._lastBossPhase = enemy.bossPhase;
+      ctx.onBossPhaseChange?.(enemy);
+    }
     const orbitSpeed = enemy.bossPhase === 2 ? 1.55 : 0.95;
     for (const p of livePylons) {
       p.angle += orbitSpeed * dt;
@@ -228,43 +237,104 @@ export function updateEnemyAI(enemy, dt, ctx) {
   // Alerted combat AI
   const dx = target.x - enemy.x;
   const dz = target.z - enemy.z;
+  const invDist = dist > 1e-4 ? 1 / dist : 0;
+  const ndx = dx * invDist;
+  const ndz = dz * invDist;
   enemy.yaw = Math.atan2(dx, dz);
 
-  if (enemy.type === 'striker' || enemy.type === 'enforcer' || enemy.type === 'link_twin' || enemy.type === 'shield' || enemy.type === 'armored') {
-    const desired = enemy.type === 'enforcer' ? 5.5 : 7.5;
+  if (enemy.type === 'shield' && canSee) {
+    enemy.yaw = Math.atan2(dx, dz);
+    const desired = 6.5;
     if (dist > desired) {
-      const spd = enemy.type === 'enforcer' ? 3.4 : enemy.type === 'shield' ? 2.5 : 3.8;
-      enemy.x += (dx / dist) * spd * dt;
-      enemy.z += (dz / dist) * spd * dt;
+      enemy.x += ndx * 2.2 * dt;
+      enemy.z += ndz * 2.2 * dt;
       ctx.resolveEnemyBounds(enemy);
     }
+    const shield = enemy.mesh.getObjectByName('frontShield');
+    if (shield) shield.rotation.y = 0;
+  } else if (enemy.type === 'striker' || enemy.type === 'link_twin' || enemy.type === 'armored') {
+    const desired = 7.2;
+    if (dist > desired) {
+      const perpX = -ndz * enemy.flankSign;
+      const perpZ = ndx * enemy.flankSign;
+      const blend = dist > 12 ? 0.42 : 0.62;
+      const mx = ndx * (1 - blend) + perpX * blend;
+      const mz = ndz * (1 - blend) + perpZ * blend;
+      const mLen = Math.hypot(mx, mz) || 1;
+      enemy.x += (mx / mLen) * 3.9 * dt;
+      enemy.z += (mz / mLen) * 3.9 * dt;
+      enemy.yaw = Math.atan2(mx, mz);
+      ctx.resolveEnemyBounds(enemy);
+    }
+  } else if (enemy.type === 'enforcer') {
+    const desired = 5.8;
+    if (dist > desired + 1.2) {
+      enemy.x += ndx * 3.1 * dt;
+      enemy.z += ndz * 3.1 * dt;
+      ctx.resolveEnemyBounds(enemy);
+    } else if (dist < desired - 0.8) {
+      enemy.x -= ndx * 2.2 * dt;
+      enemy.z -= ndz * 2.2 * dt;
+      ctx.resolveEnemyBounds(enemy);
+    }
+  } else if (enemy.type === 'turret') {
+    enemy.yaw = Math.atan2(dx, dz);
   }
+
+  const chargeDuration =
+    enemy.type === 'enforcer' ? 0.48 :
+    enemy.type === 'sniper' ? 0.38 :
+    0.25;
 
   enemy.fireCooldown -= dt;
   const canShoot = enemy.fireCooldown <= 0 && hasLineOfSight(enemy.x, enemy.z, target.x, target.z, ctx.solidBoxes);
+
+  let leadX = target.x;
+  let leadZ = target.z;
+  if (enemy.type === 'sniper' && canShoot) {
+    const tLead = 0.42;
+    leadX = target.x + (target.vx || 0) * tLead;
+    leadZ = target.z + (target.vz || 0) * tLead;
+    enemy.sniperAimX = leadX;
+    enemy.sniperAimZ = leadZ;
+    ctx.setSniperLaser?.(enemy, enemy.x, enemy.z, leadX, leadZ, enemy.muzzleCharge > 0);
+  } else {
+    ctx.setSniperLaser?.(enemy, 0, 0, 0, 0, false);
+  }
+
   if (canShoot) {
     if (enemy.muzzleCharge <= 0) {
-      enemy.muzzleCharge = 0.25;
+      enemy.muzzleCharge = chargeDuration;
+      enemy.enforcerCharging = enemy.type === 'enforcer';
     } else {
       enemy.muzzleCharge -= dt;
       if (enemy.muzzleCharge <= 0) {
         const speed = (enemy.type === 'sniper' ? 22 : enemy.type === 'enforcer' ? 14 : 12) * BULLET_SPEED;
         const color = enemy.type === 'sniper' ? COLORS.gold : COLORS.magenta;
         if (enemy.type === 'enforcer') {
-          for (const ang of [-0.16, 0, 0.16]) {
+          for (const ang of [-0.22, 0, 0.22]) {
             const a = enemy.yaw + ang;
             ctx.spawnProjectile(enemy.x, enemy.z, Math.sin(a), Math.cos(a), speed, color, enemy);
           }
-          enemy.fireCooldown = 2.5 * FIRE_CADENCE;
+          enemy.fireCooldown = 2.85 * FIRE_CADENCE;
+          enemy.enforcerCharging = false;
+        } else if (enemy.type === 'sniper') {
+          const lx = leadX - enemy.x;
+          const lz = leadZ - enemy.z;
+          const lLen = Math.hypot(lx, lz) || 1;
+          ctx.spawnProjectile(enemy.x, enemy.z, lx / lLen, lz / lLen, speed, color, enemy);
+          enemy.fireCooldown = 3.1 * FIRE_CADENCE;
         } else {
-          ctx.spawnProjectile(enemy.x, enemy.z, dx / dist, dz / dist, speed, color, enemy);
-          enemy.fireCooldown = (enemy.type === 'sniper' ? 3.1 : enemy.type === 'turret' ? 1.9 : 2.3) * FIRE_CADENCE;
+          ctx.spawnProjectile(enemy.x, enemy.z, ndx, ndz, speed, color, enemy);
+          enemy.fireCooldown = (enemy.type === 'turret' ? 1.9 : 2.3) * FIRE_CADENCE;
         }
         enemy.muzzleCharge = 0;
+        ctx.setSniperLaser?.(enemy, 0, 0, 0, 0, false);
       }
     }
   } else if (enemy.muzzleCharge > 0) {
     enemy.muzzleCharge = Math.max(0, enemy.muzzleCharge - dt * 4);
+    if (enemy.type === 'sniper') ctx.setSniperLaser?.(enemy, 0, 0, 0, 0, false);
   }
 
   enemy.mesh.position.set(enemy.x, 0, enemy.z);

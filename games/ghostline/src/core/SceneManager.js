@@ -214,14 +214,26 @@ export class SceneManager {
     this.flash = Math.max(this.flash, flash);
   }
 
+  applySectorTheme(theme) {
+    this._sectorTheme = theme;
+    if (!theme) return;
+    this.scene.background.setHex(theme.fog);
+    this.scene.fog.color.setHex(theme.fog);
+    this.hemi.color.setHex(theme.hemiSky || 0x88ccff);
+    this.hemi.groundColor.setHex(theme.floor);
+    this.moodLight.color.setHex(theme.accent);
+    this.moodLight.intensity = 1.55;
+  }
+
   updateMood(isLoud, time) {
+    const accent = this._sectorTheme?.accent ?? COLORS.cyan;
     if (isLoud) {
       const pulse = 0.5 + Math.sin(time * 9) * 0.5;
       this.moodLight.color.setHex(COLORS.red);
       this.moodLight.intensity = 1.6 + pulse * 1.4;
     } else {
-      this.moodLight.color.setHex(COLORS.cyan);
-      this.moodLight.intensity = 1.6;
+      this.moodLight.color.setHex(accent);
+      this.moodLight.intensity = 1.55 + Math.sin(time * 0.7) * 0.12;
     }
   }
 

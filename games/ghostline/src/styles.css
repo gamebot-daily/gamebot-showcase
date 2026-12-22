@@ -302,6 +302,14 @@ html, body, #game-root {
   color: var(--muted);
 }
 
+#boss-bar-wrap.phase-ii .boss-track {
+  box-shadow: 0 0 14px rgba(255, 30, 122, 0.65);
+}
+
+#boss-bar-wrap.phase-ii #boss-hp-fill {
+  background: linear-gradient(90deg, #ff1e7a, #ffbe2e);
+}
+
 #boss-bar-wrap {
   width: 100%;
   background: rgba(18, 6, 14, 0.9);
@@ -553,20 +561,18 @@ html, body, #game-root {
   min-height: 44px;
 }
 
-/* Briefing Toast */
+/* Sector briefing toast — lives in .hud-bottom-cluster above guide + actions */
 #briefing-banner {
-  position: fixed;
-  top: 96px;
-  left: 50%;
-  transform: translateX(-50%);
+  width: 100%;
   pointer-events: none;
-  z-index: 12;
   text-align: center;
-  background: rgba(6, 12, 24, 0.86);
+  background: rgba(6, 12, 24, 0.9);
   border-top: 2px solid var(--cyan);
   border-bottom: 2px solid var(--magenta);
-  padding: 10px 24px;
+  border-radius: 4px;
+  padding: 8px 16px;
   backdrop-filter: blur(8px);
+  box-shadow: 0 4px 18px rgba(0, 0, 0, 0.35);
 }
 
 #briefing-title {
@@ -578,9 +584,12 @@ html, body, #game-root {
 }
 
 #briefing-sub {
-  font-size: 12px;
+  font-size: 11px;
+  line-height: 1.35;
   color: var(--text);
   margin-top: 4px;
+  max-height: 3.2em;
+  overflow: hidden;
 }
 
 /* Offscreen Chevrons */
@@ -1073,13 +1082,6 @@ html, body, #game-root {
   .guide-toggle-btn {
     min-height: 44px;
     min-width: 44px;
-  }
-
-  #briefing-banner {
-    top: auto;
-    bottom: calc(88px + env(safe-area-inset-bottom));
-    max-width: 92vw;
-    padding: 8px 14px;
   }
 
   #overlay-content {

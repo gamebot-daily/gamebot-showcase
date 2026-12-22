@@ -16,6 +16,11 @@ if (!(await stat(distIndex).catch(() => null))?.isFile()) {
 await cp(distIndex, join(root, 'game.html'));
 await rm(join(root, 'assets'), { recursive: true, force: true });
 await cp(join(dist, 'assets'), join(root, 'assets'), { recursive: true });
+const distModels = join(dist, 'models');
+if ((await stat(distModels).catch(() => null))?.isDirectory()) {
+  await rm(join(root, 'models'), { recursive: true, force: true });
+  await cp(distModels, join(root, 'models'), { recursive: true });
+}
 const distFavicon = join(dist, 'favicon.svg');
 if ((await stat(distFavicon).catch(() => null))?.isFile()) {
   await cp(distFavicon, join(root, 'favicon.svg'));

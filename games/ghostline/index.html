@@ -96,8 +96,12 @@
         </div>
       </div>
 
-      <!-- Bottom guide + action controls (stacked so guide never covers buttons) -->
+      <!-- Bottom briefing + guide + action controls (stacked so toasts never cover buttons) -->
       <div class="hud-bottom-cluster">
+        <div id="briefing-banner" class="hidden" aria-live="polite">
+          <div id="briefing-title">SECTOR 01</div>
+          <div id="briefing-sub">TIP</div>
+        </div>
         <div id="guide-banner" class="hidden" aria-live="polite">
           <div id="guide-text"></div>
         </div>
@@ -128,12 +132,6 @@
           </button>
         </div>
       </div>
-    </div>
-
-    <!-- Tactical Sector Briefing Toast -->
-    <div id="briefing-banner" class="hidden">
-      <div id="briefing-title">SECTOR 01</div>
-      <div id="briefing-sub">TIP</div>
     </div>
 
     <!-- Modal Overlays (Title, Sector Select, Tower Map, Cyberware, Ripperdoc, Debrief, Game Over) -->
