@@ -775,6 +775,7 @@ function step(run,input,dt,core,level){
   }
   if(window.TKLoop)TKLoop.pre(run,level);
   if(window.TKArmada)TKArmada.pre(run,level);
+  if(window.TKLoop&&TKLoop.wakeBoost)TKLoop.wakeBoost(run,dt);
   if(window.TKArmada&&TKArmada.wakeBoost)TKArmada.wakeBoost(run,dt);
   boost(run,input,dt);
   var sub=dt*0.5;

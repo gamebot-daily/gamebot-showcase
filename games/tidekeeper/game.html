@@ -6,7 +6,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="theme-color" content="#1a3c52">
-<meta name="tk-version" content="tk-armada15">
+<meta name="tk-version" content="tk-armada17">
 <title>Tidekeeper</title>
 <link rel="icon" href="data:,">
 <style>
@@ -381,6 +381,26 @@ body.heist #hint, body.heist #stuck {
   transform-origin: 32px 32px; transform: rotate(-90deg);
 }
 #surge.hot { background: #d9ffe8; }
+#smoke {
+  position: fixed; z-index: 6; right: max(22px, calc(env(safe-area-inset-right) + 6px));
+  bottom: calc(max(16px, env(safe-area-inset-bottom)) + 74px);
+  width: 52px; height: 52px; min-width: 48px; min-height: 48px; border-radius: 50%; padding: 0;
+  background: rgba(214, 236, 248, 0.92); color: #102a3a; border: 1px solid rgba(255,255,255,0.45);
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.22);
+  font: inherit; font-weight: 760; cursor: pointer;
+  display: grid; place-items: center;
+}
+#smoke[hidden] { display: none; }
+#smoke svg { position: absolute; inset: 0; width: 52px; height: 52px; pointer-events: none; }
+#smoke span { position: relative; font-size: 10px; font-weight: 780; letter-spacing: 0.02em; }
+#smokeRing, .smoke-track { fill: none; stroke-width: 3; }
+.smoke-track { stroke: rgba(16, 42, 58, 0.2); }
+#smokeRing {
+  stroke: #1b6d96; stroke-linecap: round;
+  transform-origin: 26px 26px; transform: rotate(-90deg);
+}
+#smoke.cooling { opacity: 0.68; }
+#smoke.veiled { background: #c5eeff; box-shadow: 0 0 18px rgba(150, 226, 255, 0.72); }
 #chainPips { display: inline-flex; gap: 2px; align-items: center; height: 8px; }
 #chainPips s {
   display: block; width: 5px; height: 5px; border-radius: 99px;
@@ -504,36 +524,49 @@ body.heist #yard { bottom: calc(env(safe-area-inset-bottom) + 76px); }
   background: rgba(6, 12, 18, 0.55);
 }
 #modeMenu[hidden] { display: none; }
-#modeMenu .sheet { width: min(380px, 100%); text-align: center; padding: 22px 18px 16px; }
-#modeMenu h2 { font-size: 24px; letter-spacing: -0.03em; margin: 4px 0 8px; font-weight: 720; }
-#modeMenu p { font-size: 14px; color: var(--muted); margin-bottom: 14px; line-height: 1.4; }
-.modeBtns { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
-.modeBtns #heistMode { grid-column: 1 / -1; }
+#modeMenu .sheet { width: min(420px, 100%); text-align: center; padding: 16px 14px 14px; }
+#modeMenu h2 { font-size: 22px; letter-spacing: -0.03em; margin: 2px 0 4px; font-weight: 720; }
+#modeMenu p { font-size: 12px; color: var(--muted); margin-bottom: 8px; line-height: 1.3; }
+.modeGroupLabel {
+  grid-column: 1 / -1; text-align: left; font-size: 10px; font-weight: 780;
+  letter-spacing: 0.1em; text-transform: uppercase; color: var(--muted);
+  margin: 4px 2px -2px;
+}
+.modeBtns { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; }
 .modeBtn {
-  width: 100%; min-height: 48px; height: 48px; flex: 0 0 auto; border-radius: 999px; font-size: 15px; font-weight: 720;
+  width: 100%; min-height: 45px; height: 45px; flex: 0 0 auto; border-radius: 15px; font-size: 12px; font-weight: 720;
+  line-height: 1.12; padding: 3px 8px;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px;
   border: 1px solid var(--line); cursor: pointer; color: var(--ink); background: rgba(255,255,255,0.08);
 }
-#heistMode { background: rgba(232, 255, 244, 0.94); color: #173028; border-color: transparent; }
-#armadaMode, #armadaL2ModeBtn, #armadaL3ModeBtn, #armadaL4ModeBtn, #armadaL5ModeBtn, #armadaL6ModeBtn, #armadaL7ModeBtn, #armadaL8ModeBtn, #endlessModeBtn { background: rgba(255, 232, 170, 0.92); color: #3a2808; border-color: transparent; }
-#endlessModeBtn { grid-column: 1 / -1; }
-/* Nine mode buttons fit portrait and landscape phones. Tap targets stay at least 44px. */
+.modeBtnTitle { font-size: 12px; font-weight: 740; line-height: 1.12; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+.modeBtnMeta { font-size: 9.5px; font-weight: 700; opacity: 0.78; line-height: 1.08; white-space: nowrap; }
+.modeBtn.cleared { box-shadow: inset 0 0 0 2px rgba(20, 122, 82, 0.55); }
+#heistMode, #heistL2ModeBtn, #heistL3ModeBtn, #heistL4ModeBtn { background: rgba(232, 255, 244, 0.94); color: #173028; border-color: transparent; }
+#armadaMode, #armadaL2ModeBtn, #armadaL3ModeBtn, #armadaL4ModeBtn, #armadaL5ModeBtn, #armadaL6ModeBtn, #armadaL7ModeBtn, #armadaL8ModeBtn { background: rgba(255, 232, 170, 0.92); color: #3a2808; border-color: transparent; }
+#endlessModeBtn, #gauntletModeBtn { background: rgba(162, 224, 255, 0.92); color: #0a2a3e; border-color: transparent; }
+/* Fourteen mode buttons fit portrait and landscape phones. Tap targets stay at least 44px. */
 @media (max-height: 460px) {
   #modeMenu {
     padding:
-      max(8px, env(safe-area-inset-top))
-      max(12px, env(safe-area-inset-right))
-      max(8px, env(safe-area-inset-bottom))
-      max(12px, env(safe-area-inset-left));
+      max(4px, env(safe-area-inset-top))
+      max(10px, env(safe-area-inset-right))
+      max(4px, env(safe-area-inset-bottom))
+      max(10px, env(safe-area-inset-left));
   }
-  #modeMenu .sheet { padding: 10px 14px 8px; }
-  #modeMenu h2 { font-size: 20px; margin: 0 0 4px; }
-  #modeMenu p { font-size: 13px; margin-bottom: 8px; line-height: 1.25; }
+  #modeMenu .sheet { width: min(760px, 100%); padding: 8px 12px 8px; }
+  #modeMenu .kicker { display: none; }
+  #modeMenu h2 { font-size: 18px; margin: 0 0 2px; }
+  #modeMenu p { font-size: 11px; margin-bottom: 5px; line-height: 1.2; }
+  .modeGroupLabel { display: none; }
   .modeBtns {
     display: grid;
-    grid-template-columns: repeat(4, 1fr);
-    gap: 6px;
+    grid-template-columns: repeat(5, 1fr);
+    gap: 5px;
   }
-  .modeBtn { min-height: 44px; height: 44px; font-size: 13px; }
+  .modeBtn { min-height: 44px; height: 44px; padding: 2px 5px; font-size: 10.5px; border-radius: 12px; }
+  .modeBtnTitle { font-size: 10.5px; }
+  .modeBtnMeta { font-size: 8.5px; }
 }
 #loopCount {
   flex: 0 0 auto; min-width: 44px; height: 28px; display: flex; align-items: center; justify-content: center;
@@ -580,6 +613,11 @@ body.armada #hudMain, body.armada #hudSub { display: none !important; }
   font-size: clamp(9px, 2.4vw, 12px); font-weight: 700;
   font-variant-numeric: tabular-nums; letter-spacing: -0.03em;
 }
+@media (min-width: 480px) {
+  #armadaHud { gap: 8px; }
+  #armadaLoop { flex: 0 1 auto; max-width: 240px; }
+  #armadaGuns { flex: 0 1 auto; max-width: 260px; }
+}
 /* Tide phase rides on the gun line. Keep it one row on a 360px phone. */
 #armadaGuns.tidal { font-size: clamp(11px, 2.05vw, 12px); letter-spacing: -0.05em; }
 @media (max-width: 400px) {
@@ -619,20 +657,27 @@ body.armada #hudMain, body.armada #hudSub { display: none !important; }
 <p id="boot">Raising sail…</p>
 <div id="modeMenu" role="dialog" aria-label="Choose mode">
   <div class="sheet">
-    <p class="kicker">Harbor Shallows</p>
+    <p class="kicker">Archipelago Voyage</p>
     <h2>Tidekeeper</h2>
-    <p class="modeIntro">1 Drag to steer · 2 Grab glowing salvage · 3 Surge to boost</p>
+    <p class="modeIntro">Drag/WASD to steer · Surge (Space) to boost · Smoke (E) hides from gunboats</p>
     <div class="modeBtns">
-      <button id="heistMode" class="modeBtn" type="button">Heist</button>
-      <button id="armadaMode" class="modeBtn" type="button">Armada</button>
-      <button id="armadaL2ModeBtn" class="modeBtn" type="button">Armada · Level 2</button>
-      <button id="armadaL3ModeBtn" class="modeBtn" type="button">Armada · Level 3</button>
-      <button id="armadaL4ModeBtn" class="modeBtn" type="button">Armada · Level 4</button>
-      <button id="armadaL5ModeBtn" class="modeBtn" type="button">Armada · Level 5</button>
-      <button id="armadaL6ModeBtn" class="modeBtn" type="button">Armada · Level 6</button>
-      <button id="armadaL7ModeBtn" class="modeBtn" type="button">Armada · Level 7</button>
-      <button id="armadaL8ModeBtn" class="modeBtn" type="button">Armada · Level 8</button>
-      <button id="endlessModeBtn" class="modeBtn" type="button">Endless</button>
+      <p class="modeGroupLabel">Heist Scenarios (Time-Loop Stealth)</p>
+      <button id="heistMode" class="modeBtn" type="button">H1 · Harbor Vault</button>
+      <button id="heistL2ModeBtn" class="modeBtn" type="button">H2 · Twin-Crank Strait</button>
+      <button id="heistL3ModeBtn" class="modeBtn" type="button">H3 · Tidewall Vault</button>
+      <button id="heistL4ModeBtn" class="modeBtn" type="button">H4 · Lantern Run</button>
+      <p class="modeGroupLabel">Echo Armada Campaign</p>
+      <button id="armadaMode" class="modeBtn" type="button">L1 · Harbor Shallows</button>
+      <button id="armadaL2ModeBtn" class="modeBtn" type="button">L2 · Iron Strait</button>
+      <button id="armadaL3ModeBtn" class="modeBtn" type="button">L3 · Beacon Shoals</button>
+      <button id="armadaL4ModeBtn" class="modeBtn" type="button">L4 · Tidewall Causeway</button>
+      <button id="armadaL5ModeBtn" class="modeBtn" type="button">L5 · Ironclad Atoll</button>
+      <button id="armadaL6ModeBtn" class="modeBtn" type="button">L6 · Twin Sluices</button>
+      <button id="armadaL7ModeBtn" class="modeBtn" type="button">L7 · Lantern Labyrinth</button>
+      <button id="armadaL8ModeBtn" class="modeBtn" type="button">L8 · Dreadnought Reach</button>
+      <p class="modeGroupLabel">Arcade Modes</p>
+      <button id="endlessModeBtn" class="modeBtn" type="button">Endless Reef</button>
+      <button id="gauntletModeBtn" class="modeBtn" type="button">Speedrun Gauntlet</button>
     </div>
   </div>
 </div>
@@ -717,6 +762,13 @@ body.armada #hudMain, body.armada #hudSub { display: none !important; }
     <circle id="surgeRing" cx="32" cy="32" r="26"></circle>
   </svg>
   <span>Surge</span>
+</button>
+<button id="smoke" type="button" aria-label="Smoke Screen" title="Smoke Screen (E)" hidden>
+  <svg viewBox="0 0 52 52" aria-hidden="true">
+    <circle class="smoke-track" cx="26" cy="26" r="21"></circle>
+    <circle id="smokeRing" cx="26" cy="26" r="21"></circle>
+  </svg>
+  <span>Smoke</span>
 </button>
 <div id="joy" aria-hidden="true"><div id="knob"></div></div>
 <div id="fx"></div>
@@ -803,14 +855,14 @@ window.addEventListener('error', function (e) {
   b.textContent = 'The bay failed to start. ' + (e.message || '');
 });
 </script>
-<script src="sim.js?v=tk-armada15"></script>
-<script src="levels.js?v=tk-armada15"></script>
-<script src="sail.js?v=tk-armada15"></script>
-<script src="loop.js?v=tk-armada15"></script>
-<script src="armada.js?v=tk-armada15"></script>
+<script src="sim.js?v=tk-armada17"></script>
+<script src="levels.js?v=tk-armada17"></script>
+<script src="sail.js?v=tk-armada17"></script>
+<script src="loop.js?v=tk-armada17"></script>
+<script src="armada.js?v=tk-armada17"></script>
 <script type="importmap">
-{ "imports": { "three": "./vendor/three.module.min.js?v=tk-armada15" } }
+{ "imports": { "three": "./vendor/three.module.min.js?v=tk-armada17" } }
 </script>
-<script type="module" src="main.js?v=tk-armada15"></script>
+<script type="module" src="main.js?v=tk-armada17"></script>
 </body>
 </html>

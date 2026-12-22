@@ -4,6 +4,7 @@
    coasts in the northwest corner; the rest of those charts is high ground.
    TK_ARMADA_LEVELS is separate: index 0 is Harbor Shallows, index 1 is Iron Strait,
    index 2 is Beacon Shoals, index 3 is Tidewall Causeway. */
+var TK_HEIST_LEVELS;
 var TK_ARMADA_LEVELS;
 var TK_ENDLESS_LEVEL;
 var TK_ENDLESS_WAVES;
@@ -1394,6 +1395,250 @@ var ENDLESS_WAVES=[
   {guns:12,iron:[4,5,6,7,8,9,10], slots:[0,1,2,3,4,5,6,7,8,9,10,11], beacons:[0,1,2], cd:1.3}
 ];
 
+/* Heist 2: Twin-Crank Strait. Two crank buoys in the outer straits must both
+   be held simultaneously to drop the northern sea-chain gate. */
+function heistTwinStrait(){
+  var M=emptyMap();
+  paint(M,1,43,4,48,1.52,0);
+  paint(M,0,44,0,3,12.7,0);
+  paint(M,0,0,0,54,12.6,0);
+  paint(M,44,44,0,54,12.55,0);
+  paint(M,0,44,49,54,12.45,0.04);
+  // North fortress wing walls framing the sea-chain channel (c 12..32).
+  paint(M,1,11,11,13,12.45,0);
+  paint(M,33,43,11,13,12.45,0);
+  // Twin strait islands.
+  paint(M,12,17,20,29,12.65,0);
+  paint(M,27,33,19,27,12.65,0);
+  paint(M,20,26,42,46,1.84,0,'harbor');
+  paint(M,21,25,41,41,1.7,0);
+  paint(M,22,25,53,54,1.15,0,'ocean');
+
+  return finish({
+    name:'Twin-Crank Strait',
+    title:'Twin-Crank Strait',
+    blurb:'Two crank buoys lock the golden strait. Park Echoes on both cranks, then run the vault.',
+    unlock:0,
+    mood:'golden',
+    sunLo:0.72,sunHi:0.86,
+    rockTint:[1.10,0.95,0.78],
+    islands:2,
+    goal:'Hold both cranks, loot the vault, and sail home',
+    hint:'Park Echoes on both West and East cranks to open the sea-chain, then sprint up the center strait.',
+    heist:{
+      levelNum:2,
+      period:60,
+      tides:5,
+      goldTides:3,
+      gate:{x0:46,x1:134,z:50,half:2},
+      crank:{x:26,z:102,r:7.2},
+      cranks:[
+        {x:26,z:102,r:7.2},
+        {x:154,z:102,r:7.2}
+      ],
+      vault:{x:90,z:28,r:4.8},
+      patrol:{x:26,z:132,x2:28,z2:76},
+      patrols:[
+        {x:26,z:132,x2:28,z2:76},
+        {x:90,z:118,x2:90,z2:68},
+        {x:154,z:132,x2:152,z2:76}
+      ],
+      tips:{
+        mechanics:['Dual Cranks','Smoke Veil','Echo Wakes'],
+        controls:'Drag or WASD · Surge to boost · Smoke (E) hides from gunboats · Next Tide banks your Echo',
+        bullets:[
+          'BOTH crank buoys (West & East straits) must be held at once to lower the northern sea-chain.',
+          'Leave Tide 1 on the West crank and Tide 2 on the East crank, then run the center strait on Tide 3.',
+          'Drop a Smoke Screen (E / Smoke button) to break gunboat lock — your Echoes replay your smoke!'
+        ]
+      }
+    },
+    base:5.85,Am:1.35,As:0,moon:0,sun:0.72,par:0,draft:1.08,
+    sail:true,tideMid:5.85,tideAmp:1.35,tidePeriod:52,tideLead:2,portRadius:6,
+    boats:[{c:23,r:44}],
+    marks:[
+      {kind:'light',c:4,r:51},{kind:'cottage',c:16,r:51},{kind:'cottage',c:36,r:50},
+      {kind:'staff',c:40,r:51},{kind:'tree',c:14,r:24},{kind:'tree',c:15,r:26},
+      {kind:'tree',c:31,r:23},{kind:'tree',c:32,r:25}
+    ],
+    rocks:[
+      rockAt(13,23,1.15,0.75),rockAt(15,24,1.3,0.85),rockAt(29,21,1.2,0.8),rockAt(31,24,1.15,0.74)
+    ],
+    visualRocks:[
+      visualAt(13,23,1.15,0.75,1.0),visualAt(15,24,1.3,0.85,1.12),
+      visualAt(29,21,1.2,0.8,1.05),visualAt(31,24,1.15,0.74,0.96)
+    ],
+    wrecks:[{c:4,r:36,yaw:0.4,value:85},{c:40,r:36,yaw:-0.4,value:95}],
+    crates:[{c:22,r:36,value:18},{c:6,r:20,value:22},{c:38,r:20,value:24}]
+  },M);
+}
+
+/* Heist 3: Tidewall Vault. Combines the flooding Tidewall Causeway with a
+   western crank buoy so players time high water for the center vault run. */
+function heistTidewall(){
+  var M=emptyMap();
+  paint(M,1,43,4,48,1.52,0);
+  paint(M,0,44,0,3,12.7,0);
+  paint(M,0,0,0,54,12.6,0);
+  paint(M,44,44,0,54,12.55,0);
+  paint(M,0,44,49,54,12.45,0.04);
+  paint(M,1,12,10,12,12.45,0);
+  paint(M,32,43,10,12,12.45,0);
+  paint(M,11,17,22,27,12.55,0);
+  paint(M,27,33,22,27,12.55,0);
+  paint(M,18,26,23,26,5.45,0);
+  paint(M,20,26,42,46,1.84,0,'harbor');
+  paint(M,21,25,41,41,1.7,0);
+  paint(M,22,25,53,54,1.15,0,'ocean');
+
+  return finish({
+    name:'Tidewall Vault',
+    title:'Tidewall Vault',
+    blurb:'An overcast tidal causeway splits the bay. Flank low water to hold the crank, then dash the center at high tide.',
+    unlock:0,
+    mood:'overcast',
+    sunLo:0.42,sunHi:0.54,
+    rockTint:[0.78,0.83,0.88],
+    islands:2,
+    goal:'Time the causeway tide, hold the crank, and loot the vault',
+    hint:'Send Tide 1 around the west channel to hold the crank, then ride High Tide straight across the center causeway!',
+    road:{x0:72,x1:108,z0:92,z1:108},
+    heist:{
+      levelNum:3,
+      tidal:true,
+      tideProbe:{x:90,z:98},
+      tideToast:['Causeway open!','Causeway closing'],
+      period:55,
+      tides:4,
+      goldTides:2,
+      gate:{x0:50,x1:130,z:46,half:2},
+      crank:{x:26,z:96,r:7.2},
+      vault:{x:90,z:26,r:4.8},
+      patrol:{x:24,z:132,x2:26,z2:74},
+      patrols:[
+        {x:24,z:132,x2:26,z2:74},
+        {x:156,z:132,x2:154,z2:74},
+        {x:74,z:68,x2:110,z2:68}
+      ],
+      tips:{
+        mechanics:['Tidal Causeway','Crank Buoy','Smoke Veil'],
+        controls:'Drag or WASD · Surge to boost · Smoke (E) breaks gunboat lock · Next Tide banks your Echo',
+        bullets:[
+          'The center causeway is dry at Low Tide and opens as a fast shortcut at High Tide.',
+          'Route Tide 1 up the deep West channel to park on the crank buoy.',
+          'On Tide 2, ride the flooded causeway (or smoke past gunboats) to raid the vault in 2 tides for Gold!'
+        ]
+      }
+    },
+    base:5.85,Am:1.45,As:0,moon:0,sun:0.46,par:0,draft:1.08,
+    sail:true,tideMid:5.85,tideAmp:1.45,tidePeriod:40,tideLead:30,portRadius:6,
+    boats:[{c:23,r:44}],
+    marks:[
+      {kind:'light',c:4,r:51},{kind:'cottage',c:16,r:51},{kind:'cottage',c:36,r:50},
+      {kind:'staff',c:40,r:51},{kind:'tree',c:13,r:24},{kind:'tree',c:15,r:25},
+      {kind:'tree',c:29,r:24},{kind:'tree',c:31,r:25}
+    ],
+    rocks:[
+      rockAt(12,23,1.25,0.82),rockAt(16,25,1.2,0.78),rockAt(28,23,1.25,0.82),rockAt(32,25,1.2,0.78)
+    ],
+    visualRocks:[
+      visualAt(12,23,1.25,0.82,1.06),visualAt(16,25,1.2,0.78,1.02),
+      visualAt(28,23,1.25,0.82,1.06),visualAt(32,25,1.2,0.78,1.02)
+    ],
+    wrecks:[{c:4,r:36,yaw:0.45,value:90},{c:40,r:36,yaw:-0.35,value:100}],
+    crates:[{c:22,r:36,value:20},{c:39,r:22,value:26}]
+  },M);
+}
+
+/* Heist 4: Lantern Run. A dusk island maze swept by a lighthouse beam,
+   with dual cranks deep in the side channels and four patrolling gunboats. */
+function heistLanternRun(){
+  var M=emptyMap();
+  paint(M,1,43,4,48,1.52,0);
+  paint(M,0,44,0,3,12.7,0);
+  paint(M,0,0,0,54,12.6,0);
+  paint(M,44,44,0,54,12.55,0);
+  paint(M,0,44,49,54,12.45,0.04);
+  paint(M,1,14,8,10,12.45,0);
+  paint(M,30,43,8,10,12.45,0);
+  paint(M,13,18,20,25,12.55,0);
+  paint(M,26,31,20,25,12.55,0);
+  paint(M,5,9,29,33,12.55,0);
+  paint(M,35,39,29,33,12.55,0);
+  paint(M,19,25,29,33,12.55,0);
+  paint(M,11,15,36,39,12.55,0);
+  paint(M,29,33,36,39,12.55,0);
+  paint(M,20,26,42,46,1.84,0,'harbor');
+  paint(M,21,25,41,41,1.7,0);
+  paint(M,22,25,53,54,1.15,0,'ocean');
+
+  return finish({
+    name:'Lantern Run',
+    title:'Lantern Run',
+    blurb:'A dusk island maze under the lighthouse beam. Sync two hidden cranks and outrun four patrols.',
+    unlock:0,
+    mood:'dusk',
+    sunLo:0.90,sunHi:0.96,
+    beam:true,
+    rockTint:[0.80,0.84,0.94],
+    islands:7,
+    goal:'Sync both labyrinth cranks, steal the vault, and escape',
+    hint:'Use Smoke Screens and Echo wakes to thread past four patrols, hold both maze cranks, and dash home.',
+    heist:{
+      levelNum:4,
+      period:65,
+      tides:5,
+      goldTides:3,
+      gate:{x0:58,x1:122,z:38,half:2},
+      crank:{x:30,z:92,r:7.2},
+      cranks:[
+        {x:30,z:92,r:7.2},
+        {x:150,z:92,r:7.2}
+      ],
+      vault:{x:90,z:22,r:4.8},
+      patrol:{x:48,z:134,x2:48,z2:108},
+      patrols:[
+        {x:48,z:134,x2:48,z2:108},
+        {x:132,z:134,x2:132,z2:108},
+        {x:66,z:66,x2:114,z2:66},
+        {x:90,z:52,x2:90,z2:72}
+      ],
+      tips:{
+        mechanics:['Dual Cranks','Dusk Maze','Smoke Veil'],
+        controls:'Drag or WASD · Surge to boost · Smoke (E) hides you & Echoes · Next Tide banks your route',
+        bullets:[
+          'Sync both crank buoys hidden in the West and East maze channels to drop the far-north sea-chain.',
+          'Four patrol gunboats prowl the dusk channels — drop Smoke Screens to slip past them cleanly.',
+          'Draft behind your own Echoes\' golden wakes to build a speed highway to the vault!'
+        ]
+      }
+    },
+    base:5.85,Am:1.35,As:0,moon:0,sun:0.92,par:0,draft:1.08,
+    sail:true,tideMid:5.85,tideAmp:1.35,tidePeriod:52,tideLead:2,portRadius:6,
+    boats:[{c:23,r:44}],
+    marks:[
+      {kind:'light',c:22,r:31},{kind:'cottage',c:16,r:51},{kind:'cottage',c:36,r:50},
+      {kind:'staff',c:40,r:51},{kind:'tree',c:15,r:22},{kind:'tree',c:29,r:22}
+    ],
+    pillars:[{x:wx(15),z:wz(24)},{x:wx(29),z:wz(24)}],
+    rocks:[
+      rockAt(14,21,1.2,0.78),rockAt(30,21,1.2,0.78),rockAt(6,30,1.15,0.74),
+      rockAt(38,30,1.15,0.74),rockAt(20,31,1.2,0.78),rockAt(24,31,1.2,0.78)
+    ],
+    visualRocks:[
+      visualAt(14,21,1.2,0.78,1.02),visualAt(30,21,1.2,0.78,1.02),
+      visualAt(6,30,1.15,0.74,0.96),visualAt(38,30,1.15,0.74,0.96),
+      visualAt(20,31,1.2,0.78,1.02),visualAt(24,31,1.2,0.78,1.02)
+    ],
+    wrecks:[{c:3,r:20,yaw:0.5,value:95},{c:41,r:20,yaw:-0.4,value:115}],
+    crates:[{c:23,r:40,value:20},{c:4,r:40,value:24},{c:40,r:40,value:26}]
+  },M);
+}
+
+var heist2=heistTwinStrait(); heist2.index=0;
+var heist3=heistTidewall(); heist3.index=0;
+var heist4=heistLanternRun(); heist4.index=0;
+TK_HEIST_LEVELS=[LEVELS[0],heist2,heist3,heist4];
 TK_ARMADA_LEVELS=[LEVELS[0],iron,beaconChart,tidewallChart,ironcladChart,twinChart,lanternChart,dreadChart];
 TK_ENDLESS_LEVEL=endlessArena();
 TK_ENDLESS_LEVEL.index=0;
@@ -1406,6 +1651,7 @@ var TK_SOLUTIONS=[];
 if(typeof module!=='undefined'){
   module.exports=TK_LEVELS;
   module.exports.solutions=TK_SOLUTIONS;
+  module.exports.heistLevels=TK_HEIST_LEVELS;
   module.exports.armadaLevels=TK_ARMADA_LEVELS;
   module.exports.endlessLevel=TK_ENDLESS_LEVEL;
   module.exports.endlessWaves=TK_ENDLESS_WAVES;
