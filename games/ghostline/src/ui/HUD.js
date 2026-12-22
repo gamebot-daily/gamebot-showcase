@@ -48,8 +48,11 @@ export class HUD {
     this.btnGuide = document.getElementById('btn-guide');
     this.guideVisible = true;
 
+    this.elBriefingAnchor = document.querySelector('.hud-briefing-anchor');
     this.briefTimer = null;
     this._projVec = new THREE.Vector3();
+
+    window.addEventListener('resize', () => this._layoutBriefingAnchor());
   }
 
   setVisible(v) {
@@ -76,10 +79,77 @@ export class HUD {
     this.elBriefTitle.textContent = title;
     this.elBriefSub.textContent = sub;
     this.elBriefing.classList.remove('hidden');
+    this._layoutBriefingAnchor();
+    requestAnimationFrame(() => this._layoutBriefingAnchor());
     clearTimeout(this.briefTimer);
     this.briefTimer = setTimeout(() => {
       this.elBriefing.classList.add('hidden');
+      this._clearBriefingAnchorLayout();
     }, durationMs);
+  }
+
+  _clearBriefingAnchorLayout() {
+    if (!this.elBriefingAnchor) return;
+    this.elBriefingAnchor.style.top = '';
+    this.elBriefingAnchor.style.width = '';
+    this.elBriefingAnchor.style.maxWidth = '';
+    this.elBriefingAnchor.classList.remove('briefing-landscape-side');
+  }
+
+  /** Keep briefing clear of top-center boss/style HUD (especially landscape). */
+  _layoutBriefingAnchor() {
+    if (!this.elBriefingAnchor || this.elBriefing?.classList.contains('hidden')) {
+      this._clearBriefingAnchorLayout();
+      return;
+    }
+
+    const landscapePhone = window.matchMedia('(orientation: landscape) and (max-height: 500px)').matches;
+    const bossBar = document.getElementById('boss-bar-wrap');
+    const bossVisible = bossBar && !bossBar.classList.contains('hidden');
+    this.elBriefingAnchor.classList.toggle('briefing-landscape-side', landscapePhone || bossVisible);
+
+    let maxBottom = landscapePhone
+      ? Math.max(44, Number.parseInt(getComputedStyle(document.documentElement).fontSize, 10) || 16)
+      : 108;
+
+    const topCenter = document.querySelector('.hud-top-center');
+    if (topCenter) {
+      const cr = topCenter.getBoundingClientRect();
+      if (cr.height > 2) maxBottom = Math.max(maxBottom, cr.bottom);
+    }
+
+    for (const id of ['boss-bar-wrap', 'style-box']) {
+      const el = document.getElementById(id);
+      if (!el || el.classList.contains('hidden')) continue;
+      const r = el.getBoundingClientRect();
+      if (r.width > 4 && r.height > 4) maxBottom = Math.max(maxBottom, r.bottom);
+    }
+
+    const callout = document.getElementById('callout-feed');
+    if (callout) {
+      for (const child of callout.children) {
+        const r = child.getBoundingClientRect();
+        if (r.width > 4 && r.height > 4) maxBottom = Math.max(maxBottom, r.bottom);
+      }
+    }
+
+    this.elBriefingAnchor.style.top = `${maxBottom + 8}px`;
+
+    if (landscapePhone || bossVisible) {
+      const cam = document.getElementById('btn-cam-mode');
+      if (cam) {
+        const cr = cam.getBoundingClientRect();
+        const leftInset = 14;
+        const maxW = Math.floor(cr.left - leftInset - 10);
+        if (maxW > 148) {
+          this.elBriefingAnchor.style.width = `${maxW}px`;
+          this.elBriefingAnchor.style.maxWidth = `${maxW}px`;
+        }
+      }
+    } else {
+      this.elBriefingAnchor.style.width = '';
+      this.elBriefingAnchor.style.maxWidth = '';
+    }
   }
 
   pushCallout(text, cls = '') {
@@ -109,6 +179,10 @@ export class HUD {
 
   update(state, camera) {
     if (!state.sector) return;
+
+    if (!this.elBriefing.classList.contains('hidden')) {
+      this._layoutBriefingAnchor();
+    }
 
     this.elSector.textContent = `${state.sector.code} // ${state.sector.name}`;
     this.elCredits.textContent = `₵ ${state.credits}`;
@@ -203,6 +277,7 @@ export class HUD {
     if (boss) {
       this.elBossWrap.classList.remove('hidden');
       this.elBossPhase.textContent = boss.bossPhase === 2 ? 'PHASE II // OVERDRIVE' : 'PHASE I';
+      this.elBossWrap.classList.toggle('phase-ii', boss.bossPhase === 2);
       this.elBossFill.style.width = `${Math.max(0, (boss.hp / boss.maxHp) * 100)}%`;
     } else {
       this.elBossWrap.classList.add('hidden');

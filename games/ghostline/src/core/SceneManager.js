@@ -71,7 +71,7 @@ export class SceneManager {
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     this.renderer.setSize(window.innerWidth, window.innerHeight);
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.15;
+    this.renderer.toneMappingExposure = 1.28;
     try {
       this.renderer.shadowMap.enabled = true;
       this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -106,7 +106,7 @@ export class SceneManager {
       this.composer = new EffectComposer(this.renderer);
       this.composer.addPass(new RenderPass(this.scene, this.camera));
 
-      const bloom = new UnrealBloomPass(new THREE.Vector2(w, h), 0.55, 0.45, 0.42);
+      const bloom = new UnrealBloomPass(new THREE.Vector2(w, h), 0.38, 0.45, 0.52);
       this.composer.addPass(bloom);
 
       this.noirPass = new ShaderPass(NoirPostShader);
@@ -137,6 +137,14 @@ export class SceneManager {
     this.moodLight = new THREE.PointLight(COLORS.cyan, 1.8, 70);
     this.moodLight.position.set(0, 14, 0);
     this.scene.add(this.moodLight);
+
+    this.characterFill = new THREE.DirectionalLight(0xb8ddff, 1.05);
+    this.characterFill.position.set(-10, 22, 14);
+    this.scene.add(this.characterFill);
+
+    this.characterRim = new THREE.DirectionalLight(0xffffff, 0.55);
+    this.characterRim.position.set(14, 8, -12);
+    this.scene.add(this.characterRim);
   }
 
   _initSkylineAndRain() {
@@ -214,14 +222,26 @@ export class SceneManager {
     this.flash = Math.max(this.flash, flash);
   }
 
+  applySectorTheme(theme) {
+    this._sectorTheme = theme;
+    if (!theme) return;
+    this.scene.background.setHex(theme.fog);
+    this.scene.fog.color.setHex(theme.fog);
+    this.hemi.color.setHex(theme.hemiSky || 0x88ccff);
+    this.hemi.groundColor.setHex(theme.floor);
+    this.moodLight.color.setHex(theme.accent);
+    this.moodLight.intensity = 1.55;
+  }
+
   updateMood(isLoud, time) {
+    const accent = this._sectorTheme?.accent ?? COLORS.cyan;
     if (isLoud) {
       const pulse = 0.5 + Math.sin(time * 9) * 0.5;
       this.moodLight.color.setHex(COLORS.red);
       this.moodLight.intensity = 1.6 + pulse * 1.4;
     } else {
-      this.moodLight.color.setHex(COLORS.cyan);
-      this.moodLight.intensity = 1.6;
+      this.moodLight.color.setHex(accent);
+      this.moodLight.intensity = 1.55 + Math.sin(time * 0.7) * 0.12;
     }
   }
 

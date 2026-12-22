@@ -1,5 +1,6 @@
 import { SECTORS, TOWER_TIERS, getSectorById } from '../config/levels.js';
 import { CYBERWARE_CATALOG, pickRandomCyberware } from '../config/cyberware.js';
+import { isTouchPrimary } from '../util/inputProfile.js';
 
 export class Overlays {
   constructor() {
@@ -10,27 +11,38 @@ export class Overlays {
   hide() {
     this.backdrop.classList.add('hidden');
     this.content.innerHTML = '';
+    if (this.content) this.content.scrollTop = 0;
   }
 
   show() {
     this.backdrop.classList.remove('hidden');
+    if (this.content) this.content.scrollTop = 0;
   }
 
   showTitle(callbacks) {
     this.show();
-    this.content.innerHTML = `
-      <div class="title-hero">
-        <div class="title-kicker">MODULAR WEBGL2 // VITE + THREE.JS EDITION</div>
-        <div class="title-main">GHOSTLINE 3D</div>
-        <div class="title-sub">OVERDRIVE // 10 Sectors · 6-Tier Corporate Tower · Time-Echo & Phase-Swap · Elemental Plasma Wires</div>
-      </div>
-
-      <div class="btn-row">
-        <button class="primary-btn" id="ov-campaign">START TOWER CAMPAIGN</button>
-        <button class="ghost-btn" id="ov-select">SECTOR SELECT (ALL 10)</button>
-        <button class="ghost-btn" id="ov-endless">ENDLESS OVERDRIVE</button>
-      </div>
-
+    const touch = isTouchPrimary();
+    const controlsHtml = touch
+      ? `
+      <div class="controls-grid">
+        <div class="ctrl-card">
+          <strong>SLINGSHOT & TOUCH AIM</strong>
+          Pull back anywhere on the arena to aim in slow-mo, release to dash; release inside the ring to cancel.
+        </div>
+        <div class="ctrl-card">
+          <strong>ELEMENTAL VECTOR SNAP</strong>
+          Cross your Plasma Wire to bisect everything inside. Weave near Cryo Conduits (freeze) or Volt Servers (electrify).
+        </div>
+        <div class="ctrl-card echo">
+          <strong>NEW // TIME-ECHO & PHASE-SWAP</strong>
+          Tap <b>TIME-ECHO</b> to spawn a violet Echo Clone that replays your last dashes and lays synced wire for Co-Op Snaps. Tap again to Phase-Swap positions!
+        </div>
+        <div class="ctrl-card">
+          <strong>PARRY, EMP & GRAVITY KILLS</strong>
+          Tap <b>BLADE PARRY</b> to deflect bolts; dash through shots to reflect them. Tap <b>EMP PULSE</b> for a shockwave. Knock hostiles off open skyscraper ledges!
+        </div>
+      </div>`
+      : `
       <div class="controls-grid">
         <div class="ctrl-card">
           <strong>SLINGSHOT & WASD</strong>
@@ -48,7 +60,21 @@ export class Overlays {
           <strong>PARRY, EMP & GRAVITY KILLS</strong>
           Tap <b>PARRY</b> or press <b>Q</b>/<b>F</b> for Blade Parry; dash through bolts to reflect them. Press <b>E</b> for EMP. Knock hostiles off open skyscraper ledges!
         </div>
+      </div>`;
+
+    this.content.innerHTML = `
+      <div class="title-hero">
+        <div class="title-kicker">MODULAR WEBGL2 // VITE + THREE.JS EDITION</div>
+        <div class="title-main">GHOSTLINE 3D</div>
+        <div class="title-sub">OVERDRIVE // 10 Sectors · 6-Tier Corporate Tower · Time-Echo & Phase-Swap · Elemental Plasma Wires</div>
       </div>
+
+      <div class="btn-row">
+        <button class="primary-btn" id="ov-campaign">START TOWER CAMPAIGN</button>
+        <button class="ghost-btn" id="ov-select">SECTOR SELECT (ALL 10)</button>
+        <button class="ghost-btn" id="ov-endless">ENDLESS OVERDRIVE</button>
+      </div>
+      ${controlsHtml}
     `;
     document.getElementById('ov-campaign').onclick = () => callbacks.onStartCampaign();
     document.getElementById('ov-select').onclick = () => this.showSectorSelect(callbacks);

@@ -72,7 +72,7 @@ export function createGlowSprite(color, scale = 3.2, opacity = 0.65) {
   return sprite;
 }
 
-export function createPlayerMesh() {
+export function createPlayerMeshProcedural() {
   const root = new THREE.Group();
 
   const bodyMat = new THREE.MeshStandardMaterial({
@@ -83,7 +83,7 @@ export function createPlayerMesh() {
   const neonMat = new THREE.MeshStandardMaterial({
     color: COLORS.cyan,
     emissive: COLORS.cyan,
-    emissiveIntensity: 1.8,
+    emissiveIntensity: 2.15,
     roughness: 0.15
   });
 
@@ -136,7 +136,7 @@ export function createPlayerMesh() {
   return root;
 }
 
-export function createEchoMesh() {
+export function createEchoMeshProcedural() {
   const root = new THREE.Group();
   const holoMat = new THREE.MeshBasicMaterial({
     color: COLORS.violet,
@@ -182,7 +182,7 @@ const ENEMY_PALETTE = {
   boss_archon: { color: 0xff1e7a, scale: 2.35, ring: 0xff1e7a }
 };
 
-export function createEnemyMesh(type) {
+export function createEnemyMeshProcedural(type) {
   const cfg = ENEMY_PALETTE[type] || ENEMY_PALETTE.striker;
   const root = new THREE.Group();
 
@@ -194,7 +194,7 @@ export function createEnemyMesh(type) {
   const accentMat = new THREE.MeshStandardMaterial({
     color: cfg.color,
     emissive: cfg.color,
-    emissiveIntensity: 1.6,
+    emissiveIntensity: 1.9,
     roughness: 0.2
   });
 
@@ -363,10 +363,24 @@ export function createWallMesh(wall) {
     body.receiveShadow = true;
     group.add(body);
 
-    const trim = new THREE.Mesh(
-      new THREE.BoxGeometry(wall.w + 0.06, 0.12, wall.d + 0.06),
-      new THREE.MeshBasicMaterial({ color: COLORS.wallTrim })
-    );
+    const perimeter = wall.perimeter === true;
+    const trimColor = perimeter ? 0x006e88 : COLORS.wallTrim;
+    const trimMat = perimeter
+      ? new THREE.MeshStandardMaterial({
+          color: trimColor,
+          emissive: trimColor,
+          emissiveIntensity: 0.22,
+          roughness: 0.55,
+          metalness: 0.4
+        })
+      : new THREE.MeshStandardMaterial({
+          color: COLORS.wallTrim,
+          emissive: COLORS.wallTrim,
+          emissiveIntensity: 0.55,
+          roughness: 0.4,
+          metalness: 0.35
+        });
+    const trim = new THREE.Mesh(new THREE.BoxGeometry(wall.w + 0.06, 0.12, wall.d + 0.06), trimMat);
     trim.position.y = h + 0.04;
     group.add(trim);
   }
@@ -653,3 +667,12 @@ export function spawnBisectedHalves(scene, x, z, color, debrisList) {
     });
   }
 }
+
+export {
+  createPlayerMesh,
+  createEchoMesh,
+  createEnemyMesh,
+  preloadCharacterModels,
+  getCharacterModelsStatus,
+  tickCharacterAnimations
+} from './CharacterModels.js';
