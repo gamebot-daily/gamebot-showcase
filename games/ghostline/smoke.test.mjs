@@ -225,6 +225,59 @@ async function assertGuideDoesNotOverlapActions(page, assert, label) {
   assert.ok(result.ok, `${label}: guide overlaps ${result.id || result.reason || 'action button'}`);
 }
 
+/** Boss-sector briefing must not cover top-center HUD (boss bar, style, callouts, camera). */
+async function assertBriefingDoesNotOverlapBossHud(page, assert, label) {
+  const result = await page.evaluate(() => {
+    const briefing = document.getElementById('briefing-banner');
+    if (!briefing || briefing.classList.contains('hidden')) {
+      return { ok: false, reason: 'briefing not visible' };
+    }
+    const b = briefing.getBoundingClientRect();
+    const overlap = (r) =>
+      !(b.right <= r.left || b.left >= r.right || b.bottom <= r.top || b.top >= r.bottom);
+    const hits = (el, id) => {
+      if (!el || el.classList.contains('hidden')) return null;
+      const r = el.getBoundingClientRect();
+      if (r.width < 4 || r.height < 4) return null;
+      return overlap(r) ? id : null;
+    };
+    for (const id of ['boss-bar-wrap', 'style-box']) {
+      const bad = hits(document.getElementById(id), id);
+      if (bad) return { ok: false, id: bad };
+    }
+    const callout = document.getElementById('callout-feed');
+    if (callout) {
+      for (const child of callout.children) {
+        const bad = hits(child, 'callout-feed');
+        if (bad) return { ok: false, id: bad };
+      }
+    }
+    const cam = document.getElementById('btn-cam-mode');
+    const audio = document.getElementById('btn-audio');
+    if (cam) {
+      const cr = cam.getBoundingClientRect();
+      const ar = audio?.getBoundingClientRect();
+      const zone = {
+        left: cr.left,
+        top: cr.top,
+        right: cr.right,
+        bottom: cr.bottom,
+      };
+      if (ar && ar.width > 0) {
+        zone.left = Math.min(zone.left, ar.left);
+        zone.top = Math.min(zone.top, ar.top);
+        zone.right = Math.max(zone.right, ar.right);
+        zone.bottom = Math.max(zone.bottom, ar.bottom);
+      }
+      if (overlap(zone)) {
+        return { ok: false, id: 'camera-cluster' };
+      }
+    }
+    return { ok: true };
+  });
+  assert.ok(result.ok, `${label}: briefing overlaps ${result.id || result.reason || 'top HUD'}`);
+}
+
 /** #2 — landscape boss HUD: boss bar visible and clear of camera cluster. */
 async function assertLandscapeBossHud(page, assert) {
   await page.evaluate(() => {
@@ -743,11 +796,18 @@ export async function run({ page, url, assert, screenshot }) {
   await page.waitForTimeout(500);
   await launchSector(page, assert, 'penthouse_sanctum');
   await ensureGuideOn(page);
+  await page.evaluate(() => {
+    const g = window.__GHOSTLINE__;
+    g.score = 640;
+    g.combo = 4;
+    g.hud._layoutBriefingAnchor();
+  });
+  await page.waitForTimeout(120);
   await assertBriefingDoesNotOverlapBottomHud(page, assert, 'Boss sector portrait briefing');
-  await page.waitForTimeout(600);
+  await assertBriefingDoesNotOverlapBossHud(page, assert, 'Boss sector portrait briefing');
+  await screenshot('ghostline-boss-portrait-390.png');
   await assertGuideDoesNotOverlapActions(page, assert, 'Boss sector portrait guide ON');
   await assertWorldPipsAvoidCameraHud(page, assert, 'Boss portrait');
-  await screenshot('ghostline-boss-portrait-390.png');
 
   await page.setViewportSize({ width: 844, height: 390 });
   await page.waitForTimeout(200);
@@ -756,11 +816,19 @@ export async function run({ page, url, assert, screenshot }) {
   await page.waitForTimeout(400);
   await launchSector(page, assert, 'penthouse_sanctum');
   await ensureGuideOn(page);
+  await page.evaluate(() => {
+    const g = window.__GHOSTLINE__;
+    g.score = 640;
+    g.combo = 4;
+    g.hud._layoutBriefingAnchor();
+  });
+  await page.waitForTimeout(120);
   await assertBriefingDoesNotOverlapBottomHud(page, assert, 'Boss sector landscape briefing');
+  await assertBriefingDoesNotOverlapBossHud(page, assert, 'Boss sector landscape briefing');
+  await screenshot('ghostline-boss-landscape-844.png');
   await screenshot('ghostline-briefing-landscape-844.png');
   await assertGuideDoesNotOverlapActions(page, assert, 'Boss sector landscape guide ON');
   await assertLandscapeBossHud(page, assert);
-  await screenshot('ghostline-boss-landscape-844.png');
 
   await page.setViewportSize({ width: 390, height: 844 });
   await page.waitForTimeout(300);
