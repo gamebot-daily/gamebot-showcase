@@ -166,6 +166,53 @@ async function assertCharacterModelsLoaded(page, assert, label) {
   assert.ok(status.enemyGlb, `${label}: at least one enemy should use GLB`);
 }
 
+async function assertSoldierAnimations(page, assert, label) {
+  const result = await page.evaluate(() => {
+    const g = window.__GHOSTLINE__;
+    const clips = g.characterTemplateClips || {};
+    const soldierKeys = ['runner', 'guard', 'enforcer', 'echo'];
+    const missing = soldierKeys.filter((k) => (clips[k] || 0) < 3);
+    const meta = g.playerMesh?.userData?.characterMeta;
+    const model = g.playerMesh?.children?.[0];
+  let sample = null;
+    model?.traverse((o) => {
+      if (sample || !o.isBone || o.name !== 'upper_armL') return;
+      sample = { bone: o.name, q: o.quaternion.toArray().slice() };
+    });
+    const readPose = () => {
+      let q = null;
+      model?.traverse((o) => {
+        if (q || !o.isBone || o.name !== 'thighL') return;
+        q = o.quaternion.toArray().slice();
+      });
+      return q;
+    };
+    const before = readPose();
+    for (let i = 0; i < 36; i++) {
+      g.player.vx = 6;
+      g.player.vz = 0;
+      g._tickCharacterAnimations(1 / 30);
+    }
+    const after = readPose();
+    const delta =
+      before && after
+        ? Math.hypot(after[0] - before[0], after[1] - before[1], after[2] - before[2], after[3] - before[3])
+        : 0;
+    return {
+      clips,
+      missing,
+      hasMixer: !!meta?.mixer,
+      clipKeys: Object.keys(meta?.animClips || {}),
+      delta,
+      sample
+    };
+  });
+  assert.ok(result.missing.length === 0, `${label}: soldier templates need clips (missing ${result.missing})`);
+  assert.ok(result.hasMixer, `${label}: player soldier mixer should be active`);
+  assert.ok((result.clipKeys?.length || 0) >= 3, `${label}: player should have idle/run/hit clips`);
+  assert.ok(result.delta > 0.008, `${label}: soldier leg pose should change while moving (Δ=${result.delta})`);
+}
+
 async function assertSniperLeadBehavior(page, assert) {
   const probe = await page.evaluate(() => {
     const g = window.__GHOSTLINE__;
@@ -586,6 +633,7 @@ export async function run({ page, url, assert, screenshot }) {
   await ensureGuideOn(page);
   await assertBriefingDoesNotOverlapBottomHud(page, assert, 'Sector 1 portrait briefing');
   await assertCharacterModelsLoaded(page, assert, 'Sector 1');
+  await assertSoldierAnimations(page, assert, 'Sector 1');
   await assertZoomAndMapScale(page, assert);
   const guideText1 = (await page.locator('#guide-text').textContent())?.trim() || '';
   assert.ok(guideText1.includes('Pull back anywhere'), 'Guide step 1 on Sector 1 launch');
@@ -677,9 +725,25 @@ export async function run({ page, url, assert, screenshot }) {
       e.mesh.position.set(e.x, 0, e.z);
     }
   });
-  await page.waitForTimeout(500);
+  await page.evaluate(() => {
+    const g = window.__GHOSTLINE__;
+    g.player.vx = 5;
+    g.player.vz = 1;
+    for (const e of g.enemies) {
+      if (e.alive) {
+        e.vx = 2.5;
+        e.vz = -1.5;
+      }
+    }
+    for (let i = 0; i < 18; i++) g._tickCharacterAnimations(1 / 30);
+  });
+  await page.waitForTimeout(350);
   await screenshotCanvasCenter(page, 'ghostline-characters-close-portrait-390.png');
   await screenshot('ghostline-sector1-models-portrait-390.png');
+  await page.setViewportSize({ width: 844, height: 390 });
+  await page.waitForTimeout(200);
+  await screenshot('ghostline-sector1-combat-landscape-844.png');
+  await page.setViewportSize({ width: 390, height: 844 });
   await screenshot('ghostline-sector1-guide-portrait-390.png');
 
   const echoHudKbd = await page.locator('.bars-grid .hint-kbd').count();
@@ -802,6 +866,8 @@ export async function run({ page, url, assert, screenshot }) {
     g.combo = 4;
     g.hud._layoutBriefingAnchor();
   });
+  await page.waitForTimeout(200);
+  await page.evaluate(() => window.__GHOSTLINE__?.hud?._layoutBriefingAnchor());
   await page.waitForTimeout(120);
   await assertBriefingDoesNotOverlapBottomHud(page, assert, 'Boss sector portrait briefing');
   await assertBriefingDoesNotOverlapBossHud(page, assert, 'Boss sector portrait briefing');

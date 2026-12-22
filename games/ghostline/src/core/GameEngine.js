@@ -28,7 +28,8 @@ import { getSectorTheme } from '../config/sectorThemes.js';
 import { spawnSectorDressings } from '../entities/setDressing.js';
 import {
   getCharacterModelsStatus,
-  tickCharacterAnimations
+  tickCharacterAnimations,
+  triggerCharacterHit
 } from '../entities/CharacterModels.js';
 import { HUD } from '../ui/HUD.js';
 import { Minimap } from '../ui/Minimap.js';
@@ -1667,6 +1668,7 @@ export class GameEngine {
 
     if (survived) {
       if (enemy.maxHp > 1 && dmg === 1) this._spawnArmorSpark(enemy.x, enemy.z);
+      triggerCharacterHit(enemy.mesh);
       this.sceneMgr.kickImpact(0.35, 0.4, 0.2);
       return;
     }
@@ -1674,7 +1676,8 @@ export class GameEngine {
     // Kill enemy
     const resolvedKind = isBisect ? 'WIRE SNAP' : cause;
     enemy.alive = false;
-    enemy.mesh.visible = false;
+    enemy.dying = true;
+    enemy.deathTimer = 0.85;
     this.sectorKills++;
     this._spawnCyberExplosion(enemy.x, enemy.z, fxColor);
     if (isBisect || wasFrozen) {
@@ -1847,6 +1850,7 @@ export class GameEngine {
     if (this.player.invuln > 0 || this.player.dashTime > 0) return;
     this.player.shields--;
     this.player.invuln = 1.1;
+    triggerCharacterHit(this.playerMesh);
     this.sound.playHit();
     this.sceneMgr.kickImpact(1.0, 1.2, 0.7);
     this.hud.pushCallout('SHIELD IMPACT!', 'magenta');
@@ -2360,6 +2364,43 @@ export class GameEngine {
     this.hud.elBossWrap?.classList.toggle('phase-ii', boss.bossPhase === 2);
   }
 
+  _tickCharacterAnimations(dt) {
+    const playerSpeed = Math.hypot(this.player.vx, this.player.vz);
+    const playerMoving = this.player.dashTime > 0 || playerSpeed > 0.3;
+    const entries = [
+      {
+        mesh: this.playerMesh,
+        moving: playerMoving,
+        speed: Math.max(playerSpeed, this.player.dashTime > 0 ? 8 : 0)
+      }
+    ];
+
+    const echo = this.echoSystem.active;
+    if (echo?.mesh?.visible) {
+      const echoMoving = echo.segIdx < echo.segments.length && !this.echoSystem.swapped;
+      entries.push({
+        mesh: echo.mesh,
+        moving: echoMoving,
+        speed: echoMoving ? 6.5 * echo.speedMult : 0
+      });
+    }
+
+    for (const en of this.enemies) {
+      if (!en.mesh?.visible) continue;
+      if (!en.alive && !en.dying) continue;
+      if (en.falling) continue;
+      const speed = Math.hypot(en.vx, en.vz);
+      entries.push({
+        mesh: en.mesh,
+        moving: speed > 0.12,
+        speed,
+        dying: !!en.dying
+      });
+    }
+
+    tickCharacterAnimations(dt, entries);
+  }
+
   _updateEcho(dt) {
     this.echoSystem.update(dt, {
       onSegmentComplete: (ax, az, bx, bz, el) => {
@@ -2439,6 +2480,15 @@ export class GameEngine {
     };
 
     for (const e of this.enemies) {
+      if (e.dying) {
+        e.deathTimer -= dt;
+        if (e.deathTimer <= 0) {
+          e.dying = false;
+          e.mesh.visible = false;
+        }
+        continue;
+      }
+
       // Handle Link-Twin reboot timer
       if (!e.alive && e.rebootTimer > 0) {
         const partner = this.enemies.find((o) => o !== e && o.pairId === e.pairId && o.alive);
@@ -2473,14 +2523,7 @@ export class GameEngine {
       updateEnemyAI(e, dt, aiCtx);
     }
 
-    const animMeshes = [
-      this.playerMesh,
-      ...(this.echoSystem.active ? [this.echoSystem.active.mesh] : []),
-      ...this.enemies.filter((en) => en.alive && !en.falling).map((en) => en.mesh)
-    ];
-    tickCharacterAnimations(dt, animMeshes, {
-      moving: this.player.dashTime > 0 || Math.hypot(this.player.vx, this.player.vz) > 0.3
-    });
+    this._tickCharacterAnimations(dt);
     if (this.bossPhaseLight) {
       const boss = this.enemies.find((e) => e.type === 'boss_archon' && e.alive);
       if (boss) this.bossPhaseLight.position.set(boss.x, 3.2, boss.z);

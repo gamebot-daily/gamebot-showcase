@@ -84,7 +84,15 @@ function cloneTemplate(key) {
   return { root, gltf: tpl, model };
 }
 
-function boostReadabilityMaterials(object, accentHex, emissiveBoost = 2.8) {
+const SOLDIER_CLIPS = {
+  idle: 'Idle',
+  walk: 'Walk',
+  run: 'Run',
+  hit: 'Hit',
+  death: 'Death'
+};
+
+function boostReadabilityMaterials(object, accentHex, emissiveBoost = 1.75) {
   const accent = new THREE.Color(accentHex);
   object.traverse((o) => {
     if (!o.isMesh || !o.material) return;
@@ -187,6 +195,141 @@ function attachCharacterMeta(root, meta) {
   root.userData.characterMeta = meta;
 }
 
+function indexAnimationClips(gltf) {
+  const clips = {};
+  for (const clip of gltf.animations || []) clips[clip.name] = clip;
+  return clips;
+}
+
+function findClip(clips, pattern) {
+  if (!clips) return null;
+  for (const clip of Object.values(clips)) {
+    if (pattern.test(clip.name)) return clip;
+  }
+  return null;
+}
+
+function playCharacterClip(meta, clip, { loop = true, fade = 0.14 } = {}) {
+  if (!meta.mixer || !clip) return;
+  const next = meta.mixer.clipAction(clip);
+  next.reset();
+  next.setLoop(loop ? THREE.LoopRepeat : THREE.LoopOnce);
+  next.clampWhenFinished = !loop;
+  if (meta.animAction && meta.animAction !== next) {
+    meta.animAction.crossFadeTo(next, fade, true);
+  }
+  next.play();
+  meta.animAction = next;
+}
+
+/** Wire-cutter neutral upper-arm bind pose retargeted onto soldier A-pose arms. */
+const SOLDIER_ARM_STANCE_FIX = {
+  upper_armL: new THREE.Quaternion().setFromEuler(new THREE.Euler(1.08, -0.92, -0.48)),
+  upper_armR: new THREE.Quaternion().setFromEuler(new THREE.Euler(1.08, 0.92, 0.48)),
+  shoulderL: new THREE.Quaternion().setFromEuler(new THREE.Euler(0, 0, -0.18)),
+  shoulderR: new THREE.Quaternion().setFromEuler(new THREE.Euler(0, 0, 0.18)),
+  forearmL: new THREE.Quaternion().setFromEuler(new THREE.Euler(0.22, 0.05, 0.12)),
+  forearmR: new THREE.Quaternion().setFromEuler(new THREE.Euler(0.22, -0.05, -0.12))
+};
+
+function bindSoldierStanceFixes(model) {
+  const fixes = [];
+  model.traverse((o) => {
+    if (!o.isBone) return;
+    const fix = SOLDIER_ARM_STANCE_FIX[o.name];
+    if (fix) fixes.push({ bone: o, fix });
+  });
+  return fixes;
+}
+
+function setupSoldierAnimation(model, gltf, meta) {
+  if (!gltf.animations?.length) return;
+  meta.mixer = new THREE.AnimationMixer(model);
+  meta.animClips = indexAnimationClips(gltf);
+  meta.animState = 'idle';
+  meta.hitLock = 0;
+  meta.deathPlaying = false;
+  meta.stanceFixes = bindSoldierStanceFixes(model);
+  playCharacterClip(meta, meta.animClips[SOLDIER_CLIPS.idle]);
+}
+
+function applySoldierStanceFix(meta) {
+  for (const { bone, fix } of meta.stanceFixes || []) {
+    bone.quaternion.multiply(fix);
+  }
+}
+
+function setupWireCutterAnimation(model, gltf, meta) {
+  if (!gltf.animations?.length) return;
+  meta.mixer = new THREE.AnimationMixer(model);
+  meta.animClips = indexAnimationClips(gltf);
+  meta.animState = 'idle';
+  const idle =
+    findClip(meta.animClips, /\|Idle$/) ||
+    findClip(meta.animClips, /Idle/) ||
+    gltf.animations[0];
+  playCharacterClip(meta, idle);
+}
+
+function pickLocomotionClip(meta, moving, speed) {
+  if (!moving) return meta.animClips?.[SOLDIER_CLIPS.idle];
+  if (speed > 3.2 && meta.animClips?.[SOLDIER_CLIPS.run]) return meta.animClips[SOLDIER_CLIPS.run];
+  return meta.animClips?.[SOLDIER_CLIPS.walk] || meta.animClips?.[SOLDIER_CLIPS.run];
+}
+
+function updateSoldierAnimation(meta, dt, { moving = false, speed = 0, hit = false, dying = false } = {}) {
+  if (!meta.mixer) return;
+  if (dying && meta.animClips?.[SOLDIER_CLIPS.death] && !meta.deathPlaying) {
+    meta.deathPlaying = true;
+    playCharacterClip(meta, meta.animClips[SOLDIER_CLIPS.death], { loop: false, fade: 0.08 });
+    meta.animState = 'death';
+  }
+  if (meta.deathPlaying) {
+    meta.mixer.update(dt);
+    applySoldierStanceFix(meta);
+    return;
+  }
+  const hitPulse = hit || meta.pendingHit;
+  if (meta.pendingHit) meta.pendingHit = false;
+  if (hitPulse && meta.animClips?.[SOLDIER_CLIPS.hit] && meta.hitLock <= 0) {
+    playCharacterClip(meta, meta.animClips[SOLDIER_CLIPS.hit], { loop: false, fade: 0.06 });
+    meta.animState = 'hit';
+    meta.hitLock = 0.42;
+  }
+  if (meta.hitLock > 0) {
+    meta.hitLock -= dt;
+    if (meta.hitLock <= 0 && meta.animState === 'hit') meta.animState = '';
+  }
+  if (!meta.hitLock && meta.animState !== 'hit') {
+    const clip = pickLocomotionClip(meta, moving, speed);
+    const name = clip?.name || '';
+    const want =
+      name === SOLDIER_CLIPS.run ? 'run' : name === SOLDIER_CLIPS.walk ? 'walk' : moving ? 'walk' : 'idle';
+    if (want !== meta.animState) {
+      playCharacterClip(meta, clip);
+      meta.animState = want;
+    }
+  }
+  meta.mixer.update(dt);
+  applySoldierStanceFix(meta);
+}
+
+function updateWireCutterAnimation(meta, dt, { moving = false, speed = 0 } = {}) {
+  if (!meta.mixer) return;
+  const want = moving && speed > 1 ? 'run' : 'idle';
+  if (want !== meta.animState) {
+    const clip =
+      want === 'run'
+        ? findClip(meta.animClips, /\|Run$/) || findClip(meta.animClips, /\|Walk$/)
+        : findClip(meta.animClips, /\|Idle$/);
+    if (clip) {
+      playCharacterClip(meta, clip);
+      meta.animState = want;
+    }
+  }
+  meta.mixer.update(dt);
+}
+
 export function getCharacterModelsStatus() {
   return { ready: modelsReady, failed: modelsFailed, fallback: !modelsReady || modelsFailed };
 }
@@ -214,10 +357,10 @@ export function createPlayerMesh() {
   if (!modelsReady) return createPlayerMeshProcedural();
   const cloned = cloneTemplate('runner');
   if (!cloned) return createPlayerMeshProcedural();
-  const { root, model } = cloned;
+  const { root, model, gltf } = cloned;
   model.scale.multiplyScalar(VISUAL_SCALE);
-  boostReadabilityMaterials(model, COLORS.cyan, 3.1);
-  addTypeAccent(root, COLORS.cyan, 1.42, 4.6, 0.82);
+  boostReadabilityMaterials(model, COLORS.cyan, 1.9);
+  addTypeAccent(root, COLORS.cyan, 1.42, 3.0, 0.5);
   const halo = new THREE.Mesh(
     new THREE.RingGeometry(0.75, 0.95, 24),
     new THREE.MeshBasicMaterial({ color: COLORS.cyan, side: THREE.DoubleSide, transparent: true, opacity: 0.7 })
@@ -225,10 +368,12 @@ export function createPlayerMesh() {
   halo.rotation.x = -Math.PI * 0.5;
   halo.position.y = 0.08;
   root.add(halo);
-  const glow = createGlowSprite(COLORS.cyan, 4.2, 0.62);
+  const glow = createGlowSprite(COLORS.cyan, 2.8, 0.38);
   glow.position.y = 1.25;
   root.add(glow);
-  attachCharacterMeta(root, { kind: 'soldier', rigKey: 'runner', usingGlb: true, movePhase: Math.random() * 6.28 });
+  const meta = { kind: 'soldier', rigKey: 'runner', usingGlb: true, movePhase: Math.random() * 6.28 };
+  setupSoldierAnimation(model, gltf, meta);
+  attachCharacterMeta(root, meta);
   return root;
 }
 
@@ -236,9 +381,9 @@ export function createEchoMesh() {
   if (!modelsReady) return createEchoMeshProcedural();
   const cloned = cloneTemplate('echo');
   if (!cloned) return createEchoMeshProcedural();
-  const { root, model } = cloned;
+  const { root, model, gltf } = cloned;
   model.scale.multiplyScalar(VISUAL_SCALE);
-  boostReadabilityMaterials(model, COLORS.violet, 3.2);
+  boostReadabilityMaterials(model, COLORS.violet, 2.0);
   model.traverse((o) => {
     if (!o.isMesh || !o.material) return;
     const mats = Array.isArray(o.material) ? o.material : [o.material];
@@ -247,11 +392,13 @@ export function createEchoMesh() {
       m.opacity = 0.78;
     }
   });
-  addTypeAccent(root, COLORS.violet, 1.4, 4.8, 0.85);
-  const glow = createGlowSprite(COLORS.violet, 4.4, 0.72);
+  addTypeAccent(root, COLORS.violet, 1.4, 3.8, 0.64);
+  const glow = createGlowSprite(COLORS.violet, 3.6, 0.54);
   glow.position.y = 1.28;
   root.add(glow);
-  attachCharacterMeta(root, { kind: 'soldier', rigKey: 'echo', usingGlb: true, movePhase: Math.random() * 6.28 });
+  const meta = { kind: 'soldier', rigKey: 'echo', usingGlb: true, movePhase: Math.random() * 6.28 };
+  setupSoldierAnimation(model, gltf, meta);
+  attachCharacterMeta(root, meta);
   return root;
 }
 
@@ -267,10 +414,10 @@ export function createEnemyMesh(type) {
   const extraScale = type === 'enforcer' ? 1.06 : type === 'boss_archon' ? 1.05 : cfg.scale * (type === 'wire_cutter' ? 1 : 0.96);
   if (extraScale !== 1) model.scale.multiplyScalar(extraScale);
 
-  const emBoost = type === 'boss_archon' ? 3.4 : type === 'enforcer' ? 3.0 : 2.85;
+  const emBoost = type === 'boss_archon' ? 2.5 : type === 'enforcer' ? 2.05 : 1.85;
   boostReadabilityMaterials(model, cfg.color, emBoost);
   if (type !== 'boss_archon') {
-    addTypeAccent(root, cfg.color, type === 'wire_cutter' ? 1.28 : 1.36, type === 'enforcer' ? 5.2 : 4.4, 0.8);
+    addTypeAccent(root, cfg.color, type === 'wire_cutter' ? 1.28 : 1.36, type === 'enforcer' ? 4.0 : 3.5, 0.62);
   } else {
     const glow = createGlowSprite(cfg.color, 8.5, 0.72);
     glow.position.y = 2.8;
@@ -289,53 +436,55 @@ export function createEnemyMesh(type) {
     hitFlash: 0
   };
 
-  if (modelKey === 'wire_cutter' && gltf.animations?.length) {
-    const idle =
-      gltf.animations.find((c) => /idle/i.test(c.name)) ||
-      gltf.animations[0];
-    meta.mixer = new THREE.AnimationMixer(model);
-    meta.animAction = meta.mixer.clipAction(idle);
-    meta.animAction.play();
+  if (modelKey === 'wire_cutter') {
+    setupWireCutterAnimation(model, gltf, meta);
   } else if (modelKey === 'boss' && gltf.animations?.length) {
     meta.mixer = new THREE.AnimationMixer(model);
-    meta.animAction = meta.mixer.clipAction(gltf.animations[0]);
-    meta.animAction.play();
+    meta.animClips = indexAnimationClips(gltf);
+    playCharacterClip(meta, gltf.animations[0]);
+  } else if (meta.kind === 'soldier') {
+    setupSoldierAnimation(model, gltf, meta);
   }
 
   attachCharacterMeta(root, meta);
   return root;
 }
 
-/** Simple procedural idle / move / hit motion for soldier rigs and mixers. */
-export function tickCharacterAnimations(dt, meshes, { moving = false, hit = false } = {}) {
-  for (const mesh of meshes) {
+/** Drive GLB mixers from per-character gameplay state. */
+export function tickCharacterAnimations(dt, entries) {
+  const list = Array.isArray(entries) ? entries : [];
+  for (const entry of list) {
+    const mesh = entry?.mesh;
     if (!mesh?.visible) continue;
     const meta = mesh.userData.characterMeta;
-    if (!meta?.usingGlb) continue;
+    if (!meta?.usingGlb || !meta.mixer) continue;
 
-    if (meta.mixer) {
-      meta.mixer.update(dt);
-      continue;
-    }
+    const moving = !!entry.moving;
+    const speed = entry.speed ?? 0;
+    const hit = !!entry.hit;
+    const dying = !!entry.dying;
 
-    if (meta.kind !== 'soldier') continue;
-    meta.movePhase += dt * (moving ? 9 : 4);
-    const bob = Math.sin(meta.movePhase) * (moving ? 0.06 : 0.025);
-    const sway = Math.sin(meta.movePhase * 0.5) * 0.04;
-    if (mesh.children[0]) {
-      mesh.children[0].position.y = bob;
-      mesh.children[0].rotation.z = sway;
-    }
-    if (hit) {
-      meta.hitFlash = 0.12;
-    }
-    if (meta.hitFlash > 0) {
-      meta.hitFlash -= dt;
-      mesh.rotation.x = Math.sin(meta.hitFlash * 40) * 0.08;
+    if (meta.kind === 'soldier') {
+      updateSoldierAnimation(meta, dt, { moving, speed, hit, dying });
+    } else if (meta.rigKey === 'wire_cutter') {
+      updateWireCutterAnimation(meta, dt, { moving, speed });
     } else {
-      mesh.rotation.x *= 0.85;
+      meta.mixer.update(dt);
     }
   }
+}
+
+export function getCharacterTemplateClipCounts() {
+  const out = {};
+  for (const [key, gltf] of Object.entries(templates)) {
+    out[key] = gltf?.animations?.length ?? 0;
+  }
+  return out;
+}
+
+export function triggerCharacterHit(mesh) {
+  const meta = mesh?.userData?.characterMeta;
+  if (meta) meta.pendingHit = true;
 }
 
 export function refreshPlayerMeshWithModels(engine) {
