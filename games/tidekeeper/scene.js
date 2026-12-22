@@ -603,6 +603,9 @@ export function createView(canvas, core) {
   }
 
   let terrainMoved = false;
+  let lastTerrainL = NaN;
+  let lastWaterL = NaN;
+  let waterSettled = false;
   function refreshTerrain(st, move) {
     const pos = terrain.geo.attributes.position;
     const col = terrain.geo.attributes.color;
@@ -611,8 +614,11 @@ export function createView(canvas, core) {
     const depth = terrain.depth;
     const n = xz.length / 2;
     // Sail ground is static. Rebuild vertices when the bay changes, then only
-    // recolor as the tide line moves, so a finer mesh stays cheap.
+    // recolor when the tide line actually shifts.
     const reshape = move !== false || !terrainMoved;
+    if (!reshape && sailMode && Number.isFinite(lastTerrainL) && Math.abs(st.L - lastTerrainL) < 0.005) {
+      return;
+    }
     if (reshape) {
       for (let i = 0; i < n; i++) {
         const f = fieldAt(st, xz[i * 2], xz[i * 2 + 1], scratch);
@@ -634,17 +640,26 @@ export function createView(canvas, core) {
     }
     col.needsUpdate = true;
     if (reshape) normal.needsUpdate = true;
+    lastTerrainL = st.L;
   }
 
   function refreshWater(st, dt) {
+    if (sailMode && waterSettled && Number.isFinite(lastWaterL) && Math.abs(st.L - lastWaterL) < 0.003) {
+      return;
+    }
     const pos = water.geo.attributes.position;
     const depth = water.geo.attributes.aDepth;
     const vel = water.geo.attributes.aVel;
     const xz = water.xz;
     const k = dt > 0 ? 1 - Math.exp(-14 * Math.min(0.05, dt)) : 1;
+    let maxDiff = 0;
     for (let i = 0; i < xz.length / 2; i++) {
       const f = fieldAt(st, xz[i * 2], xz[i * 2 + 1], scratch);
-      pos.setY(i, pos.getY(i) + (f.surface - pos.getY(i)) * k);
+      const curY = pos.getY(i);
+      const nextY = curY + (f.surface - curY) * k;
+      const dy = Math.abs(f.surface - nextY);
+      if (dy > maxDiff) maxDiff = dy;
+      pos.setY(i, nextY);
       depth.setX(i, f.depth);
       const tu = f.depth > 0.08 ? f.u : 0;
       const tv = f.depth > 0.08 ? f.v : 0;
@@ -653,6 +668,8 @@ export function createView(canvas, core) {
     pos.needsUpdate = true;
     depth.needsUpdate = true;
     vel.needsUpdate = true;
+    lastWaterL = st.L;
+    waterSettled = sailMode && maxDiff < 0.001;
   }
 
   const SUN_HOT = new THREE.Color(0xfff6e2);
@@ -750,6 +767,9 @@ export function createView(canvas, core) {
     disposeProps();
     lootMeshes.clear();
     terrainMoved = false;
+    lastTerrainL = NaN;
+    lastWaterL = NaN;
+    waterSettled = false;
     lamps = [];
     sweep = null;
     applyMood(level);

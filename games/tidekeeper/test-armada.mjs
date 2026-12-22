@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Headless check for Echo Armada (tk-armada13).
+ * Headless check for Echo Armada (tk-armada16).
  * Run: npm run test:armada  (from games/tidekeeper)
  */
 import { createServer } from 'node:http';
@@ -13,7 +13,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.join(__dirname, '../..');
 const GAME = __dirname;
 const PORT = 8765 + (Math.random() * 400 | 0);
-const GAME_VER = 'tk-armada13';
+const GAME_VER = 'tk-armada16';
 const SAVE_KEY = 'tidekeeper.sail1';
 const ARMADA_MIN_SPEED = 9.8;
 const ARMADA_MIN_DIST_20S = 150;
@@ -719,7 +719,7 @@ async function assertLevel4ModeButton(page, vp) {
     return { id: el.id, text: (el.textContent || '').trim(), x: r.x, y: r.y, w: r.width, h: r.height };
   }));
   const l4 = buttons.find((b) => b.id === 'armadaL4ModeBtn');
-  if (!l4 || l4.text !== 'Armada · Level 4') {
+  if (!l4 || !/Tidewall Causeway/.test(l4.text)) {
     throw new Error(`Level 4 mode button missing at ${vp.name}: ${JSON.stringify(buttons)}`);
   }
   if (l4.h < 43.5) throw new Error(`Level 4 button height ${l4.h} at ${vp.name}`);

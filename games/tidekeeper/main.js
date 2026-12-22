@@ -1,6 +1,6 @@
 /* Tidekeeper sailing. sim.js holds the tide plane, scene.js draws the bay,
    sail.js drives the boat, the hold, and the yard. */
-import { createView } from './scene.js?v=tk-armada15';
+import { createView } from './scene.js?v=tk-armada16';
 
 const core = window.TKCore;
 const levels = window.TK_LEVELS;
@@ -31,8 +31,13 @@ let userPaused = false;
 let pauseView = 'none';
 let tipsFromPause = false;
 let briefOpen = false;
+let cachedTopBottom = 0;
+let cachedBannerHeight = 0;
+let hudLayoutDirty = true;
 const SEEN_TIPS_KEY = 'tk_seen_tips';
 const GUIDE_KEY = 'tidekeeper.guide';
+const ARMADA_PROGRESS_KEY = 'tk_armada_progress';
+const HEIST_BEST_KEY = 'tk_heist_best';
 const PLAYER_STEPS = {
   steer: 'Steer: drag anywhere on screen (or Arrow keys / WASD) to sail.',
   collect: 'Collect: sail through glowing buoys and salvage to score and power up.',
@@ -90,6 +95,16 @@ const ARMADA_NEXT = {
   6: 'Lantern Labyrinth',
   7: 'Dreadnought Reach'
 };
+const ARMADA_NAMES = {
+  1: 'Harbor Shallows',
+  2: 'Iron Strait',
+  3: 'Beacon Shoals',
+  4: 'Tidewall Causeway',
+  5: 'Ironclad Atoll',
+  6: 'Twin Sluices',
+  7: 'Lantern Labyrinth',
+  8: 'Dreadnought Reach'
+};
 const ARMADA_BANNERS = {
   2: 'Level 2 · Iron Strait',
   3: 'Level 3 · Beacon Shoals',
@@ -137,17 +152,33 @@ function persist() {
   catch (e) {}
 }
 
+function markHudLayoutDirty() {
+  hudLayoutDirty = true;
+}
+function measureTopBottom() {
+  const top = $('top');
+  if (!top || top.hidden) return 0;
+  if (hudLayoutDirty || cachedTopBottom <= 0) {
+    cachedTopBottom = Math.round(top.getBoundingClientRect().bottom);
+    hudLayoutDirty = false;
+  }
+  return cachedTopBottom;
+}
 function layout() {
   view.resize(window.innerWidth, window.innerHeight, { top: 0, bottom: 0 });
-  placeChart();
+  markHudLayoutDirty();
+  placeChart(true);
+  placeNotices(true);
+  if (run && (userPaused || victoryOpen)) view.render();
 }
-function placeChart() {
+function placeChart(force) {
   const top = $('top');
   const mini = $('minimap');
-  if (!top || !mini) return;
-  if (top.hidden) return;
-  const b = top.getBoundingClientRect();
-  mini.style.top = Math.round(b.bottom + 8) + 'px';
+  if (!top || !mini || top.hidden) return;
+  if (!force && !hudLayoutDirty && mini.style.top) return;
+  const bottom = measureTopBottom();
+  const nextTop = (bottom + 8) + 'px';
+  if (mini.style.top !== nextTop) mini.style.top = nextTop;
 }
 function flashHurt() {
   const el = $('hurt');
@@ -329,6 +360,7 @@ function setPlayChrome(on) {
   if (loop) loop.hidden = !on || victoryOpen || !(run && (run.heist || run.armada));
   if (!on) $('hint').hidden = true;
   else if (hintOn && !victoryOpen) $('hint').hidden = false;
+  markHudLayoutDirty();
 }
 function openCard() {
   cardOpen = true;
@@ -872,11 +904,94 @@ function loadEndlessBestScore() {
   } catch (e) {}
   return 0;
 }
+function loadArmadaProgress() {
+  try {
+    const raw = localStorage.getItem(ARMADA_PROGRESS_KEY);
+    const parsed = raw ? JSON.parse(raw) : {};
+    return parsed && typeof parsed === 'object' ? parsed : {};
+  } catch (e) {
+    return {};
+  }
+}
+function recordArmadaClear(lvNum, loops) {
+  const n = normalizeArmadaLevel(lvNum);
+  const store = loadArmadaProgress();
+  const key = String(n);
+  const prev = store[key] && typeof store[key] === 'object' ? store[key] : {};
+  const bestLoops = prev.bestLoops > 0 ? Math.min(prev.bestLoops, loops | 0) : (loops | 0);
+  store[key] = { cleared: true, bestLoops: Math.max(1, bestLoops || 1) };
+  try { localStorage.setItem(ARMADA_PROGRESS_KEY, JSON.stringify(store)); } catch (e) {}
+}
+const STAR_RANK = { bronze: 1, silver: 2, gold: 3 };
+function loadHeistBest() {
+  try {
+    const raw = localStorage.getItem(HEIST_BEST_KEY);
+    const parsed = raw ? JSON.parse(raw) : null;
+    return parsed && typeof parsed === 'object' ? parsed : null;
+  } catch (e) {
+    return null;
+  }
+}
+function recordHeistClear(star, tides) {
+  const prev = loadHeistBest();
+  const prevRank = prev && prev.star ? (STAR_RANK[prev.star] || 0) : 0;
+  const nextRank = STAR_RANK[star] || 0;
+  const bestStar = nextRank >= prevRank ? (star || 'bronze') : prev.star;
+  const bestTides = prev && prev.tides > 0 ? Math.min(prev.tides, tides | 0) : (tides | 0);
+  try {
+    localStorage.setItem(HEIST_BEST_KEY, JSON.stringify({ star: bestStar, tides: Math.max(1, bestTides || 1) }));
+  } catch (e) {}
+}
+function setModeButtonLabel(btn, title, sub, badge) {
+  if (!btn) return;
+  btn.innerHTML = '';
+  const top = document.createElement('span');
+  top.className = 'modeBtnTitle';
+  top.textContent = title;
+  btn.appendChild(top);
+  if (sub || badge) {
+    const meta = document.createElement('span');
+    meta.className = 'modeBtnMeta';
+    meta.textContent = badge ? (sub ? sub + ' · ' + badge : badge) : sub;
+    btn.appendChild(meta);
+  }
+  btn.classList.toggle('cleared', !!badge);
+}
+function refreshModeMenuLabels() {
+  const progress = loadArmadaProgress();
+  const armadaIds = [
+    [1, 'armadaMode'],
+    [2, 'armadaL2ModeBtn'],
+    [3, 'armadaL3ModeBtn'],
+    [4, 'armadaL4ModeBtn'],
+    [5, 'armadaL5ModeBtn'],
+    [6, 'armadaL6ModeBtn'],
+    [7, 'armadaL7ModeBtn'],
+    [8, 'armadaL8ModeBtn']
+  ];
+  for (let i = 0; i < armadaIds.length; i++) {
+    const lvNum = armadaIds[i][0];
+    const btn = $(armadaIds[i][1]);
+    if (!btn) continue;
+    const rec = progress[String(lvNum)];
+    const badge = rec && rec.cleared ? ('★ ' + (rec.bestLoops || 1) + 'L') : '';
+    const name = ARMADA_NAMES[lvNum] || ('Level ' + lvNum);
+    setModeButtonLabel(btn, 'L' + lvNum + ' · ' + name, '', badge);
+    btn.setAttribute('aria-label', 'Armada Level ' + lvNum + ': ' + name + (badge ? ' (' + badge + ')' : ''));
+  }
+  const heistBtn = $('heistMode');
+  const heistBest = loadHeistBest();
+  if (heistBtn) {
+    const hBadge = heistBest && heistBest.star ? ('★ ' + starName(heistBest.star).replace(' Star', '')) : '';
+    setModeButtonLabel(heistBtn, 'Heist · Harbor Vault', hBadge ? '' : 'Sea-Chain Puzzle', hBadge);
+  }
+  refreshEndlessModeLabel();
+}
 function refreshEndlessModeLabel() {
   const btn = $('endlessModeBtn');
   if (!btn) return;
   const best = loadEndlessBestScore();
-  btn.textContent = best > 0 ? ('Endless · ' + best.toLocaleString()) : 'Endless';
+  btn.textContent = best > 0 ? ('Endless · Best ' + best.toLocaleString()) : 'Endless';
 }
 function backToMenuFromPause() {
   resumePlay();
@@ -884,7 +999,7 @@ function backToMenuFromPause() {
   closeVictory();
   closeCard();
   showModeMenu();
-  refreshEndlessModeLabel();
+  refreshModeMenuLabels();
 }
 function onPauseRestart() {
   audio.tap();
@@ -1036,24 +1151,34 @@ function tickToasts(dt) {
   }
   paintToasts();
 }
-function placeNotices() {
+function placeNotices(force) {
   const banner = $('echoBanner');
   const lane = $('toastLane');
   const hold = overlaysUp();
-  if (banner) banner.hidden = !!(hold || echoBannerT <= 0);
-  if (lane) lane.hidden = !!hold;
+  const hideBanner = !!(hold || echoBannerT <= 0);
+  const bannerChanged = banner ? (banner.hidden !== hideBanner) : false;
+  if (banner && bannerChanged) banner.hidden = hideBanner;
+  if (lane && lane.hidden !== !!hold) lane.hidden = !!hold;
   if (hold) {
     paintToasts();
     return;
   }
+  if (!force && !hudLayoutDirty && !bannerChanged && lane && lane.style.top) return;
   const top = $('top');
   let y = 8;
-  if (top && !top.hidden) y = Math.round(top.getBoundingClientRect().bottom) + 4;
+  if (top && !top.hidden) y = measureTopBottom() + 4;
   if (banner && !banner.hidden) {
-    banner.style.top = y + 'px';
-    y += Math.round(banner.getBoundingClientRect().height) + 4;
+    const bTop = y + 'px';
+    if (banner.style.top !== bTop) banner.style.top = bTop;
+    if (force || bannerChanged || cachedBannerHeight <= 0) {
+      cachedBannerHeight = Math.round(banner.getBoundingClientRect().height);
+    }
+    y += cachedBannerHeight + 4;
   }
-  if (lane) lane.style.top = y + 'px';
+  if (lane) {
+    const lTop = y + 'px';
+    if (lane.style.top !== lTop) lane.style.top = lTop;
+  }
 }
 
 function showEchoBanner(text, seconds) {
@@ -1062,7 +1187,8 @@ function showEchoBanner(text, seconds) {
   if (!el) return;
   el.textContent = text;
   el.hidden = overlaysUp();
-  placeNotices();
+  cachedBannerHeight = 0;
+  placeNotices(true);
 }
 function handleEvents(events) {
   for (let i = 0; i < events.length; i++) {
@@ -1115,7 +1241,7 @@ function handleEvents(events) {
       showToast('Sunk! Redoing tide', 1.7);
     } else if (ev.type === 'sink') {
       audio.boom();
-      showToast(ev.who === 'gun' ? 'Gunboat sunk' : 'Echo halted', 1.6);
+      showToast(String(ev.who || '').startsWith('gun') ? 'Gunboat sunk' : 'Echo halted', 1.6);
     } else if (ev.type === 'treasure') {
       onPickupFeedback({ value: ev.value || 100, chain: run.chain || 1, x: ev.x, z: ev.z, kind: 'treasure' });
       showToast('Vault treasure', 1.2);
@@ -1373,7 +1499,7 @@ function paintHud(dt) {
   const stuck = run.groundedT > 0.75 && !run.inRing;
   $('shallow').hidden = !(run.shallow > 0.28 && !stuck);
   $('stuck').hidden = !stuck || cardOpen || userPaused;
-  $('yard').hidden = cardOpen || victoryOpen || !run.inRing;
+  $('yard').hidden = cardOpen || victoryOpen || !!run.armada || !run.inRing;
   setCombatHudMode();
   if (run.armada) {
     paintArmadaHud();
@@ -1533,6 +1659,7 @@ function paintMinimap() {
   const guns = combat && combat.guns ? combat.guns : [];
   const pulseBand = wavePulse && performance.now() < wavePulse.until ? wavePulse.band : 0;
   for (let i = 0; i < guns.length; i++) {
+    if (guns[i].inactive) continue;
     dot('gun' + i, guns[i].x, guns[i].z, guns[i].alive ? '#ff6d5c' : '#9aa', 5);
     if (pulseBand && guns[i].alive && guns[i].band === pulseBand) {
       const gp = pt(guns[i].x, guns[i].z);
@@ -1550,7 +1677,7 @@ function paintMinimap() {
   });
   const beacons = run.armada && run.armada.beacons ? run.armada.beacons : [];
   for (let i = 0; i < beacons.length; i++) {
-    if (!beacons[i].alive) continue;
+    if (beacons[i].inactive || !beacons[i].alive) continue;
     const bp = pt(beacons[i].x, beacons[i].z);
     const s = 8;
     ctx.save();
@@ -1755,6 +1882,7 @@ function openVictory(info) {
   restoreVictoryButtons();
   armadaVictory = false;
   victoryOpen = true;
+  recordHeistClear(info && info.star, info && info.tides);
   const card = $('victory');
   if (card) card.hidden = false;
   $('victoryKicker').textContent = 'Harbor Vault';
@@ -1768,7 +1896,7 @@ function openVictory(info) {
   setPlayChrome(false);
   const bar = $('loopBar');
   if (bar) bar.hidden = true;
-  placeNotices();
+  placeNotices(true);
   audio.win();
 }
 function openEndlessOver(ev) {
@@ -1809,7 +1937,7 @@ function openEndlessOver(ev) {
   setPlayChrome(false);
   const bar = $('loopBar');
   if (bar) bar.hidden = true;
-  placeNotices();
+  placeNotices(true);
 }
 function openArmadaVictory(info) {
   endlessVictory = false;
@@ -1819,6 +1947,7 @@ function openArmadaVictory(info) {
   const card = $('victory');
   if (card) card.hidden = false;
   const lvNum = currentArmadaLevel();
+  recordArmadaClear(lvNum, info && info.loop);
   const star = $('victoryStar');
   $('victoryKicker').textContent = 'Echo Armada · Level ' + lvNum;
   $('victoryHead').textContent = ARMADA_HEADS[lvNum] || ARMADA_HEADS[1];
@@ -1849,7 +1978,7 @@ function openArmadaVictory(info) {
   setPlayChrome(false);
   const bar = $('loopBar');
   if (bar) bar.hidden = true;
-  placeNotices();
+  placeNotices(true);
   audio.win();
 }
 function closeVictory() {
@@ -1859,7 +1988,7 @@ function closeVictory() {
   restoreVictoryButtons();
   const card = $('victory');
   if (card) card.hidden = true;
-  placeNotices();
+  placeNotices(true);
 }
 function onPlayAgain() {
   audio.unlock();
@@ -1887,7 +2016,7 @@ function onNextLevel() {
     disarmBay();
     setPlayChrome(false);
     showModeMenu();
-    refreshEndlessModeLabel();
+    refreshModeMenuLabels();
     return;
   }
   const btn = $('nextLevel');
@@ -2031,9 +2160,9 @@ function showModeMenu() {
   $('tipsOverlay').hidden = true;
   const top = $('top');
   if (top) top.classList.remove('dimmed');
-  refreshEndlessModeLabel();
+  refreshModeMenuLabels();
   setPlayChrome(false);
-  placeNotices();
+  placeNotices(true);
 }
 
 function startHeistMode() {
@@ -2068,17 +2197,10 @@ function startEndlessMode() {
 
 function frame(now) {
   requestAnimationFrame(frame);
-  if (!run) { last = now; view.render(); return; }
-  if (victoryOpen) { last = now; view.render(); return; }
-  if (userPaused) {
+  if (!run || victoryOpen || userPaused || paused) {
     last = now;
-    const frameDt = 0.016;
-    view.update(run.st, level(), time, frameDt);
-    view.render();
-    paintHud(frameDt);
     return;
   }
-  if (paused) { last = now; return; }
   const raw = last ? (now - last) / 1000 : 0;
   last = now;
   // A slow frame still plays the time that passed, in short bites, so a
@@ -2106,7 +2228,7 @@ function frame(now) {
 }
 
 $('boot').hidden = true;
-refreshEndlessModeLabel();
+refreshModeMenuLabels();
 showModeMenu();
 
 $('home').addEventListener('click', onHome);
@@ -2265,7 +2387,7 @@ window.addEventListener('keydown', (e) => {
   keys[k] = true;
   audio.unlock();
 });
-window.addEventListener('keyup', (e) => { if (!userPaused) keys[e.key.toLowerCase()] = false; });
+window.addEventListener('keyup', (e) => { keys[e.key.toLowerCase()] = false; });
 window.addEventListener('blur', () => { for (const k in keys) keys[k] = false; });
 
 function uiTarget(e) {
@@ -2474,7 +2596,8 @@ function hudAudit() {
 }
 
 window.TK = {
-  version: 'tk-armada15',
+  version: 'tk-armada16',
+  armadaProgress: () => loadArmadaProgress(),
   guideOn: () => guideOn,
   setGuide: (on) => { setGuideOn(on); return guideOn; },
   guideCoach: () => guideCoachText(),
@@ -2985,6 +3108,9 @@ function makeAudio() {
   let ac = null;
   let master = null;
   let wash = null;
+  let noiseBuf = null;
+  let lastBoomAt = -1;
+  let lastKnockAt = -1;
   function persistMute() { try { localStorage.setItem(KEY, JSON.stringify(muted)); } catch (e) {} }
   function unlock() {
     if (ac) {
@@ -2997,8 +3123,23 @@ function makeAudio() {
       ac = new A();
       master = ac.createGain();
       master.gain.value = muted ? 0 : 0.8;
-      master.connect(ac.destination);
+      if (ac.createDynamicsCompressor) {
+        const comp = ac.createDynamicsCompressor();
+        comp.threshold.value = -14;
+        comp.knee.value = 18;
+        comp.ratio.value = 6;
+        comp.attack.value = 0.004;
+        comp.release.value = 0.14;
+        master.connect(comp);
+        comp.connect(ac.destination);
+      } else {
+        master.connect(ac.destination);
+      }
       const rate = ac.sampleRate;
+      const noiseLen = Math.max(1, (rate * 0.4) | 0);
+      noiseBuf = ac.createBuffer(1, noiseLen, rate);
+      const nd = noiseBuf.getChannelData(0);
+      for (let i = 0; i < noiseLen; i++) nd[i] = Math.random() * 2 - 1;
       const len = rate * 4 | 0;
       const buf = ac.createBuffer(1, len, rate);
       const d = buf.getChannelData(0);
@@ -3036,7 +3177,27 @@ function makeAudio() {
       lp.connect(wash);
       wash.connect(master);
       src.start();
-    } catch (e) { ac = null; }
+    } catch (e) { ac = null; noiseBuf = null; }
+  }
+  function spawnNoise(t, dur, peak, filterType, freq, dest) {
+    if (!ac || !noiseBuf) return;
+    const n = ac.createBufferSource();
+    n.buffer = noiseBuf;
+    const ng = ac.createGain();
+    ng.gain.setValueAtTime(Math.max(0.0002, peak), t);
+    ng.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    if (filterType) {
+      const f = ac.createBiquadFilter();
+      f.type = filterType;
+      f.frequency.value = freq;
+      n.connect(f);
+      f.connect(ng);
+      ng.connect(dest || master);
+    } else {
+      n.connect(ng);
+      ng.connect(dest || master);
+    }
+    n.start(t, 0, Math.min(dur + 0.02, noiseBuf.duration));
   }
   function partial(freq, when, dur, peak, type) {
     const t = ac.currentTime + when;
@@ -3133,8 +3294,10 @@ function makeAudio() {
       counts.cannon++;
       unlock();
       if (!ac || muted) return;
+      const t = ac.currentTime;
+      if (t - lastBoomAt < 0.055) return;
+      lastBoomAt = t;
       try {
-        const t = ac.currentTime;
         const o = ac.createOscillator();
         const gn = ac.createGain();
         o.type = 'sine';
@@ -3143,25 +3306,19 @@ function makeAudio() {
         gn.gain.setValueAtTime(0.0001, t);
         gn.gain.exponentialRampToValueAtTime(0.16, t + 0.015);
         gn.gain.exponentialRampToValueAtTime(0.0001, t + 0.32);
-        const n = ac.createBufferSource();
-        const len = (ac.sampleRate * 0.2) | 0;
-        const buf = ac.createBuffer(1, len, ac.sampleRate);
-        const d = buf.getChannelData(0);
-        for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / len);
-        n.buffer = buf;
-        const bp = ac.createBiquadFilter();
-        bp.type = 'lowpass';
-        bp.frequency.value = 420;
-        const ng = ac.createGain();
-        ng.gain.value = 0.22;
-        n.connect(bp); bp.connect(ng); ng.connect(master);
         o.connect(gn); gn.connect(master);
-        o.start(t); o.stop(t + 0.36); n.start(t);
+        o.start(t); o.stop(t + 0.36);
+        spawnNoise(t, 0.2, 0.22, 'lowpass', 420);
       } catch (e) {}
     },
     knock() {
       counts.hit++;
-      tone(110, 0, 0.07, 0.03, 'triangle');
+      unlock();
+      if (!ac || muted) return;
+      const t = ac.currentTime;
+      if (t - lastKnockAt < 0.045) return;
+      lastKnockAt = t;
+      try { partial(110, 0, 0.07, 0.03, 'triangle'); } catch (e) {}
     },
     crunch() {
       unlock();
@@ -3176,20 +3333,9 @@ function makeAudio() {
         gn.gain.setValueAtTime(0.0001, t);
         gn.gain.exponentialRampToValueAtTime(0.11, t + 0.012);
         gn.gain.exponentialRampToValueAtTime(0.0001, t + 0.2);
-        const n = ac.createBufferSource();
-        const len = (ac.sampleRate * 0.12) | 0;
-        const buf = ac.createBuffer(1, len, ac.sampleRate);
-        const d = buf.getChannelData(0);
-        for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / len);
-        n.buffer = buf;
-        const bp = ac.createBiquadFilter();
-        bp.type = 'bandpass';
-        bp.frequency.value = 240;
-        const ng = ac.createGain();
-        ng.gain.value = 0.18;
-        n.connect(bp); bp.connect(ng); ng.connect(master);
         o.connect(gn); gn.connect(master);
-        o.start(t); o.stop(t + 0.22); n.start(t);
+        o.start(t); o.stop(t + 0.22);
+        spawnNoise(t, 0.12, 0.18, 'bandpass', 240);
       } catch (e) {}
     },
     armorCrack() {
@@ -3205,20 +3351,9 @@ function makeAudio() {
         gn.gain.setValueAtTime(0.0001, t);
         gn.gain.exponentialRampToValueAtTime(0.09, t + 0.004);
         gn.gain.exponentialRampToValueAtTime(0.0001, t + 0.14);
-        const n = ac.createBufferSource();
-        const len = (ac.sampleRate * 0.09) | 0;
-        const buf = ac.createBuffer(1, len, ac.sampleRate);
-        const d = buf.getChannelData(0);
-        for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / len);
-        n.buffer = buf;
-        const bp = ac.createBiquadFilter();
-        bp.type = 'highpass';
-        bp.frequency.value = 1800;
-        const ng = ac.createGain();
-        ng.gain.value = 0.12;
-        n.connect(bp); bp.connect(ng); ng.connect(master);
         o.connect(gn); gn.connect(master);
-        o.start(t); o.stop(t + 0.16); n.start(t);
+        o.start(t); o.stop(t + 0.16);
+        spawnNoise(t, 0.09, 0.12, 'highpass', 1800);
       } catch (e) {}
     },
     echoSpawn() {
@@ -3240,20 +3375,9 @@ function makeAudio() {
         gn.gain.setValueAtTime(0.0001, t0);
         gn.gain.exponentialRampToValueAtTime(0.14, t0 + 0.03);
         gn.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.5);
-        const len = (ac.sampleRate * 0.28) | 0;
-        const buf = ac.createBuffer(1, len, ac.sampleRate);
-        const d = buf.getChannelData(0);
-        for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 0.6);
-        const n = ac.createBufferSource();
-        n.buffer = buf;
-        const bp = ac.createBiquadFilter();
-        bp.type = 'bandpass';
-        bp.frequency.value = 280;
-        const ng = ac.createGain();
-        ng.gain.value = 0.28;
-        n.connect(bp); bp.connect(ng); ng.connect(master);
         o.connect(gn); gn.connect(master);
-        o.start(t0); o.stop(t0 + 0.55); n.start(t0);
+        o.start(t0); o.stop(t0 + 0.55);
+        spawnNoise(t0, 0.28, 0.28, 'bandpass', 280);
       } catch (e) {}
     },
     whoosh() {
@@ -3278,21 +3402,19 @@ function makeAudio() {
         o.connect(bp);
         bp.connect(gn);
         gn.connect(master);
-        const len = (ac.sampleRate * 0.22) | 0;
-        const buf = ac.createBuffer(1, len, ac.sampleRate);
-        const d = buf.getChannelData(0);
-        for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / len);
-        const n = ac.createBufferSource();
-        n.buffer = buf;
-        const ng = ac.createGain();
-        ng.gain.setValueAtTime(0.0001, t0);
-        ng.gain.exponentialRampToValueAtTime(0.05, t0 + 0.04);
-        ng.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.24);
-        n.connect(ng);
-        ng.connect(bp);
         o.start(t0);
         o.stop(t0 + 0.32);
-        n.start(t0);
+        if (noiseBuf) {
+          const n = ac.createBufferSource();
+          n.buffer = noiseBuf;
+          const ng = ac.createGain();
+          ng.gain.setValueAtTime(0.0001, t0);
+          ng.gain.exponentialRampToValueAtTime(0.05, t0 + 0.04);
+          ng.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.24);
+          n.connect(ng);
+          ng.connect(bp);
+          n.start(t0, 0, Math.min(0.26, noiseBuf.duration));
+        }
       } catch (e) {}
     },
     counts() { return { tide: counts.tide, wreck: counts.wreck, near: counts.near, chain: counts.chain, cannon: counts.cannon, hit: counts.hit, splash: counts.splash, whoosh: counts.whoosh }; }
