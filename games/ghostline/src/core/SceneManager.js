@@ -244,19 +244,19 @@ export class SceneManager {
     const lookX = targetX + (isAiming ? aimX * 4.2 : 0);
     const lookZ = targetZ + (isAiming ? aimZ * 4.2 : 0);
 
-    const k = Math.min(1, realDt * 8.5);
-    this.camTarget.x += (lookX - this.camTarget.x) * k;
-    this.camTarget.z += (lookZ - this.camTarget.z) * k;
+    const damp = 1 - Math.exp(-8.5 * realDt);
+    this.camTarget.x += (lookX - this.camTarget.x) * damp;
+    this.camTarget.z += (lookZ - this.camTarget.z) * damp;
 
-    this.camPos.x += (this.camTarget.x - this.camPos.x) * k;
-    this.camPos.y += (h - this.camPos.y) * k;
-    this.camPos.z += (this.camTarget.z + zOff - this.camPos.z) * k;
+    this.camPos.x += (this.camTarget.x - this.camPos.x) * damp;
+    this.camPos.y += (h - this.camPos.y) * damp;
+    this.camPos.z += (this.camTarget.z + zOff - this.camPos.z) * damp;
 
     const sx = (Math.random() - 0.5) * this.shake * 1.4;
     const sz = (Math.random() - 0.5) * this.shake * 1.4;
     this.shake = Math.max(0, this.shake - realDt * 3.8);
 
-    this.camera.fov += (preset.fov - this.camera.fov) * k;
+    this.camera.fov += (preset.fov - this.camera.fov) * damp;
     this.camera.updateProjectionMatrix();
     this.camera.position.set(this.camPos.x + sx, this.camPos.y, this.camPos.z + sz);
     this.camera.lookAt(this.camTarget.x, 0, this.camTarget.z);

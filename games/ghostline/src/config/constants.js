@@ -22,9 +22,9 @@ export const CAMERA_PRESETS = [
 
 export const GAME_CONFIG = {
   playerRadius: 0.72,
-  playerWalkSpeed: 8.5,
-  dashSpeed: 30.0,
-  dashDuration: 0.42,
+  playerWalkSpeed: 7.5,
+  dashSpeed: 22.0,
+  dashDuration: 0.48,
   dashMinDist: 3.5,
   dashMaxDist: 15.0,
   slingshotDeadzonePx: 26,

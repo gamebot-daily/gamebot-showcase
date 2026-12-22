@@ -338,6 +338,21 @@ export async function run({ page, url, assert, screenshot }) {
 
   await tapHudActions(page);
 
+  await page.evaluate(() => {
+    const g = window.__GHOSTLINE__;
+    for (const e of g.enemies) {
+      e.alive = false;
+      e.rebootTimer = 0;
+      e.mesh.visible = false;
+    }
+    g._checkSectorClear();
+  });
+  await page.locator('#overlay-backdrop').waitFor({ state: 'visible', timeout: 10_000 });
+  assert.ok(await page.locator('#replay-overlay').isHidden(), 'sector clear must not auto-play replay overlay');
+  await page.locator('#ov-watch-replay').waitFor({ state: 'visible', timeout: 8000 });
+  const watchReplayLabel = await page.locator('#ov-watch-replay').textContent();
+  assert.ok(watchReplayLabel?.includes('WATCH REPLAY'), 'Sector Complete should offer WATCH REPLAY');
+
   const parryLabel = await page.locator('#btn-parry-label').textContent();
   assert.ok(
     parryLabel && (parryLabel.includes('PARRY') || parryLabel.includes('COOL')),
