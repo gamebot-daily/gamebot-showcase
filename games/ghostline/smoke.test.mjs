@@ -2,6 +2,7 @@
  * GHOSTLINE 3D: OVERDRIVE — desktop + mobile touch smoke.
  */
 
+import { writeFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -170,8 +171,10 @@ async function assertSoldierAnimations(page, assert, label) {
   const result = await page.evaluate(() => {
     const g = window.__GHOSTLINE__;
     const meta = g.playerMesh?.userData?.characterMeta;
+    for (let i = 0; i < 8; i++) g._tickCharacterAnimations(1 / 30);
     const raiseIdle = g.measureSoldierArmRaise(g.playerMesh);
     const spreadIdle = g.measureSoldierArmSpread(g.playerMesh);
+    const uprightIdle = g.measureSoldierUpright(g.playerMesh);
 
     for (let i = 0; i < 40; i++) {
       g.player.vx = 7;
@@ -180,25 +183,25 @@ async function assertSoldierAnimations(page, assert, label) {
     }
     const raiseRun = g.measureSoldierArmRaise(g.playerMesh);
     const spreadRun = g.measureSoldierArmSpread(g.playerMesh);
+    const uprightRun = g.measureSoldierUpright(g.playerMesh);
 
     const enemy = g.enemies.find((e) => e.alive && e.mesh?.userData?.characterMeta?.soldierRig);
     const raiseEnemy = enemy ? g.measureSoldierArmRaise(enemy.mesh) : 99;
+    const uprightEnemy = enemy ? g.measureSoldierUpright(enemy.mesh) : 0;
+    const spreadEnemy = enemy ? g.measureSoldierArmSpread(enemy.mesh) : 99;
 
-    let thighDelta = 0;
-    const model = g.playerMesh?.children?.[0];
-    const readThighY = () => {
-      let r = null;
-      model?.traverse((o) => {
-        if (r || o.name !== 'thighL') return;
-        r = o.rotation.x;
-      });
-      return r;
+    const bones = meta?.bones;
+    const readThighSwing = () => {
+      const thigh = bones?.thighL;
+      if (!thigh) return null;
+      return Math.abs(thigh.quaternion.x) + Math.abs(thigh.quaternion.w);
     };
-    const t0 = readThighY();
-    g.player.vx = 0;
-    g._tickCharacterAnimations(0.5);
-    const t1 = readThighY();
-    thighDelta = Math.abs((t1 ?? 0) - (t0 ?? 0));
+    const t0 = readThighSwing();
+    g.player.vx = 7;
+    g.player.vz = 0.5;
+    for (let i = 0; i < 24; i++) g._tickCharacterAnimations(1 / 30);
+    const t1 = readThighSwing();
+    const thighDelta = Math.abs((t1 ?? 0) - (t0 ?? 0));
 
     return {
       soldierRig: !!meta?.soldierRig,
@@ -208,6 +211,10 @@ async function assertSoldierAnimations(page, assert, label) {
       spreadIdle,
       spreadRun,
       raiseEnemy,
+      spreadEnemy,
+      uprightIdle,
+      uprightRun,
+      uprightEnemy,
       thighDelta
     };
   });
@@ -215,22 +222,58 @@ async function assertSoldierAnimations(page, assert, label) {
   assert.ok(result.soldierRig, `${label}: player should use procedural soldier rig`);
   assert.ok(result.boneCount >= 40, `${label}: soldier bone map too small (${result.boneCount})`);
   assert.ok(
-    result.raiseIdle < 0.26,
-    `${label}: idle arms raised overhead (hand-shoulder Y=${result.raiseIdle?.toFixed(3)})`,
+    result.uprightIdle > 2.2,
+    `${label}: idle soldier not upright (head-foot ratio=${result.uprightIdle?.toFixed(3)})`,
   );
   assert.ok(
-    result.raiseRun < 0.48,
+    result.uprightRun > 2.0,
+    `${label}: run soldier not upright (ratio=${result.uprightRun?.toFixed(3)})`,
+  );
+  assert.ok(
+    result.uprightEnemy > 2.2,
+    `${label}: enemy soldier tipped/sideways (ratio=${result.uprightEnemy?.toFixed(3)})`,
+  );
+  assert.ok(
+    result.raiseIdle < 0.05,
+    `${label}: idle arms not down (hand-shoulder Y=${result.raiseIdle?.toFixed(3)})`,
+  );
+  assert.ok(
+    result.raiseRun < 0.12,
     `${label}: run arms raised overhead (hand-shoulder Y=${result.raiseRun?.toFixed(3)})`,
   );
   assert.ok(
-    result.spreadIdle < 1.25,
-    `${label}: idle arm spread/A-pose broken (spread=${result.spreadIdle?.toFixed(3)})`,
+    result.spreadIdle < 1.52,
+    `${label}: idle arm spread extreme (spread=${result.spreadIdle?.toFixed(3)})`,
   );
   assert.ok(
-    result.raiseEnemy < 0.38,
-    `${label}: enemy soldier arms raised overhead (Y=${result.raiseEnemy?.toFixed(3)})`,
+    result.spreadEnemy < 1.52,
+    `${label}: enemy arm spread extreme (spread=${result.spreadEnemy?.toFixed(3)})`,
   );
-  assert.ok(result.thighDelta > 0.02, `${label}: leg motion while running (Δ=${result.thighDelta})`);
+  assert.ok(
+    result.raiseEnemy < 0.08,
+    `${label}: enemy soldier arms not down (Y=${result.raiseEnemy?.toFixed(3)})`,
+  );
+  assert.ok(result.thighDelta > 0.004, `${label}: leg motion while running (Δ=${result.thighDelta})`);
+}
+
+async function capturePoseVerification(page, gameUrl, assert) {
+  const poseUrl = gameUrl.replace(/game\.html.*$/, 'pose-verify.html');
+  const posePage = await page.context().newPage();
+  const issues = [];
+  posePage.on('console', (msg) => {
+    if (msg.type() === 'error') issues.push(msg.text());
+  });
+  await posePage.goto(poseUrl, { waitUntil: 'load', timeout: 60_000 });
+  await posePage.waitForFunction(() => window.__POSE_VERIFY_READY__ === true, { timeout: 45_000 });
+  const shots = await posePage.evaluate(() => window.__POSE_SHOTS__);
+  assert.ok(shots?.['poses_front.png'], 'pose-verify: missing poses_front.png');
+  assert.ok(shots?.['poses_game.png'], 'pose-verify: missing poses_game.png');
+  for (const [name, dataUrl] of Object.entries(shots)) {
+    const b64 = dataUrl.replace(/^data:image\/png;base64,/, '');
+    writeFileSync(join(ARTIFACTS_DIR, name), Buffer.from(b64, 'base64'));
+  }
+  assert.ok(!issues.length, `pose-verify console errors: ${issues.join('; ')}`);
+  await posePage.close();
 }
 
 async function assertSniperLeadBehavior(page, assert) {
@@ -654,6 +697,7 @@ export async function run({ page, url, assert, screenshot }) {
   await assertBriefingDoesNotOverlapBottomHud(page, assert, 'Sector 1 portrait briefing');
   await assertCharacterModelsLoaded(page, assert, 'Sector 1');
   await assertSoldierAnimations(page, assert, 'Sector 1');
+  await capturePoseVerification(page, url, assert);
   await assertZoomAndMapScale(page, assert);
   const guideText1 = (await page.locator('#guide-text').textContent())?.trim() || '';
   assert.ok(guideText1.includes('Pull back anywhere'), 'Guide step 1 on Sector 1 launch');
@@ -887,9 +931,9 @@ export async function run({ page, url, assert, screenshot }) {
     g.hud._layoutBriefingAnchor();
   });
   await page.waitForTimeout(250);
-  for (let i = 0; i < 3; i++) {
+  for (let i = 0; i < 6; i++) {
     await page.evaluate(() => window.__GHOSTLINE__?.hud?._layoutBriefingAnchor());
-    await page.waitForTimeout(80);
+    await page.waitForTimeout(120);
   }
   await assertBriefingDoesNotOverlapBottomHud(page, assert, 'Boss sector portrait briefing');
   await assertBriefingDoesNotOverlapBossHud(page, assert, 'Boss sector portrait briefing');

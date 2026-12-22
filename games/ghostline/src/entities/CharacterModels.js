@@ -12,10 +12,11 @@ import {
   setupSoldierRig,
   updateSoldierProcedural,
   measureSoldierArmRaise,
-  measureSoldierArmSpread
+  measureSoldierArmSpread,
+  measureSoldierUpright
 } from './SoldierProceduralAnim.js';
 
-export { measureSoldierArmRaise, measureSoldierArmSpread };
+export { measureSoldierArmRaise, measureSoldierArmSpread, measureSoldierUpright };
 
 const MODEL_URLS = {
   runner: './models/fixed_runner.glb',
@@ -102,13 +103,13 @@ function boostReadabilityMaterials(object, accentHex, emissiveBoost = 1.35) {
         const base = m.color.clone();
         base.lerp(new THREE.Color(0xc8d4e4), 0.42);
         base.lerp(accent, 0.1);
-        base.multiplyScalar(1.55);
+        base.multiplyScalar(1.82);
         m.color.copy(base);
       }
       if (m.emissive) {
         m.emissive = m.emissive.clone?.() || m.emissive;
         m.emissive.copy(accent);
-        m.emissiveIntensity = Math.min(emissiveBoost, 1.22);
+        m.emissiveIntensity = Math.min(emissiveBoost, 1.35);
       }
       if (typeof m.metalness === 'number') m.metalness = Math.min(m.metalness, 0.38);
       if (typeof m.roughness === 'number') m.roughness = Math.max(m.roughness, 0.48);

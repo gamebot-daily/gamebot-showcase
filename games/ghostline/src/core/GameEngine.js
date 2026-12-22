@@ -66,6 +66,9 @@ export class GameEngine {
   constructor() {
     this.canvas = document.getElementById('webgl-canvas');
     this.sceneMgr = new SceneManager(this.canvas);
+    this.playerKeyLight = new THREE.PointLight(0xe8f4ff, 3.1, 36, 1.45);
+    this.playerKeyLight.position.set(0, 2.8, 0);
+    this.sceneMgr.scene.add(this.playerKeyLight);
     this.sound = new SoundEngine();
     this.wireSystem = new WireSystem(this.sceneMgr.scene);
     this.echoSystem = new EchoSystem(this.sceneMgr.scene);
@@ -2028,6 +2031,7 @@ export class GameEngine {
       secTime
     );
     this.sceneMgr.updateEffects(realDt, isBulletTime);
+    this._updateCharacterLights();
     this.sceneMgr.render();
 
     const uiState = {
@@ -2362,6 +2366,15 @@ export class GameEngine {
       }
     });
     this.hud.elBossWrap?.classList.toggle('phase-ii', boss.bossPhase === 2);
+  }
+
+  _updateCharacterLights() {
+    const { x, z } = this.player;
+    this.playerKeyLight.position.set(x, 2.85, z);
+    const fill = this.sceneMgr.characterFill;
+    if (fill) fill.position.set(x - 7, 18, z + 9);
+    const rim = this.sceneMgr.characterRim;
+    if (rim) rim.position.set(x + 9, 10, z - 8);
   }
 
   _tickCharacterAnimations(dt) {

@@ -5,7 +5,8 @@ import {
   preloadCharacterModels,
   getCharacterTemplateClipCounts,
   measureSoldierArmRaise,
-  measureSoldierArmSpread
+  measureSoldierArmSpread,
+  measureSoldierUpright
 } from './entities/CharacterModels.js';
 
 window.addEventListener('DOMContentLoaded', () => {
@@ -17,6 +18,7 @@ window.addEventListener('DOMContentLoaded', () => {
     engine.characterTemplateClips = getCharacterTemplateClipCounts();
     engine.measureSoldierArmRaise = measureSoldierArmRaise;
     engine.measureSoldierArmSpread = measureSoldierArmSpread;
+    engine.measureSoldierUpright = measureSoldierUpright;
     window.__GHOSTLINE__ = engine;
   })();
 });
