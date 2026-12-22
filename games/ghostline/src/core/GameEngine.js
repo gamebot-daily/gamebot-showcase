@@ -81,6 +81,9 @@ export class GameEngine {
     this.alarmTimer = GAME_CONFIG.alarmCountdown;
     this.hitstop = 0;
     this.empCooldown = 0;
+    this.parryWindow = 0;
+    this.parryCooldown = 0;
+    this.dashParryGrace = 0;
 
     // Player physics & state
     this.player = {
@@ -111,9 +114,11 @@ export class GameEngine {
     this.keys = new Set();
     this.chronoBtnHeld = false;
     this.pointerDown = false;
-    this.dragStartWorld = null;
-    this.dragCurrentWorld = null;
+    this.dragStartScreen = null;
+    this.dragCurrentScreen = null;
     this.aimDir = { x: 0, z: 0 };
+    this._camBasisRight = new THREE.Vector3();
+    this._camBasisUp = new THREE.Vector3();
     this.aimCancelled = false;
     this.raycaster = new THREE.Raycaster();
     this.groundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
@@ -164,8 +169,7 @@ export class GameEngine {
     this.aimLine.visible = false;
     this.sceneMgr.scene.add(this.aimLine);
 
-    const dz = GAME_CONFIG.slingshotDeadzone;
-    const cancelGeo = new THREE.RingGeometry(dz - 0.2, dz + 0.2, 28);
+    const cancelGeo = new THREE.RingGeometry(0.78, 1.02, 32);
     cancelGeo.rotateX(-Math.PI * 0.5);
     const cancelMat = new THREE.MeshBasicMaterial({
       color: COLORS.red,
@@ -177,31 +181,136 @@ export class GameEngine {
     this.cancelRing.position.y = 0.14;
     this.cancelRing.visible = false;
     this.sceneMgr.scene.add(this.cancelRing);
+
+    const parryGeo = new THREE.RingGeometry(0.92, 1.28, 36);
+    parryGeo.rotateX(-Math.PI * 0.5);
+    const parryMat = new THREE.MeshBasicMaterial({
+      color: COLORS.cyan,
+      transparent: true,
+      opacity: 0.82,
+      side: THREE.DoubleSide
+    });
+    this.parryShieldRing = new THREE.Mesh(parryGeo, parryMat);
+    this.parryShieldRing.visible = false;
+    this.fxGroup.add(this.parryShieldRing);
+  }
+
+  _getCameraGroundBasis() {
+    const cam = this.sceneMgr.camera;
+    cam.updateMatrixWorld();
+    const m = cam.matrixWorld.elements;
+    const rx = m[0];
+    const rz = m[2];
+    const rLen = Math.hypot(rx, rz) || 1;
+    this._camBasisRight.set(rx / rLen, 0, rz / rLen);
+
+    const ux = m[4];
+    const uz = m[6];
+    const uLen = Math.hypot(ux, uz) || 1;
+    this._camBasisUp.set(ux / uLen, 0, uz / uLen);
+    return this._camBasisRight;
+  }
+
+  _screenSlingshotPull() {
+    if (!this.dragStartScreen || !this.dragCurrentScreen) {
+      return { pullPx: 0, dirX: 0, dirZ: 0, inDeadzone: true };
+    }
+    const screenPullX = this.dragStartScreen.x - this.dragCurrentScreen.x;
+    const screenPullUp = this.dragCurrentScreen.y - this.dragStartScreen.y;
+    const pullPx = Math.hypot(screenPullX, screenPullUp);
+    const deadzone = GAME_CONFIG.slingshotDeadzonePx;
+    if (pullPx < deadzone) {
+      return { pullPx, dirX: 0, dirZ: 0, inDeadzone: true };
+    }
+    this._getCameraGroundBasis();
+    const right = this._camBasisRight;
+    const up = this._camBasisUp;
+    let dirX = right.x * screenPullX + up.x * screenPullUp;
+    let dirZ = right.z * screenPullX + up.z * screenPullUp;
+    const dirLen = Math.hypot(dirX, dirZ);
+    if (dirLen < 1e-4) {
+      return { pullPx, dirX: 0, dirZ: 0, inDeadzone: true };
+    }
+    dirX /= dirLen;
+    dirZ /= dirLen;
+    return { pullPx, dirX, dirZ, inDeadzone: false };
+  }
+
+  _isParryActive() {
+    return this.parryWindow > 0 || this.player.dashTime > 0 || this.dashParryGrace > 0;
+  }
+
+  triggerBladeParry() {
+    if (this.mode !== 'playing') return;
+    if (this.parryCooldown > 0) {
+      this.hud.pushCallout('PARRY COOLING DOWN', 'gold');
+      return;
+    }
+    if (this.parryWindow > 0) return;
+    this.sound.init();
+    this.parryWindow = GAME_CONFIG.parryWindow;
+    this.parryCooldown = GAME_CONFIG.parryCooldown;
+    this.sound.playParry();
+    this.parryShieldRing.visible = true;
+    this.parryShieldRing.material.opacity = 0.9;
+  }
+
+  _executeBladeParry(pr) {
+    if (pr.friendly) return false;
+    const p = this.player;
+    pr.friendly = true;
+    pr.color = COLORS.cyan;
+    pr.mesh.material.color.setHex(COLORS.cyan);
+
+    const spd = Math.hypot(pr.vx, pr.vz);
+    if (pr.owner && pr.owner.alive) {
+      const dx = pr.owner.x - pr.x;
+      const dz = pr.owner.z - pr.z;
+      const len = Math.hypot(dx, dz) || 1;
+      const outSpd = Math.max(spd * 2.2, 28);
+      pr.vx = (dx / len) * outSpd;
+      pr.vz = (dz / len) * outSpd;
+    } else {
+      pr.vx = -pr.vx * 2.2;
+      pr.vz = -pr.vz * 2.2;
+    }
+
+    p.dashes = Math.min(p.maxDashes, p.dashes + 1);
+    p.chrono = Math.min(1, p.chrono + 0.35);
+    this.hitstop = GAME_CONFIG.hitstopParry;
+    this.sound.playParry();
+    this.sceneMgr.kickImpact(0.65, 0.75, 0.45);
+    this._addScore(250);
+    this.hud.pushCallout('BLADE PARRY +1 DASH!', '');
+    this.parryCooldown = 0;
+
+    if (this.hasMod('prism_blade')) {
+      const baseAng = Math.atan2(pr.vx, pr.vz);
+      for (const off of [-0.28, 0.28]) {
+        this._spawnProjectile(pr.x, pr.z, Math.sin(baseAng + off), Math.cos(baseAng + off), 34, COLORS.cyan, null, true);
+      }
+    }
+    return true;
+  }
+
+  _tryParryNearbyProjectiles() {
+    if (!this._isParryActive()) return;
+    for (const pr of this.projectiles) {
+      if (pr.friendly) continue;
+      if (dist2D(this.player.x, this.player.z, pr.x, pr.z) <= GAME_CONFIG.parryRadius) {
+        this._executeBladeParry(pr);
+      }
+    }
   }
 
   _bindInputs() {
-    const getWorldPoint = (clientX, clientY) => {
-      const rect = this.canvas.getBoundingClientRect();
-      const ndc = new THREE.Vector2(
-        ((clientX - rect.left) / rect.width) * 2 - 1,
-        -((clientY - rect.top) / rect.height) * 2 + 1
-      );
-      this.raycaster.setFromCamera(ndc, this.sceneMgr.camera);
-      const out = new THREE.Vector3();
-      this.raycaster.ray.intersectPlane(this.groundPlane, out);
-      return out;
-    };
-
     const onAimMove = (clientX, clientY) => {
       if (!this.pointerDown || this.mode !== 'playing') return;
-      this.dragCurrentWorld = getWorldPoint(clientX, clientY);
-      const dx = this.dragStartWorld.x - this.dragCurrentWorld.x;
-      const dz = this.dragStartWorld.z - this.dragCurrentWorld.z;
-      const dragDist = Math.hypot(dx, dz);
-      const deadzone = GAME_CONFIG.slingshotDeadzone;
-      if (dragDist >= deadzone) {
-        this.aimDir.x = dx / dragDist;
-        this.aimDir.z = dz / dragDist;
+      this.dragCurrentScreen = { x: clientX, y: clientY };
+      const { dirX, dirZ, inDeadzone } = this._screenSlingshotPull();
+      if (!inDeadzone) {
+        this.aimDir.x = dirX;
+        this.aimDir.z = dirZ;
         this.aimCancelled = false;
       } else {
         this.aimCancelled = true;
@@ -216,25 +325,23 @@ export class GameEngine {
       this.cancelRing.visible = false;
       if (this.mode !== 'playing') return;
 
-      const endW = getWorldPoint(clientX, clientY);
-      const pullX = this.dragStartWorld.x - endW.x;
-      const pullZ = this.dragStartWorld.z - endW.z;
-      const pullLen = Math.hypot(pullX, pullZ);
-      const deadzone = GAME_CONFIG.slingshotDeadzone;
+      this.dragCurrentScreen = { x: clientX, y: clientY };
+      const { pullPx, dirX, dirZ, inDeadzone } = this._screenSlingshotPull();
 
-      if (pullLen >= deadzone) {
-        const power = clamp(pullLen / 7.0, 0.45, 1.0);
-        this.launchDash(pullX / pullLen, pullZ / pullLen, power);
+      if (!inDeadzone) {
+        const power = clamp(pullPx / GAME_CONFIG.slingshotMaxPullPx, 0.42, 1.0);
+        this.launchDash(dirX, dirZ, power);
       }
-      // Inside deadzone: cancel — no dash, no charge spent
+      this.dragStartScreen = null;
+      this.dragCurrentScreen = null;
     };
 
     const beginCanvasAim = (clientX, clientY) => {
       if (this.mode !== 'playing') return;
       this.sound.init();
       this.pointerDown = true;
-      this.dragStartWorld = getWorldPoint(clientX, clientY);
-      this.dragCurrentWorld = this.dragStartWorld.clone();
+      this.dragStartScreen = { x: clientX, y: clientY };
+      this.dragCurrentScreen = { x: clientX, y: clientY };
       this.aimCancelled = false;
     };
 
@@ -278,9 +385,9 @@ export class GameEngine {
     };
 
     this.canvas.addEventListener('touchstart', onTouchStart, touchOpts);
-    this.canvas.addEventListener('touchmove', onTouchMove, touchOpts);
-    this.canvas.addEventListener('touchend', onTouchEnd, touchOpts);
-    this.canvas.addEventListener('touchcancel', onTouchCancel, touchOpts);
+    window.addEventListener('touchmove', onTouchMove, touchOpts);
+    window.addEventListener('touchend', onTouchEnd, touchOpts);
+    window.addEventListener('touchcancel', onTouchCancel, touchOpts);
 
     this.canvas.addEventListener('pointerdown', (e) => {
       if (e.pointerType === 'touch') return;
@@ -330,8 +437,14 @@ export class GameEngine {
       this.sound.init();
       if (k === 'e') this.triggerEMP();
       if (k === 'r') this.triggerEchoOrSwap();
-      if (k === 'q') this._toggleWebMode();
-      if (k === 'f') this._detonateManualWeb();
+      if (k === 'q') this.triggerBladeParry();
+      if (k === 'f') {
+        if (this.wireSystem.manualMode && this.wireSystem.pendingPolygons.length > 0) {
+          this._detonateManualWeb();
+        } else {
+          this.triggerBladeParry();
+        }
+      }
       if (k === 'c') {
         const name = this.sceneMgr.cycleCameraPreset();
         this.hud.btnCam.textContent = `CAM: ${name}`;
@@ -375,6 +488,12 @@ export class GameEngine {
     document.getElementById('btn-web-snap').onclick = () => {
       if (this.mode === 'playing') this._detonateManualWeb();
     };
+    const btnParry = document.getElementById('btn-parry');
+    if (btnParry) {
+      btnParry.onclick = () => {
+        if (this.mode === 'playing') this.triggerBladeParry();
+      };
+    }
 
     const btnChrono = document.getElementById('btn-chrono');
     btnChrono.addEventListener('pointerdown', () => { this.chronoBtnHeld = true; });
@@ -550,6 +669,10 @@ export class GameEngine {
     this.alarmActive = false;
     this.alarmTimer = GAME_CONFIG.alarmCountdown;
     this.empCooldown = 0;
+    this.parryWindow = 0;
+    this.parryCooldown = 0;
+    this.dashParryGrace = 0;
+    if (this.parryShieldRing) this.parryShieldRing.visible = false;
 
     // Floor slab
     const floorTex = getFloorTexture();
@@ -1208,13 +1331,13 @@ export class GameEngine {
   }
 
   _updateAimPreview() {
-    if (!this.pointerDown || this.mode !== 'playing' || !this.dragStartWorld) {
+    if (!this.pointerDown || this.mode !== 'playing' || !this.dragStartScreen) {
       this.aimLine.visible = false;
       this.cancelRing.visible = false;
       return;
     }
 
-    this.cancelRing.position.set(this.dragStartWorld.x, 0.14, this.dragStartWorld.z);
+    this.cancelRing.position.set(this.player.x, 0.14, this.player.z);
     this.cancelRing.visible = true;
 
     if (this.aimCancelled) {
@@ -1334,6 +1457,8 @@ export class GameEngine {
       score: this.sectorScore,
       combo: this.combo,
       empCooldown: this.empCooldown,
+      parryWindow: this.parryWindow,
+      parryCooldown: this.parryCooldown,
       manualWeb: this.wireSystem.manualMode,
       pendingPolys: this.wireSystem.pendingPolygons.length
     };
@@ -1368,6 +1493,24 @@ export class GameEngine {
     const p = this.player;
     if (p.invuln > 0) p.invuln -= realDt;
     if (this.empCooldown > 0) this.empCooldown = Math.max(0, this.empCooldown - realDt);
+    if (this.parryCooldown > 0) this.parryCooldown = Math.max(0, this.parryCooldown - realDt);
+    if (this.parryWindow > 0) {
+      this.parryWindow = Math.max(0, this.parryWindow - realDt);
+      if (this.parryWindow <= 0) this.parryShieldRing.visible = false;
+    }
+    if (this.dashParryGrace > 0) this.dashParryGrace = Math.max(0, this.dashParryGrace - realDt);
+
+    if (this.parryShieldRing.visible) {
+      this.parryShieldRing.position.set(p.x, 0.2, p.z);
+      const pulse = 1 + Math.sin(performance.now() * 0.022) * 0.12;
+      this.parryShieldRing.scale.setScalar(pulse);
+      this.parryShieldRing.material.opacity = 0.55 + this.parryWindow * 0.9;
+    }
+
+    if (this._isParryActive() && p.dashTime <= 0) {
+      this._tryParryNearbyProjectiles();
+    }
+
     if (this.comboTimer > 0) {
       this.comboTimer -= dt;
       if (this.comboTimer <= 0) this.combo = 0;
@@ -1390,6 +1533,7 @@ export class GameEngine {
       }
     }
 
+    const wasDashing = p.dashTime > 0;
     if (p.dashTime > 0) {
       // Sub-step dash for zero tunneling
       const steps = 3;
@@ -1501,35 +1645,14 @@ export class GameEngine {
           }
         }
 
-        // Blade Parry incoming enemy projectiles!
-        for (const pr of this.projectiles) {
-          if (pr.friendly) continue;
-          if (dist2D(p.x, p.z, pr.x, pr.z) <= GAME_CONFIG.parryRadius) {
-            pr.friendly = true;
-            pr.vx = -pr.vx * 2.0;
-            pr.vz = -pr.vz * 2.0;
-            pr.color = COLORS.cyan;
-            pr.mesh.material.color.setHex(COLORS.cyan);
-            p.dashes = Math.min(p.maxDashes, p.dashes + 1);
-            p.chrono = Math.min(1, p.chrono + 0.35);
-            this.hitstop = GAME_CONFIG.hitstopParry;
-            this.sound.playParry();
-            this.sceneMgr.kickImpact(0.65, 0.75, 0.45);
-            this._addScore(250);
-            this.hud.pushCallout('BLADE PARRY +1 DASH!', '');
-
-            if (this.hasMod('prism_blade')) {
-              const baseAng = Math.atan2(pr.vx, pr.vz);
-              for (const off of [-0.28, 0.28]) {
-                this._spawnProjectile(pr.x, pr.z, Math.sin(baseAng + off), Math.cos(baseAng + off), 34, COLORS.cyan, null, true);
-              }
-            }
-          }
-        }
+        this._tryParryNearbyProjectiles();
       }
 
       p.dashTime -= dt;
       if (p.dashTime <= 0) {
+        if (wasDashing) {
+          this.dashParryGrace = GAME_CONFIG.dashParryGrace;
+        }
         p.dashTime = 0;
         this._commitWireSegment(p.dashStartX, p.dashStartZ, p.x, p.z, p.dashElement, 'player');
       }
@@ -1703,6 +1826,9 @@ export class GameEngine {
               break;
             }
           }
+        } else if (this._isParryActive()
+          && dist2D(pr.x, pr.z, this.player.x, this.player.z) <= GAME_CONFIG.parryRadius) {
+          this._executeBladeParry(pr);
         } else if (dist2D(pr.x, pr.z, this.player.x, this.player.z) < this.player.radius + 0.25) {
           this._damagePlayer();
           remove = true;
