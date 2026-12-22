@@ -68,6 +68,24 @@ async function launchSectorOne(page, assert) {
   return state;
 }
 
+async function assertZoomAndMapScale(page, assert) {
+  const meta = await page.evaluate(() => {
+    const g = window.__GHOSTLINE__;
+    return {
+      zoom: g?.sceneMgr?.zoom,
+      width: g?.sector?.width,
+      depth: g?.sector?.depth,
+      zoomLabel: document.getElementById('zoom-val')?.textContent,
+    };
+  });
+  assert.ok(meta.zoom >= 1.18, `default camera zoom should be zoomed out (got ${meta.zoom})`);
+  assert.ok(meta.width > 32 && meta.depth > 24, `Sector 1 arena should be larger than 32x24 (got ${meta.width}x${meta.depth})`);
+  assert.ok(
+    meta.zoomLabel && meta.zoomLabel.includes('1.2'),
+    `HUD zoom label should reflect default zoom (got ${meta.zoomLabel})`,
+  );
+}
+
 async function dispatchSlingshotTouch(page, { startX, startY, endX, endY, touchId = 77 }) {
   await page.evaluate(
     ({ startX, startY, endX, endY, touchId }) => {
@@ -260,6 +278,7 @@ export async function run({ page, url, assert, screenshot }) {
   const guideText0 = await page.locator('#guide-text').textContent().catch(() => '');
 
   const beforeShortTap = await launchSectorOne(page, assert);
+  await assertZoomAndMapScale(page, assert);
   const guideText1 = (await page.locator('#guide-text').textContent())?.trim() || '';
   assert.ok(guideText1.includes('Pull back anywhere'), 'Guide step 1 on Sector 1 launch');
   assert.equal(guideText1, GUIDE_STEP1, 'Guide shows slingshot-only onboarding');
