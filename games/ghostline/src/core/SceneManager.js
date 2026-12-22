@@ -84,7 +84,7 @@ export class SceneManager {
     this._initPostProcessing();
 
     this.camPresetIdx = 0;
-    this.zoom = 1.0;
+    this.zoom = 1.18;
     this.shake = 0;
     this.chroma = 0;
     this.flash = 0;
