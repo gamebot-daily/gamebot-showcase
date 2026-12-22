@@ -169,48 +169,68 @@ async function assertCharacterModelsLoaded(page, assert, label) {
 async function assertSoldierAnimations(page, assert, label) {
   const result = await page.evaluate(() => {
     const g = window.__GHOSTLINE__;
-    const clips = g.characterTemplateClips || {};
-    const soldierKeys = ['runner', 'guard', 'enforcer', 'echo'];
-    const missing = soldierKeys.filter((k) => (clips[k] || 0) < 3);
     const meta = g.playerMesh?.userData?.characterMeta;
-    const model = g.playerMesh?.children?.[0];
-  let sample = null;
-    model?.traverse((o) => {
-      if (sample || !o.isBone || o.name !== 'upper_armL') return;
-      sample = { bone: o.name, q: o.quaternion.toArray().slice() };
-    });
-    const readPose = () => {
-      let q = null;
-      model?.traverse((o) => {
-        if (q || !o.isBone || o.name !== 'thighL') return;
-        q = o.quaternion.toArray().slice();
-      });
-      return q;
-    };
-    const before = readPose();
-    for (let i = 0; i < 36; i++) {
-      g.player.vx = 6;
-      g.player.vz = 0;
+    const raiseIdle = g.measureSoldierArmRaise(g.playerMesh);
+    const spreadIdle = g.measureSoldierArmSpread(g.playerMesh);
+
+    for (let i = 0; i < 40; i++) {
+      g.player.vx = 7;
+      g.player.vz = 0.5;
       g._tickCharacterAnimations(1 / 30);
     }
-    const after = readPose();
-    const delta =
-      before && after
-        ? Math.hypot(after[0] - before[0], after[1] - before[1], after[2] - before[2], after[3] - before[3])
-        : 0;
+    const raiseRun = g.measureSoldierArmRaise(g.playerMesh);
+    const spreadRun = g.measureSoldierArmSpread(g.playerMesh);
+
+    const enemy = g.enemies.find((e) => e.alive && e.mesh?.userData?.characterMeta?.soldierRig);
+    const raiseEnemy = enemy ? g.measureSoldierArmRaise(enemy.mesh) : 99;
+
+    let thighDelta = 0;
+    const model = g.playerMesh?.children?.[0];
+    const readThighY = () => {
+      let r = null;
+      model?.traverse((o) => {
+        if (r || o.name !== 'thighL') return;
+        r = o.rotation.x;
+      });
+      return r;
+    };
+    const t0 = readThighY();
+    g.player.vx = 0;
+    g._tickCharacterAnimations(0.5);
+    const t1 = readThighY();
+    thighDelta = Math.abs((t1 ?? 0) - (t0 ?? 0));
+
     return {
-      clips,
-      missing,
-      hasMixer: !!meta?.mixer,
-      clipKeys: Object.keys(meta?.animClips || {}),
-      delta,
-      sample
+      soldierRig: !!meta?.soldierRig,
+      boneCount: meta?.bones ? Object.keys(meta.bones).length : 0,
+      raiseIdle,
+      raiseRun,
+      spreadIdle,
+      spreadRun,
+      raiseEnemy,
+      thighDelta
     };
   });
-  assert.ok(result.missing.length === 0, `${label}: soldier templates need clips (missing ${result.missing})`);
-  assert.ok(result.hasMixer, `${label}: player soldier mixer should be active`);
-  assert.ok((result.clipKeys?.length || 0) >= 3, `${label}: player should have idle/run/hit clips`);
-  assert.ok(result.delta > 0.008, `${label}: soldier leg pose should change while moving (Δ=${result.delta})`);
+
+  assert.ok(result.soldierRig, `${label}: player should use procedural soldier rig`);
+  assert.ok(result.boneCount >= 40, `${label}: soldier bone map too small (${result.boneCount})`);
+  assert.ok(
+    result.raiseIdle < 0.26,
+    `${label}: idle arms raised overhead (hand-shoulder Y=${result.raiseIdle?.toFixed(3)})`,
+  );
+  assert.ok(
+    result.raiseRun < 0.48,
+    `${label}: run arms raised overhead (hand-shoulder Y=${result.raiseRun?.toFixed(3)})`,
+  );
+  assert.ok(
+    result.spreadIdle < 1.25,
+    `${label}: idle arm spread/A-pose broken (spread=${result.spreadIdle?.toFixed(3)})`,
+  );
+  assert.ok(
+    result.raiseEnemy < 0.38,
+    `${label}: enemy soldier arms raised overhead (Y=${result.raiseEnemy?.toFixed(3)})`,
+  );
+  assert.ok(result.thighDelta > 0.02, `${label}: leg motion while running (Δ=${result.thighDelta})`);
 }
 
 async function assertSniperLeadBehavior(page, assert) {
@@ -866,9 +886,11 @@ export async function run({ page, url, assert, screenshot }) {
     g.combo = 4;
     g.hud._layoutBriefingAnchor();
   });
-  await page.waitForTimeout(200);
-  await page.evaluate(() => window.__GHOSTLINE__?.hud?._layoutBriefingAnchor());
-  await page.waitForTimeout(120);
+  await page.waitForTimeout(250);
+  for (let i = 0; i < 3; i++) {
+    await page.evaluate(() => window.__GHOSTLINE__?.hud?._layoutBriefingAnchor());
+    await page.waitForTimeout(80);
+  }
   await assertBriefingDoesNotOverlapBottomHud(page, assert, 'Boss sector portrait briefing');
   await assertBriefingDoesNotOverlapBossHud(page, assert, 'Boss sector portrait briefing');
   await screenshot('ghostline-boss-portrait-390.png');

@@ -7,7 +7,6 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build && node scripts/prepare-pages.mjs",
-    "bake-soldier-anims": "node scripts/bake-soldier-anims.mjs",
     "preview": "vite preview"
   },
   "dependencies": {
