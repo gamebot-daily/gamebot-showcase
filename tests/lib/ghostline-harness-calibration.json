@@ -1,0 +1,40 @@
+{
+  "_note": "mockup-v3 PNG not in repo; thresholds from main@0e6f0bc vs 69fa46d (PR #62). Re-tune when mockup-v3 is committed.",
+  "measured": {
+    "approved_main_0e6f0bc": {
+      "pipWorstDy": 21.06,
+      "floorAvgLuma": 46.75,
+      "floorGreenRed": 2.355,
+      "turretWorldAspect": 1.813,
+      "turretMaxColumnRunPx": 116,
+      "orangeRatio": 0
+    },
+    "rejected_69fa46d": {
+      "pipWorstDy": 26.96,
+      "floorAvgLuma": 57.76,
+      "floorGreenRed": 1.484,
+      "turretWorldAspect": 1.937,
+      "turretMaxColumnRunPx": 120,
+      "orangeRatio": 0
+    }
+  },
+  "thresholds": {
+    "maxPipDx": 34,
+    "maxPipDy": 25,
+    "maxGuardWashedLuma": 198,
+    "maxWashedLuma": 196,
+    "minSatWhenBright": 24,
+    "maxTooDarkLuma": 20,
+    "minGuardReadableDelta": 8,
+    "minStrikerReadableDelta": 6,
+    "maxStrikerPaleLuma": 172,
+    "minStrikerSat": 34,
+    "maxTurretWorldAspect": 1.7,
+    "maxTurretColumnRunPx": 118,
+    "floorMinLuma": 38,
+    "floorMaxLuma": 78,
+    "floorMinGreenRedRatio": 1.0,
+    "floorMaxGreenRedRatio": 4.0,
+    "maxOrangeRatio": 0.004
+  }
+}

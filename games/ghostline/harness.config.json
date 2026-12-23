@@ -1,0 +1,21 @@
+{
+  "visual": {
+    "minCharacterScreenHeight": {
+      "enabled": true,
+      "minPx": 28,
+      "bodyHeightWorld": 2.15
+    },
+    "ghostlineHelipad": {
+      "enabled": true
+    },
+    "screenshotBaseline": {
+      "enabled": false,
+      "_comment": "Disabled until approved mockup-v3 PNG is committed to the repo (not main gameplay screenshot)."
+    }
+  },
+  "capture": {
+    "enabled": true,
+    "defaultDurationSec": 60,
+    "touchDriver": "driveCaptureTouch"
+  }
+}

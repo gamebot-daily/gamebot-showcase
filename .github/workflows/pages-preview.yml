@@ -1,0 +1,90 @@
+# Publishes each non-main branch under previews/<sanitized-branch>/ on GitHub Pages
+# so phone testing can hit an exact commit without merging to main.
+name: Branch preview (GitHub Pages)
+
+on:
+  push:
+    branches-ignore:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages-preview-${{ github.ref_name }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout branch (preview content)
+        uses: actions/checkout@v4
+        with:
+          path: branch
+
+      - name: Checkout main (live site root)
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          path: main-site
+
+      - name: Merge preview into site tree
+        id: meta
+        run: |
+          SAFE="$(node branch/scripts/preview-path.mjs "$GITHUB_REF_NAME")"
+          echo "safe=$SAFE" >> "$GITHUB_OUTPUT"
+          mkdir -p "main-site/previews/${SAFE}"
+          rsync -a \
+            --exclude .git \
+            --exclude node_modules \
+            --exclude test-artifacts \
+            --exclude test-results \
+            branch/ "main-site/previews/${SAFE}/"
+          printf '%s\n' "$GITHUB_SHA" > "main-site/previews/${SAFE}/.preview-commit"
+          printf '%s\n' "$GITHUB_REF_NAME" > "main-site/previews/${SAFE}/.preview-branch"
+          echo "preview_path=previews/${SAFE}/" >> "$GITHUB_OUTPUT"
+
+      - name: Upload site artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: pages-site
+          path: main-site
+          retention-days: 7
+
+      - name: Preview URL (summary)
+        run: |
+          SAFE="${{ steps.meta.outputs.safe }}"
+          echo "### Preview path" >> "$GITHUB_STEP_SUMMARY"
+          echo "After Pages deploy is enabled, open:" >> "$GITHUB_STEP_SUMMARY"
+          echo "https://gamebot-daily.github.io/gamebot-showcase/previews/${SAFE}/" >> "$GITHUB_STEP_SUMMARY"
+
+  # Run manually after Settings → Pages → Source: GitHub Actions is enabled.
+  publish:
+    if: github.event_name == 'workflow_dispatch'
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - name: Download site artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: pages-site
+          path: main-site
+
+      - name: Configure Pages
+        uses: actions/configure-pages@v5
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: main-site
+
+      - name: Deploy to GitHub Pages
+        id: deploy
+        uses: actions/deploy-pages@v4

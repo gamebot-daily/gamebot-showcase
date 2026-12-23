@@ -631,7 +631,7 @@ async function tapHudActions(page) {
   }
 }
 
-export async function run({ page, url, assert, screenshot }) {
+export async function run({ page, url, assert, screenshot, harness }) {
   const baseOrigin = new URL(url).origin;
   const mobileCollector = attachIssueCollector(page, baseOrigin);
 
@@ -664,6 +664,10 @@ export async function run({ page, url, assert, screenshot }) {
 
   await touchShortTap(page);
   await assertRunnerUnchanged(page, assert, beforeShortTap, 'mobile short tap');
+
+  if (harness) {
+    await harness.runVisualChecks(page, assert);
+  }
 
   const { cx, cy } = await touchCanvasCenter(page);
 

@@ -60,3 +60,73 @@ export async function run({ page, url, assert, screenshot }) {
 ```
 
 If the file is absent, the harness taps a visible **Start** / **Play** button when present, waits briefly, and captures `test-artifacts/<slug>.png`. See `games/tidekeeper/smoke.test.mjs` for a full example.
+
+Optional `harness` argument (when `games/<slug>/harness.config.json` exists):
+
+```js
+export async function run({ page, url, assert, screenshot, harness }) {
+  // ... your smoke flow ...
+  if (harness) await harness.runVisualChecks(page, assert);
+}
+```
+
+### Opt-in visual / clarity checks (`harness.config.json`)
+
+New checks are **off by default**. A game opts in by adding:
+
+1. `games/<slug>/harness.config.json` — enable checks and tune thresholds.
+2. `games/<slug>/harness-probes.mjs` (optional) — scene setup, touch capture driver, named `setup` hooks.
+3. `games/<slug>/harness-baselines/*.png` — committed screenshot baselines (create with `--update-baselines`).
+
+| Check | What it measures |
+|--------|------------------|
+| `hpPipAlignment` | Legacy single-pose pip check (superseded by `ghostlineHelipad` on GHOSTLINE). |
+| `ghostlineHelipad` | Sector 1 helipad bundle: live AI tick HP pip alignment (390×844), material/screen character readability, floor palette scan, turret column silhouette + mesh aspect, orange playfield scan. Thresholds in `tests/lib/ghostline-harness-calibration.json`. |
+| `minCharacterScreenHeight` | Minimum projected body height in px at the default phone viewport. |
+| `characterFloorBrightness` | WebGL luma sample at character vs nearby floor (catches glowing-white / near-black blobs). |
+| `clarityGuide` | Within the first N seconds, goal/guide selectors visible for at least `minTotalMs`. |
+| `screenshotBaseline` | Playwright screenshot diff vs committed PNGs (`pixelmatch`; update only with `--update-baselines`). GHOSTLINE baseline pass/fail is **disabled** until approved mockup-v3 is committed. |
+
+Audit GHOSTLINE harness metrics without full `npm test`:
+
+```bash
+node scripts/run-ghostline-harness-audit.mjs /path/to/checkout   # e.g. PR #62 worktree at 69fa46d
+```
+
+```bash
+npm test -- ghostline
+npm test -- --update-baselines ghostline   # refresh baselines deliberately
+```
+
+**GHOSTLINE** ships with a sample config; other games pass unchanged until they add one.
+
+### Touch gameplay capture (artifact)
+
+Record ~60s of real touch input plus a frame strip and WebM (when enabled in `harness.config.json`):
+
+```bash
+npm test -- --capture=60 ghostline
+# or: npm run test:capture -- ghostline
+```
+
+Outputs under `test-artifacts/`: `<slug>-capture-60s.webm`, `<slug>-capture-frames/`, `<slug>-capture-final.png`.
+
+### Branch / commit previews (GitHub Pages)
+
+Each push to a **non-`main`** branch can publish a static preview of **that commit** under:
+
+`https://gamebot-daily.github.io/gamebot-showcase/previews/<sanitized-branch>/`
+
+Workflow: [`.github/workflows/pages-preview.yml`](.github/workflows/pages-preview.yml). It checks out `main` for the live site tree, copies the branch into `previews/<branch>/`, and deploys via GitHub Actions.
+
+**Repo setting required:** GitHub → Settings → Pages → **Build and deployment → Source: GitHub Actions** (not “Deploy from branch `main`” alone). Until that is enabled, previews will not appear. On each feature-branch push, [`pages-preview.yml`](.github/workflows/pages-preview.yml) builds the merged site tree and uploads a CI artifact; run that workflow **manually** (*workflow_dispatch*, job `publish`) after Pages Actions is enabled to deploy. Use [`pages-main.yml`](.github/workflows/pages-main.yml) for `main`. Each preview deploy uploads `main` plus `previews/<branch>/`; re-push a branch to rebuild, then dispatch `publish` to refresh hosting.
+
+Local helper:
+
+```bash
+npm run preview:url
+```
+
+Shows the preview URL for your current branch and commit. Each preview folder includes `.preview-commit` with the deployed SHA.
+
+**Note:** If you previously relied on a third-party host (for example Surge) with sign-in on the build machine, that path is not required for these previews—only the GitHub Actions + Pages configuration above.
