@@ -112,7 +112,7 @@ Each push to a **non-`main`** branch can publish a static preview of **that comm
 
 Workflow: [`.github/workflows/pages-preview.yml`](.github/workflows/pages-preview.yml). It checks out `main` for the live site tree, copies the branch into `previews/<branch>/`, and deploys via GitHub Actions.
 
-**Repo setting required:** GitHub → Settings → Pages → **Build and deployment → Source: GitHub Actions** (not “Deploy from branch `main`” alone). Until that is enabled, previews will not appear; workflows still run on push. Use [`.github/workflows/pages-main.yml`](.github/workflows/pages-main.yml) for `main` and [`pages-preview.yml`](.github/workflows/pages-preview.yml) for feature branches. Each preview deploy uploads `main` plus `previews/<branch>/`; re-push a branch to refresh its preview after `main` moves.
+**Repo setting required:** GitHub → Settings → Pages → **Build and deployment → Source: GitHub Actions** (not “Deploy from branch `main`” alone). Until that is enabled, previews will not appear. On each feature-branch push, [`pages-preview.yml`](.github/workflows/pages-preview.yml) builds the merged site tree and uploads a CI artifact; run that workflow **manually** (*workflow_dispatch*, job `publish`) after Pages Actions is enabled to deploy. Use [`pages-main.yml`](.github/workflows/pages-main.yml) for `main`. Each preview deploy uploads `main` plus `previews/<branch>/`; re-push a branch to rebuild, then dispatch `publish` to refresh hosting.
 
 Local helper:
 
