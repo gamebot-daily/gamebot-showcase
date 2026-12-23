@@ -1267,7 +1267,7 @@ html, body, #game-root {
   max-width: min(72px, 18vw);
   gap: 3px;
   transform: translate(-50%, -100%);
-  margin-top: -20px;
+  margin-top: -4px;
   pointer-events: none;
 }
 

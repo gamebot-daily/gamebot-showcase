@@ -78,11 +78,19 @@ function fitModelToGround(scene, targetHeight) {
   scene.position.z -= center.z * sy;
 }
 
+function cloneMeshMaterials(object) {
+  object.traverse((o) => {
+    if (!o.isMesh || !o.material) return;
+    o.material = Array.isArray(o.material) ? o.material.map((m) => m.clone()) : o.material.clone();
+  });
+}
+
 function cloneTemplate(key) {
   const tpl = templates[key];
   if (!tpl) return null;
   const root = new THREE.Group();
   const model = cloneSkinned(tpl.scene);
+  cloneMeshMaterials(model);
   root.add(model);
   return { root, gltf: tpl, model };
 }
@@ -145,19 +153,32 @@ function boostGuardWorkerMaterials(object) {
     if (!o.isMesh || !o.material) return;
     const mats = Array.isArray(o.material) ? o.material : [o.material];
     for (const m of mats) {
+      const name = m.name || '';
       if (m.color) {
-        const base = m.color.clone();
-        const lum = 0.299 * base.r + 0.587 * base.g + 0.114 * base.b;
-        if (lum > 0.5) {
-          base.multiplyScalar(0.82);
-          base.lerp(new THREE.Color(0x7a7268), 0.06);
-        } else if (lum < 0.2) {
-          base.multiplyScalar(1.22);
-          base.lerp(new THREE.Color(0x98a0a8), 0.14);
+        if (name === 'Worker_Yellow') {
+          m.color.multiplyScalar(1.55);
+          m.color.lerp(new THREE.Color(0xf0c43a), 0.28);
+        } else if (name === 'Worker_Vest' || name === 'LightBrown') {
+          m.color.multiplyScalar(1.32);
+        } else if (name === 'Skin') {
+          m.color.multiplyScalar(1.2);
+        } else if (name === 'Grey' || name === 'Brown' || name === 'Brown2') {
+          m.color.multiplyScalar(1.42);
+          m.color.lerp(new THREE.Color(0x6d737a), 0.16);
         } else {
-          base.multiplyScalar(1.1);
+          const base = m.color.clone();
+          const lum = 0.299 * base.r + 0.587 * base.g + 0.114 * base.b;
+          if (lum > 0.5) {
+            base.multiplyScalar(0.82);
+            base.lerp(new THREE.Color(0x7a7268), 0.06);
+          } else if (lum < 0.2) {
+            base.multiplyScalar(1.22);
+            base.lerp(new THREE.Color(0x98a0a8), 0.14);
+          } else {
+            base.multiplyScalar(1.1);
+          }
+          m.color.copy(base);
         }
-        m.color.copy(base);
       }
       if (m.emissive) {
         m.emissive.multiplyScalar(0.08);
@@ -169,31 +190,27 @@ function boostGuardWorkerMaterials(object) {
   });
 }
 
-/** Type accent on vest/mid-tones only — never repaint helmet, skin, or pants. */
+/** Type accent on the vest only — helmet, skin, and pants keep Worker colors. */
 function applyGuardTypeAccent(model, type, cfg) {
   const accent = new THREE.Color(cfg.color);
   const vestLerp =
-    type === 'striker' ? 0.06 :
-    type === 'shield' ? 0.07 :
-    type === 'sniper' ? 0.04 :
-    type === 'armored' ? 0.08 :
-    type === 'link_twin' ? 0.06 :
-    type === 'turret' ? 0.05 :
-    0.05;
+    type === 'striker' ? 0.38 :
+    type === 'shield' ? 0.4 :
+    type === 'sniper' ? 0.32 :
+    type === 'armored' ? 0.42 :
+    type === 'link_twin' ? 0.36 :
+    type === 'turret' ? 0.34 :
+    0.34;
 
   model.traverse((o) => {
     if (!o.isMesh || !o.material) return;
     const mats = Array.isArray(o.material) ? o.material : [o.material];
     for (const m of mats) {
-      if (!m.color) continue;
-      const lum = 0.299 * m.color.r + 0.587 * m.color.g + 0.114 * m.color.b;
-      if (lum >= 0.21 && lum <= 0.48) {
-        m.color.lerp(accent, vestLerp);
-        if (type === 'shield') m.color.lerp(new THREE.Color(0x48a8ff), 0.04);
-        if (type === 'armored') m.color.lerp(new THREE.Color(0xe09030), 0.05);
-      }
-      if (type === 'sniper' && lum > 0.48 && lum < 0.62) {
-        m.color.lerp(new THREE.Color(0xffcc44), 0.07);
+      if (!m.color || m.name !== 'Worker_Vest') continue;
+      m.color.lerp(accent, vestLerp);
+      if (m.emissive) {
+        m.emissive.copy(accent);
+        m.emissiveIntensity = 0.2;
       }
     }
   });

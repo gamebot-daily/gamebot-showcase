@@ -26,41 +26,24 @@ export class WorldFxLayer {
     this._pipEls = new Map();
     this._vec = new THREE.Vector3();
     this._pipAnchor = new THREE.Vector3();
-    this._headWorld = new THREE.Vector3();
     this._bbox = new THREE.Box3();
   }
 
-  /** World-space anchor for multi-HP pips (mesh bounds at 82% height, same basis as 821d000). */
+  /**
+   * Same mesh-bounds anchor as 821d000 (that build kept pips on the armored),
+   * lifted to the top of the posed helmet so the squares sit just above the head.
+   */
   _enemyPipAnchor(enemy) {
     const out = this._pipAnchor;
-    out.set(enemy.x, 1.65, enemy.z);
+    out.set(enemy.x, 2.4, enemy.z);
     const mesh = enemy.mesh;
     if (!mesh) return out;
-    mesh.position.set(enemy.x, enemy.y ?? 0, enemy.z);
     mesh.updateMatrixWorld(true);
-    mesh.traverse((o) => {
-      if (o.isSkinnedMesh) o.computeBoundingBox();
-    });
     this._bbox.setFromObject(mesh);
     if (this._bbox.isEmpty()) return out;
-    const h = this._bbox.max.y - this._bbox.min.y;
     out.x = (this._bbox.min.x + this._bbox.max.x) * 0.5;
-    out.y = this._bbox.min.y + h * 0.82;
     out.z = (this._bbox.min.z + this._bbox.max.z) * 0.5;
-    let head = null;
-    mesh.traverse((o) => {
-      if (!o.isBone) return;
-      if (/^head$/i.test(o.name) || /:head$/i.test(o.name)) head = o;
-    });
-    if (head) {
-      head.getWorldPosition(this._headWorld);
-      const dx = this._headWorld.x - out.x;
-      const dz = this._headWorld.z - out.z;
-      if (dx * dx + dz * dz < 1.44) {
-        out.x = this._headWorld.x;
-        out.z = this._headWorld.z;
-      }
-    }
+    out.y = this._bbox.max.y + 0.1;
     return out;
   }
 
@@ -82,6 +65,7 @@ export class WorldFxLayer {
 
   update(dt, camera, canvas, enemies) {
     camera.updateMatrixWorld(true);
+    camera.matrixWorldInverse.copy(camera.matrixWorld).invert();
     const rect = canvas.getBoundingClientRect();
     const w = rect.width;
     const h = rect.height;
