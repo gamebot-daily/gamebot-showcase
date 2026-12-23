@@ -1,20 +1,23 @@
 /**
- * GHOSTLINE — Pad Run (2D side-scroller prototype)
+ * GHOSTLINE — Pad Run
+ * Side-scroller built from keyed sprite pieces and the night-city plate.
  */
 const LOGIC_W = 844;
-const LOGIC_PLAY_H = 312;
-const CONTROL_H = 78;
-const HERO_H = 72;
-const PLAT_H = 34;
-const FLOOR_Y = 268;
+const LOGIC_PLAY_H = 316;
+const HERO_H = 106;
+const HERO_W = 40;
+const FOOT_SINK = 3;
+const PLAT_H = 54;
+const FLOOR_Y = 256;
+const ENEMY_H = 96;
 
-const GRAVITY = 2050;
-const RUN_ACCEL = 2300;
-const RUN_MAX = 330;
-const FRICTION = 1750;
-const JUMP_V = -610;
-const SPRING_V = -880;
-const BULLET_SPEED = 500;
+const GRAVITY = 2200;
+const RUN_ACCEL = 2400;
+const RUN_MAX = 320;
+const FRICTION = 1900;
+const JUMP_V = -430;
+const SPRING_V = -620;
+const BULLET_SPEED = 520;
 const HARNESS =
   new URLSearchParams(location.search).has('harness') ||
   localStorage.getItem('gr_harness') === '1';
@@ -31,22 +34,21 @@ const heartsEl = $('#hearts');
 const timerEl = $('#timer');
 const collectEl = $('#collect-count');
 const objectiveEl = $('#objective-text');
-const slowFillEl = $('#slow-fill');
 const storyLine = $('#story-line');
 
 const ASSETS = {
+  'city-bg': 'assets/city-bg.jpg',
   'hero-idle': 'assets/sprites/hero-idle.png',
   'hero-run': 'assets/sprites/hero-run.png',
   'hero-jump': 'assets/sprites/hero-jump.png',
-  'hero-fire': 'assets/sprites/hero-fire.png',
+  enemy: 'assets/sprites/enemy.png',
+  platform: 'assets/sprites/platform.png',
   saw: 'assets/sprites/saw.png',
   spikes: 'assets/sprites/spikes.png',
   spring: 'assets/sprites/spring.png',
   'recorder-case': 'assets/sprites/recorder-case.png',
   'collectible-hex': 'assets/sprites/collectible-hex.png',
   'lift-door': 'assets/sprites/lift-door.png',
-  'parallax-far': 'assets/parallax-far.jpg',
-  'parallax-mid': 'assets/parallax-mid.jpg',
 };
 
 const images = {};
@@ -77,80 +79,76 @@ function buildLevel() {
   const springs = [];
   const collectibles = [];
   const enemies = [];
-  const groundY = FLOOR_Y;
+  const g = FLOOR_Y;
+  const step = 34;
 
-  addPlat(0, groundY, 900);
-  addPlat(1080, groundY, 520);
-  spikes.push({ x: 920, y: groundY + 6, w: 140, h: 32 });
-  addPlat(1680, groundY, 380);
-  springs.push({ x: 1918, y: groundY - 32, w: 88, h: 32 });
-  addPlat(2100, groundY - 96, 300);
-  addPlat(2480, groundY, 640);
+  addPlat(0, g, 620);
+  springs.push({ x: 500, y: g - 46, w: 56, h: 46 });
+  spikes.push({ x: 640, y: g - 28, w: 150, h: 36 });
+  addPlat(810, g, 460);
+  addPlat(1320, g - 78, 280);
+  saws.push({ x: 1480, y: g - 118, r: 26, baseY: g - 118, moveY: 22, t: 0 });
+  addPlat(1680, g, 420);
 
   enemies.push({
     id: 'g1',
-    x: 2680,
-    y: groundY - 92,
-    w: 70,
-    h: 92,
+    x: 572,
+    y: g - ENEMY_H,
+    w: 42,
+    h: ENEMY_H,
     type: 'patrol',
-    minX: 2520,
-    maxX: 2920,
+    minX: 558,
+    maxX: 604,
     hp: 2,
-    vx: 75,
+    vx: 70,
     alive: true,
   });
 
-  const step = 44;
-  addPlat(3220, groundY, 400);
-  addPlat(3380, groundY - step, 280);
-  addPlat(3580, groundY - step * 2, 260);
-  addPlat(3780, groundY - step * 3, 260);
-  addPlat(3980, groundY - step * 4, 300);
-  saws.push({ x: 3460, y: groundY - 36, r: 30, moveY: 40, t: 0 });
-  spikes.push({ x: 3280, y: groundY + 6, w: 120, h: 32 });
+  addPlat(2220, g, 280);
+  addPlat(2560, g - step, 240);
+  addPlat(2860, g - step * 2, 240);
+  addPlat(3160, g - step * 3, 460);
+  saws.push({ x: 2760, y: g - step - 40, r: 24, baseY: g - step - 40, moveY: 18, t: 0.8 });
+  spikes.push({ x: 2280, y: g - 28, w: 140, h: 36 });
 
-  addPlat(4320, groundY - step * 4, 520);
-  addPlat(4720, groundY - step * 3, 400);
-  addPlat(5080, groundY - step * 2, 360);
-  addPlat(5400, groundY - step, 300);
-  addPlat(5680, groundY, 500);
+  const topY = g - step * 3;
+  const recorder = { x: 3380, y: topY - 52, w: 52, h: 46, taken: false };
 
-  const topY = groundY - step * 4;
-  const recorder = { x: 4510, y: topY - 40, w: 44, h: 40, taken: false };
+  addPlat(3700, g - step * 2, 260);
+  addPlat(4020, g - step, 260);
+  addPlat(4340, g, 720);
 
-  collectibles.push(
-    { x: 420, y: groundY - 52, taken: false },
-    { x: 1240, y: groundY - 56, taken: false },
-    { x: 2180, y: groundY - 132, taken: false },
-    { x: 3620, y: groundY - 158, taken: false },
-    { x: 4020, y: groundY - 268, taken: false },
-    { x: 5200, y: groundY - 168, taken: false },
-    { x: 6100, y: groundY - 56, taken: false },
-  );
-
-  addPlat(6280, groundY, 800);
   enemies.push({
     id: 'g2',
-    x: 6680,
-    y: groundY - 160,
-    w: 72,
-    h: 94,
+    x: 4680,
+    y: g - ENEMY_H,
+    w: 44,
+    h: ENEMY_H,
     type: 'shooter',
-    minX: 6520,
-    maxX: 6920,
+    minX: 4480,
+    maxX: 4960,
     hp: 3,
-    vx: 50,
-    shootCd: 0,
+    vx: 48,
+    shootCd: 0.6,
     alive: true,
   });
-  saws.push({ x: 6420, y: groundY - 50, r: 28, moveY: 36, t: 1.1 });
+  saws.push({ x: 5120, y: g - 70, r: 26, baseY: g - 70, moveY: 20, t: 1.4 });
 
-  addPlat(7180, groundY, 420);
-  addPlat(7520, groundY - 88, 360);
-  addPlat(7820, groundY, 1400);
+  addPlat(5180, g, 380);
+  addPlat(5640, g - 72, 300);
+  addPlat(6040, g, 1680);
 
-  const lift = { x: 8620, y: groundY - 154, w: 110, h: 154 };
+  collectibles.push(
+    { x: 280, y: g - 58, taken: false },
+    { x: 980, y: g - 58, taken: false },
+    { x: 1420, y: g - 140, taken: false },
+    { x: 2660, y: g - step - 58, taken: false },
+    { x: 3280, y: topY - 58, taken: false },
+    { x: 4560, y: g - 58, taken: false },
+    { x: 5760, y: g - 130, taken: false },
+  );
+
+  const lift = { x: 7240, y: g - 128, w: 108, h: 128 };
 
   return {
     plats,
@@ -161,8 +159,14 @@ function buildLevel() {
     enemies,
     recorder,
     lift,
-    killY: LOGIC_PLAY_H + 60,
-    worldW: 9200,
+    killY: LOGIC_PLAY_H + 80,
+    worldW: 7900,
+    poses: {
+      opening: { x: 210, platY: g, anim: 'run' },
+      climb: { x: 2920, platY: g - step * 2, anim: 'idle' },
+      recorder: { x: 3288, platY: topY, anim: 'idle' },
+      lift: { x: 7088, platY: g, anim: 'idle' },
+    },
   };
 }
 
@@ -186,22 +190,15 @@ const state = {
   checkpoint: { x: 120, y: FLOOR_Y - HERO_H },
 };
 
-function heroWidthForSprite(key) {
-  const img = images[key];
-  if (!img) return HERO_H * 0.72;
-  return (img.width / img.height) * HERO_H;
-}
-
 function makePlayer() {
-  const w = heroWidthForSprite('hero-idle');
   return {
     x: 140,
     y: FLOOR_Y - HERO_H,
-    w,
+    w: HERO_W,
     h: HERO_H,
     vx: 0,
     vy: 0,
-    onGround: false,
+    onGround: true,
     facing: 1,
     anim: 'idle',
     animT: 0,
@@ -243,7 +240,6 @@ function updateHud() {
   }
   timerEl.textContent = fmtTime(state.timeLeft);
   collectEl.textContent = String(state.collect);
-  slowFillEl.style.transform = `scaleX(${state.slowMeter})`;
   objectiveEl.textContent = state.player.hasRecorder ? 'Carry recorder to lift' : 'Find flight recorder';
 }
 
@@ -265,12 +261,13 @@ function startRun() {
   level.enemies.forEach((e) => {
     e.alive = true;
     e.hp = e.type === 'shooter' ? 3 : 2;
+    e.y = FLOOR_Y - e.h;
   });
   overlay.hidden = true;
   hud.hidden = false;
   controls.hidden = false;
   storyLine.textContent =
-    'Lockdown sealed the spire—carry the flight recorder to the cyan lift before the pads seal.';
+    'Lockdown sealed the spire. Carry the flight recorder to the cyan lift before the pads seal.';
   updateHud();
 }
 
@@ -279,7 +276,7 @@ function rectsOverlap(a, b) {
 }
 
 function playerBox(p) {
-  return { x: p.x + 10, y: p.y + 6, w: p.w - 20, h: p.h - 10 };
+  return { x: p.x + 6, y: p.y + 8, w: p.w - 12, h: p.h - 10 };
 }
 
 function respawn() {
@@ -300,7 +297,7 @@ function hurtPlayer() {
   if (state.player.hearts <= 0) {
     state.mode = 'dead';
     overlay.hidden = false;
-    storyLine.textContent = 'Runner offline. The pads are almost sealed—try again.';
+    storyLine.textContent = 'Runner offline. The pads are almost sealed. Try again.';
     $('#btn-play').textContent = 'RETRY';
     hud.hidden = true;
     controls.hidden = true;
@@ -312,36 +309,26 @@ function hurtPlayer() {
 
 function setCheckpoint() {
   const p = state.player;
-  if (p.y < level.killY - 40) {
+  if (p.onGround && p.y < level.killY - 40) {
     state.checkpoint = { x: p.x, y: p.y };
   }
 }
 
-function snapOnPlatform(x, y) {
+function snapOnPlatform(x, platY) {
   const p = state.player;
   if (!p) return;
-  let best = null;
-  let bestDy = Infinity;
-  for (const plat of level.plats) {
-    if (x + p.w < plat.x || x > plat.x + plat.w) continue;
-    const standY = plat.y - p.h;
-    const dy = Math.abs(y - standY);
-    if (dy < bestDy && y <= standY + 40) {
-      bestDy = dy;
-      best = standY;
-    }
-  }
   p.x = x;
-  p.y = best ?? y;
+  p.y = platY - p.h;
   p.vx = 0;
   p.vy = 0;
-  p.onGround = best != null;
+  p.onGround = true;
 }
 
 function physics(dt) {
   const p = state.player;
   const timeScale = state.slowActive ? 0.32 : 1;
   const sdt = dt * timeScale * (HARNESS ? 1.12 : 1);
+  const wasGround = p.onGround;
 
   p.onGround = false;
   if (p.coyote > 0) p.coyote -= sdt;
@@ -351,19 +338,15 @@ function physics(dt) {
   if (intent !== 0) {
     p.vx += intent * RUN_ACCEL * sdt;
     p.facing = intent > 0 ? 1 : -1;
-  } else if (p.onGround) {
+  } else if (wasGround) {
     const sign = Math.sign(p.vx);
     const mag = Math.max(0, Math.abs(p.vx) - FRICTION * sdt);
     p.vx = mag * sign;
   }
   p.vx = Math.max(-RUN_MAX, Math.min(RUN_MAX, p.vx));
 
-  const sk = p.anim === 'jump' ? 'hero-jump' : 'hero-idle';
-  p.w = heroWidthForSprite(sk);
-
-  if (p.jumpBuf > 0 && (p.onGround || p.coyote > 0)) {
+  if (p.jumpBuf > 0 && (wasGround || p.coyote > 0)) {
     p.vy = JUMP_V;
-    p.onGround = false;
     p.coyote = 0;
     p.jumpBuf = 0;
   }
@@ -374,8 +357,8 @@ function physics(dt) {
 
   for (const plat of level.plats) {
     if (p.x + p.w < plat.x || p.x > plat.x + plat.w) continue;
-    const b = playerBox(p);
-    if (b.y + b.h >= plat.y && b.y + b.h <= plat.y + plat.h + 18 && p.vy >= 0) {
+    const feet = p.y + p.h;
+    if (feet >= plat.y && feet <= plat.y + plat.h + 16 && p.vy >= 0) {
       p.y = plat.y - p.h;
       p.vy = 0;
       p.onGround = true;
@@ -385,7 +368,7 @@ function physics(dt) {
 
   for (const spr of level.springs) {
     const b = playerBox(p);
-    if (rectsOverlap(b, { x: spr.x, y: spr.y, w: spr.w, h: spr.h + 16 }) && p.vy >= 0) {
+    if (rectsOverlap(b, { x: spr.x, y: spr.y, w: spr.w, h: spr.h + 10 }) && p.vy >= 0) {
       p.vy = SPRING_V;
       p.onGround = false;
     }
@@ -398,8 +381,8 @@ function physics(dt) {
 
   p.x = Math.max(0, p.x);
 
-  if (Math.abs(p.vx) > 40 && p.onGround) p.anim = 'run';
-  else if (!p.onGround) p.anim = p.fireCd > 0.12 ? 'fire' : 'jump';
+  if (!p.onGround) p.anim = 'jump';
+  else if (Math.abs(p.vx) > 36) p.anim = 'run';
   else p.anim = 'idle';
   p.animT += sdt;
 
@@ -408,8 +391,7 @@ function physics(dt) {
 
   if (!level.recorder.taken) {
     const r = level.recorder;
-    const b = playerBox(p);
-    if (rectsOverlap(b, { x: r.x, y: r.y, w: r.w, h: r.h })) {
+    if (rectsOverlap(playerBox(p), r)) {
       level.recorder.taken = true;
       p.hasRecorder = true;
       setCheckpoint();
@@ -417,8 +399,7 @@ function physics(dt) {
     }
   }
 
-  const lift = level.lift;
-  if (rectsOverlap(playerBox(p), lift) && p.hasRecorder && p.onGround) {
+  if (rectsOverlap(playerBox(p), level.lift) && p.hasRecorder && p.onGround) {
     winLevel();
   }
 
@@ -433,7 +414,7 @@ function winLevel() {
   hud.hidden = true;
   controls.hidden = true;
   storyLine.textContent =
-    'Recorder secured. The lift carries you above the sealed pads—GHOSTLINE lives to run another night.';
+    'Recorder secured. The lift carries you above the sealed pads. GHOSTLINE lives to run another night.';
   $('#btn-play').textContent = 'RUN AGAIN';
 }
 
@@ -451,18 +432,18 @@ function updateEnemies(dt) {
       e.vx = -Math.abs(e.vx);
     }
     const pb = playerBox(state.player);
-    const eb = { x: e.x + 8, y: e.y + 6, w: e.w - 16, h: e.h - 12 };
+    const eb = { x: e.x + 6, y: e.y + 8, w: e.w - 12, h: e.h - 12 };
     if (state.invuln <= 0 && rectsOverlap(pb, eb)) hurtPlayer();
 
     if (e.type === 'shooter') {
       e.shootCd = (e.shootCd || 0) - ts;
       const dx = state.player.x - e.x;
-      if (e.shootCd <= 0 && Math.abs(dx) < 400 && state.player.y < e.y + 36) {
-        e.shootCd = 1.4;
+      if (e.shootCd <= 0 && Math.abs(dx) < 380) {
+        e.shootCd = 1.5;
         state.eBullets.push({
           x: e.x + (dx > 0 ? e.w : 0),
-          y: e.y + 26,
-          vx: dx > 0 ? 260 : -260,
+          y: e.y + e.h * 0.28,
+          vx: dx > 0 ? 240 : -240,
           vy: 0,
           life: 2,
         });
@@ -506,22 +487,24 @@ function updateBullets(dt) {
 function updateHazards(dt) {
   const ts = (state.slowActive ? 0.32 : 1) * dt;
   const pb = playerBox(state.player);
+  for (const saw of level.saws) {
+    saw.t += ts;
+    saw.y = saw.baseY + Math.sin(saw.t * 2.2) * saw.moveY;
+  }
   if (state.invuln <= 0) {
     for (const s of level.spikes) {
       if (rectsOverlap(pb, s)) hurtPlayer();
     }
     for (const saw of level.saws) {
-      saw.t += ts;
-      saw.y += Math.sin(saw.t * 2.4) * saw.moveY * ts * 0.07;
       const dx = pb.x + pb.w / 2 - saw.x;
       const dy = pb.y + pb.h / 2 - saw.y;
-      if (dx * dx + dy * dy < (saw.r + 16) ** 2) hurtPlayer();
+      if (dx * dx + dy * dy < (saw.r + 14) ** 2) hurtPlayer();
     }
   }
 
   for (const c of level.collectibles) {
     if (c.taken) continue;
-    if (rectsOverlap(pb, { x: c.x - 14, y: c.y - 14, w: 28, h: 28 })) {
+    if (rectsOverlap(pb, { x: c.x - 16, y: c.y - 18, w: 32, h: 36 })) {
       c.taken = true;
       state.collect += 1;
       updateHud();
@@ -557,11 +540,11 @@ function updateTimer(dt) {
 
 function fireBullet() {
   const p = state.player;
-  if (!p || p.fireCd > 0) return;
+  if (!p || p.fireCd > 0 || state.mode !== 'play') return;
   p.fireCd = 0.28;
   state.bullets.push({
-    x: p.x + (p.facing > 0 ? p.w - 8 : 0),
-    y: p.y + p.h * 0.42,
+    x: p.x + (p.facing > 0 ? p.w - 4 : 0),
+    y: p.y + p.h * 0.38,
     vx: BULLET_SPEED * p.facing,
     vy: 0,
     life: 1.2,
@@ -569,51 +552,45 @@ function fireBullet() {
 }
 
 function drawParallax(camX) {
-  const layers = [
-    { key: 'parallax-far', sp: 0.07, y: 0, h: LOGIC_PLAY_H },
-    { key: 'parallax-mid', sp: 0.14, y: 0, h: LOGIC_PLAY_H * 0.92 },
-  ];
-  for (const L of layers) {
-    const img = images[L.key];
-    if (!img) continue;
-    const scale = L.h / img.height;
-    const tw = img.width * scale;
-    const off = -((camX * L.sp) % tw);
-    for (let x = off - tw; x < LOGIC_W + tw; x += tw) {
-      ctx.drawImage(img, x, L.y, tw, L.h);
-    }
+  const img = images['city-bg'];
+  if (!img) {
+    ctx.fillStyle = '#071428';
+    ctx.fillRect(0, 0, LOGIC_W, LOGIC_PLAY_H);
+    return;
   }
-  const g = ctx.createLinearGradient(0, LOGIC_PLAY_H * 0.5, 0, LOGIC_PLAY_H);
-  g.addColorStop(0, 'rgba(2,4,12,0)');
-  g.addColorStop(1, 'rgba(2,4,10,0.45)');
-  ctx.fillStyle = g;
-  ctx.fillRect(0, 0, LOGIC_W, LOGIC_PLAY_H);
+  const scale = LOGIC_PLAY_H / img.height;
+  const tw = img.width * scale;
+  const off = -((camX * 0.12) % tw);
+  for (let x = off - tw; x < LOGIC_W + tw; x += tw) {
+    ctx.drawImage(img, x, 0, tw, LOGIC_PLAY_H);
+  }
 }
 
 function drawPlatform(plat) {
-  const h = PLAT_H + 10;
-  const body = ctx.createLinearGradient(0, plat.y, 0, plat.y + h);
-  body.addColorStop(0, '#1a2434');
-  body.addColorStop(0.55, '#121a26');
-  body.addColorStop(1, '#0a1018');
-  ctx.fillStyle = body;
-  ctx.fillRect(plat.x, plat.y, plat.w, h);
-  ctx.strokeStyle = 'rgba(0, 232, 255, 0.9)';
-  ctx.lineWidth = 2;
-  ctx.beginPath();
-  ctx.moveTo(plat.x, plat.y + 1);
-  ctx.lineTo(plat.x + plat.w, plat.y + 1);
-  ctx.stroke();
-  ctx.fillStyle = 'rgba(0, 232, 255, 0.28)';
-  ctx.fillRect(plat.x + 6, plat.y + 6, plat.w - 12, 3);
-  if (plat.w < 520) {
-    ctx.strokeStyle = 'rgba(0, 180, 210, 0.14)';
-    for (let x = plat.x + 22; x < plat.x + plat.w - 10; x += 64) {
-      ctx.beginPath();
-      ctx.moveTo(x, plat.y + 8);
-      ctx.lineTo(x, plat.y + h - 4);
-      ctx.stroke();
-    }
+  const img = images.platform;
+  if (!img) return;
+  const scale = PLAT_H / img.height;
+  const capSrc = 108;
+  const capW = capSrc * scale;
+  const y = plat.y;
+  if (plat.w <= capW * 2 + 12) {
+    const srcW = Math.min(img.width, plat.w / scale);
+    const sx = Math.max(0, (img.width - srcW) / 2);
+    ctx.drawImage(img, sx, 0, srcW, img.height, plat.x, y, plat.w, PLAT_H);
+    return;
+  }
+  ctx.drawImage(img, 0, 0, capSrc, img.height, plat.x, y, capW, PLAT_H);
+  ctx.drawImage(img, img.width - capSrc, 0, capSrc, img.height, plat.x + plat.w - capW, y, capW, PLAT_H);
+  const midSrcX = capSrc;
+  const midSrcW = img.width - capSrc * 2;
+  const midDestW = midSrcW * scale;
+  let x = plat.x + capW;
+  const end = plat.x + plat.w - capW;
+  while (x < end - 0.4) {
+    const dw = Math.min(midDestW, end - x);
+    const sw = dw / scale;
+    ctx.drawImage(img, midSrcX, 0, sw, img.height, x, y, dw + 0.4, PLAT_H);
+    x += dw;
   }
 }
 
@@ -631,85 +608,90 @@ function drawSprite(key, x, y, w, h, flip) {
   ctx.restore();
 }
 
+function heroSpriteKey(anim) {
+  if (anim === 'jump') return 'hero-jump';
+  if (anim === 'run') return 'hero-run';
+  return 'hero-idle';
+}
+
+function drawHero(p) {
+  const key = heroSpriteKey(p.anim);
+  const img = images[key];
+  if (!img) return;
+  const h = HERO_H;
+  const w = (img.width / img.height) * h;
+  const x = p.x + p.w / 2 - w / 2;
+  const y = p.y + p.h - h + (p.onGround ? FOOT_SINK : 0);
+  if (state.invuln > 0 && Math.sin(state.invuln * 40) > 0) ctx.globalAlpha = 0.55;
+  drawSprite(key, x, y, w, h, p.facing < 0);
+  ctx.globalAlpha = 1;
+  if (p.hasRecorder) {
+    drawSprite('recorder-case', p.x + p.w * 0.5 - 14, p.y - 8, 28, 25, false);
+  }
+  if (p.fireCd > 0.14) {
+    ctx.fillStyle = 'rgba(0, 240, 255, 0.9)';
+    const mx = p.facing > 0 ? x + w - 6 : x - 10;
+    ctx.fillRect(mx, y + h * 0.38, 12 * p.facing, 3);
+  }
+}
+
 function render() {
   if (!assetsReady) return;
   const p = state.player;
-  const maxCam = Math.max(0, level.lift.x + level.lift.w - LOGIC_W * 0.55);
+  const maxCam = Math.max(0, level.worldW - LOGIC_W);
   const camX =
-    state.mode === 'play' || state.mode === 'win'
-      ? Math.min(maxCam, Math.max(0, (p?.x || 0) - LOGIC_W * 0.3))
+    state.mode === 'play' || state.mode === 'win' || state.mode === 'dead'
+      ? Math.min(maxCam, Math.max(0, (p?.x || 0) - LOGIC_W * 0.28))
       : 0;
   state.cameraX = camX;
 
   ctx.save();
   ctx.clearRect(0, 0, LOGIC_W, LOGIC_PLAY_H);
-
   drawParallax(camX);
+
   ctx.save();
   ctx.translate(-camX, 0);
 
   for (const plat of level.plats) drawPlatform(plat);
 
   for (const spr of level.springs) {
-    drawSprite('spring', spr.x - 14, spr.y - 6, spr.w + 28, 38, false);
+    drawSprite('spring', spr.x, spr.y, spr.w, spr.h, false);
   }
   for (const s of level.spikes) {
-    drawSprite('spikes', s.x, s.y - 16, s.w, s.h + 16, false);
+    drawSprite('spikes', s.x, s.y, s.w, s.h, false);
   }
   for (const saw of level.saws) {
     ctx.save();
     ctx.translate(saw.x, saw.y);
-    ctx.rotate(saw.t * 4);
+    ctx.rotate(saw.t * 3.4);
     drawSprite('saw', -saw.r, -saw.r, saw.r * 2, saw.r * 2, false);
     ctx.restore();
   }
 
   if (!level.recorder.taken) {
     const r = level.recorder;
-    drawSprite('recorder-case', r.x - 10, r.y - 10, r.w + 20, r.h + 20, false);
+    drawSprite('recorder-case', r.x, r.y, r.w, r.h, false);
   }
 
   for (const c of level.collectibles) {
     if (c.taken) continue;
-    drawSprite('collectible-hex', c.x - 14, c.y - 14, 28, 28, false);
+    drawSprite('collectible-hex', c.x - 14, c.y - 18, 28, 34, false);
   }
 
   const lift = level.lift;
-  drawSprite('lift-door', lift.x - 36, lift.y - 24, lift.w + 72, lift.h + 48, false);
+  drawSprite('lift-door', lift.x, lift.y, lift.w, lift.h, false);
 
   for (const e of level.enemies) {
     if (e.alive === false) continue;
-    ctx.save();
-    ctx.filter = 'brightness(0.42) saturate(0.2) contrast(1.15)';
-    drawSprite('hero-idle', e.x, e.y, e.w, e.h, e.vx < 0);
-    ctx.restore();
-    ctx.fillStyle = '#ff2a44';
-    ctx.beginPath();
-    ctx.arc(e.x + e.w * (e.vx < 0 ? 0.38 : 0.62), e.y + e.h * 0.26, 5, 0, Math.PI * 2);
-    ctx.fill();
-    if (e.type === 'shooter') {
-      ctx.fillStyle = 'rgba(255,60,40,0.9)';
-      const mx = e.vx < 0 ? e.x - 6 : e.x + e.w;
-      ctx.fillRect(mx, e.y + e.h * 0.38, e.vx < 0 ? -16 : 16, 4);
-    }
+    const img = images.enemy;
+    const h = e.h;
+    const w = img ? (img.width / img.height) * h : e.w;
+    const x = e.x + e.w / 2 - w / 2;
+    // Source art faces left; flip when moving right.
+    drawSprite('enemy', x, e.y + FOOT_SINK, w, h, e.vx > 0);
   }
 
-  if (p) {
-    const bob = p.anim === 'run' ? Math.sin(p.animT * 14) * 1.5 : 0;
-    const sk = p.anim === 'jump' ? 'hero-jump' : p.anim === 'fire' ? 'hero-fire' : 'hero-idle';
-    const flip = p.facing < 0;
-    if (state.invuln > 0 && Math.sin(state.invuln * 40) > 0) ctx.globalAlpha = 0.55;
-    drawSprite(sk, p.x, p.y + bob, p.w, p.h, flip);
-    ctx.globalAlpha = 1;
-    if (p.hasRecorder) {
-      drawSprite('recorder-case', p.x + p.w * 0.15, p.y - 16, 24, 24, false);
-    }
-    if (p.fireCd > 0.12) {
-      ctx.fillStyle = 'rgba(0,240,255,0.85)';
-      const mx = p.facing > 0 ? p.x + p.w - 4 : p.x - 14;
-      ctx.fillRect(mx, p.y + p.h * 0.4, 14 * p.facing, 4);
-    }
-  }
+  if (p) drawHero(p);
 
   ctx.fillStyle = '#00e8ff';
   for (const b of state.bullets) ctx.fillRect(b.x, b.y, 12, 3);
@@ -746,6 +728,10 @@ function loop(t) {
     updateHazards(dt);
     updateSlow(dt);
     updateTimer(dt);
+  } else if (state.mode === 'play' && state.frozen) {
+    for (const saw of level.saws) {
+      saw.y = saw.baseY + Math.sin(saw.t * 2.2) * saw.moveY;
+    }
   }
   render();
   requestAnimationFrame(loop);
@@ -759,7 +745,7 @@ function bindInput() {
     if (!state.player) return;
     const rect = runPad.getBoundingClientRect();
     const rel = (clientX - rect.left) / rect.width;
-    const dead = 0.2;
+    const dead = 0.18;
     if (rel < 0.5 - dead) state.player.runIntent = -1;
     else if (rel > 0.5 + dead) state.player.runIntent = 1;
     else state.player.runIntent = 0;
@@ -811,10 +797,10 @@ function bindInput() {
 
   $('#btn-jump').addEventListener('touchstart', (e) => {
     e.preventDefault();
-    if (state.player) state.player.jumpBuf = 0.14;
+    if (state.player) state.player.jumpBuf = 0.16;
   });
   $('#btn-jump').addEventListener('click', () => {
-    if (state.player) state.player.jumpBuf = 0.14;
+    if (state.player) state.player.jumpBuf = 0.16;
   });
 
   $('#btn-fire').addEventListener('touchstart', (e) => {
@@ -844,7 +830,7 @@ function bindInput() {
     if (!state.player || state.mode !== 'play') return;
     if (e.code === 'ArrowLeft' || e.code === 'KeyA') state.player.runIntent = -1;
     if (e.code === 'ArrowRight' || e.code === 'KeyD') state.player.runIntent = 1;
-    if (e.code === 'Space' || e.code === 'ArrowUp') state.player.jumpBuf = 0.14;
+    if (e.code === 'Space' || e.code === 'ArrowUp') state.player.jumpBuf = 0.16;
     if (e.code === 'KeyJ') fireBullet();
     if (e.code === 'KeyK') state.slowHold = true;
   });
@@ -863,12 +849,18 @@ window.__GHOSTLINE_RUNNER__ = {
     hearts: state.player?.hearts,
     x: state.player?.x,
     y: state.player?.y,
+    h: state.player?.h,
     hasRecorder: state.player?.hasRecorder,
     complete: state.complete,
     slowActive: state.slowActive,
     bullets: state.bullets.length,
     timeLeft: state.timeLeft,
     frozen: state.frozen,
+    anim: state.player?.anim,
+    cameraX: state.cameraX,
+    playH: LOGIC_PLAY_H,
+    heroH: HERO_H,
+    assetsReady,
   }),
   harnessFreeze(on = true) {
     state.frozen = on;
@@ -887,19 +879,10 @@ window.__GHOSTLINE_RUNNER__ = {
     controls.hidden = false;
     state.player.hearts = 3;
     state.invuln = 99;
-    const poses = {
-      opening: { x: 240, platY: FLOOR_Y },
-      climb: { x: 3820, platY: FLOOR_Y - 48 * 3 },
-      recorder: { x: 4500, platY: FLOOR_Y - 48 * 4 },
-      lift: { x: 8660, platY: FLOOR_Y },
-    };
-    const cfg = poses[pose] || poses.opening;
-    state.player.x = cfg.x;
-    state.player.y = cfg.platY - state.player.h;
-    state.player.vx = 0;
-    state.player.vy = 0;
-    state.player.onGround = true;
-    state.player.anim = pose === 'opening' ? 'run' : 'idle';
+    const cfg = level.poses[pose] || level.poses.opening;
+    snapOnPlatform(cfg.x, cfg.platY);
+    state.player.anim = cfg.anim;
+    state.player.facing = 1;
     level.recorder.taken = false;
     state.player.hasRecorder = false;
     if (pose === 'lift') {
@@ -909,7 +892,7 @@ window.__GHOSTLINE_RUNNER__ = {
     updateHud();
   },
   setPlayerPos(x, y) {
-    snapOnPlatform(x, y);
+    snapOnPlatform(x, y + (state.player?.h || HERO_H));
   },
 };
 
@@ -920,7 +903,6 @@ async function init() {
   state.player = makePlayer();
   try {
     await loadAssets();
-    state.player.w = heroWidthForSprite('hero-idle');
   } catch (e) {
     console.error(e);
   }
