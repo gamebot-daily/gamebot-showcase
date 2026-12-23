@@ -62,10 +62,11 @@ jobs:
           echo "After Pages deploy is enabled, open:" >> "$GITHUB_STEP_SUMMARY"
           echo "https://gamebot-daily.github.io/gamebot-showcase/previews/${SAFE}/" >> "$GITHUB_STEP_SUMMARY"
 
+  # Run manually after Settings → Pages → Source: GitHub Actions is enabled.
   publish:
+    if: github.event_name == 'workflow_dispatch'
     needs: build
     runs-on: ubuntu-latest
-    continue-on-error: true
     environment:
       name: github-pages
       url: ${{ steps.deploy.outputs.page_url }}
