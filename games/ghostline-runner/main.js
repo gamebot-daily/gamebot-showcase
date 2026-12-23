@@ -2,14 +2,19 @@
  * GHOSTLINE — Pad Run (2D side-scroller prototype)
  */
 const LOGIC_W = 844;
-const LOGIC_H = 390;
-const GRAVITY = 2100;
-const RUN_ACCEL = 2400;
-const RUN_MAX = 340;
-const FRICTION = 1800;
-const JUMP_V = -640;
-const SPRING_V = -920;
-const BULLET_SPEED = 520;
+const LOGIC_PLAY_H = 312;
+const CONTROL_H = 78;
+const HERO_H = 86;
+const PLAT_H = 34;
+const FLOOR_Y = 268;
+
+const GRAVITY = 2050;
+const RUN_ACCEL = 2300;
+const RUN_MAX = 330;
+const FRICTION = 1750;
+const JUMP_V = -610;
+const SPRING_V = -880;
+const BULLET_SPEED = 500;
 const HARNESS =
   new URLSearchParams(location.search).has('harness') ||
   localStorage.getItem('gr_harness') === '1';
@@ -17,6 +22,7 @@ const HARNESS =
 const $ = (sel) => document.querySelector(sel);
 
 const canvas = $('#game');
+const playfield = $('#playfield');
 const ctx = canvas.getContext('2d');
 const hud = $('#hud');
 const controls = $('#controls');
@@ -33,17 +39,14 @@ const ASSETS = {
   'hero-run': 'assets/sprites/hero-run.png',
   'hero-jump': 'assets/sprites/hero-jump.png',
   'hero-fire': 'assets/sprites/hero-fire.png',
-  'enemy-shooter': 'assets/sprites/enemy-shooter.png',
   saw: 'assets/sprites/saw.png',
   spikes: 'assets/sprites/spikes.png',
   spring: 'assets/sprites/spring.png',
   'recorder-case': 'assets/sprites/recorder-case.png',
   'collectible-hex': 'assets/sprites/collectible-hex.png',
   'lift-door': 'assets/sprites/lift-door.png',
-  'platform-tile': 'assets/sprites/platform-tile.png',
   'parallax-far': 'assets/parallax-far.jpg',
   'parallax-mid': 'assets/parallax-mid.jpg',
-  'parallax-near': 'assets/parallax-near.jpg',
 };
 
 const images = {};
@@ -68,84 +71,86 @@ async function loadAssets() {
 
 function buildLevel() {
   const plats = [];
-  const addPlat = (x, y, w) => plats.push({ x, y, w, h: 48 });
+  const addPlat = (x, y, w) => plats.push({ x, y, w, h: PLAT_H });
   const spikes = [];
   const saws = [];
   const springs = [];
   const collectibles = [];
   const enemies = [];
+  const groundY = FLOOR_Y;
 
-  const groundY = 298;
   addPlat(0, groundY, 900);
   addPlat(1080, groundY, 520);
-  spikes.push({ x: 920, y: groundY + 8, w: 140, h: 40 });
+  spikes.push({ x: 920, y: groundY + 6, w: 140, h: 32 });
   addPlat(1680, groundY, 380);
-  springs.push({ x: 1920, y: groundY - 36, w: 96, h: 36 });
-  addPlat(2100, groundY - 120, 300);
+  springs.push({ x: 1918, y: groundY - 32, w: 88, h: 32 });
+  addPlat(2100, groundY - 96, 300);
   addPlat(2480, groundY, 640);
 
   enemies.push({
     id: 'g1',
     x: 2680,
-    y: groundY - 78,
-    w: 72,
-    h: 78,
+    y: groundY - 92,
+    w: 70,
+    h: 92,
     type: 'patrol',
     minX: 2520,
     maxX: 2920,
     hp: 2,
-    vx: 80,
+    vx: 75,
     alive: true,
   });
 
+  const step = 44;
   addPlat(3220, groundY, 400);
-  addPlat(3380, groundY - 88, 280);
-  addPlat(3580, groundY - 168, 260);
-  addPlat(3780, groundY - 248, 260);
-  addPlat(3980, groundY - 328, 300);
-  saws.push({ x: 3460, y: groundY - 40, r: 36, vy: 0, moveY: 50, t: 0 });
-  spikes.push({ x: 3280, y: groundY + 8, w: 120, h: 40 });
+  addPlat(3380, groundY - step, 280);
+  addPlat(3580, groundY - step * 2, 260);
+  addPlat(3780, groundY - step * 3, 260);
+  addPlat(3980, groundY - step * 4, 300);
+  saws.push({ x: 3460, y: groundY - 36, r: 30, moveY: 40, t: 0 });
+  spikes.push({ x: 3280, y: groundY + 6, w: 120, h: 32 });
 
-  addPlat(4320, groundY - 328, 520);
-  addPlat(4720, groundY - 248, 400);
-  addPlat(5080, groundY - 168, 360);
-  addPlat(5400, groundY - 88, 300);
+  addPlat(4320, groundY - step * 4, 520);
+  addPlat(4720, groundY - step * 3, 400);
+  addPlat(5080, groundY - step * 2, 360);
+  addPlat(5400, groundY - step, 300);
   addPlat(5680, groundY, 500);
 
-  const recorder = { x: 4540, y: groundY - 328 - 52, w: 48, h: 48, taken: false };
+  const topY = groundY - step * 4;
+  const recorder = { x: 4510, y: topY - 40, w: 44, h: 40, taken: false };
 
   collectibles.push(
-    { x: 420, y: groundY - 64, taken: false },
-    { x: 1240, y: groundY - 70, taken: false },
-    { x: 2180, y: groundY - 168, taken: false },
-    { x: 3620, y: groundY - 210, taken: false },
-    { x: 4020, y: groundY - 380, taken: false },
-    { x: 5200, y: groundY - 220, taken: false },
-    { x: 6100, y: groundY - 70, taken: false },
+    { x: 420, y: groundY - 52, taken: false },
+    { x: 1240, y: groundY - 56, taken: false },
+    { x: 2180, y: groundY - 132, taken: false },
+    { x: 3620, y: groundY - 158, taken: false },
+    { x: 4020, y: groundY - 268, taken: false },
+    { x: 5200, y: groundY - 168, taken: false },
+    { x: 6100, y: groundY - 56, taken: false },
   );
 
   addPlat(6280, groundY, 800);
   enemies.push({
     id: 'g2',
     x: 6680,
-    y: groundY - 140,
-    w: 80,
-    h: 82,
+    y: groundY - 160,
+    w: 72,
+    h: 94,
     type: 'shooter',
     minX: 6520,
     maxX: 6920,
     hp: 3,
-    vx: 55,
+    vx: 50,
     shootCd: 0,
     alive: true,
   });
-  saws.push({ x: 6420, y: groundY - 60, r: 34, vy: 0, moveY: 44, t: 1.2 });
+  saws.push({ x: 6420, y: groundY - 50, r: 28, moveY: 36, t: 1.1 });
 
   addPlat(7180, groundY, 420);
-  addPlat(7520, groundY - 100, 360);
+  addPlat(7520, groundY - 88, 360);
   addPlat(7820, groundY, 1400);
 
-  const lift = { x: 8620, y: groundY - 170, w: 120, h: 170 };
+  const lift = { x: 8620, y: groundY - 154, w: 110, h: 154 };
 
   return {
     plats,
@@ -156,8 +161,8 @@ function buildLevel() {
     enemies,
     recorder,
     lift,
-    killY: LOGIC_H + 80,
-    worldW: 9000,
+    killY: LOGIC_PLAY_H + 60,
+    worldW: 9200,
   };
 }
 
@@ -169,6 +174,7 @@ const state = {
   slowMeter: 1,
   slowHold: false,
   slowActive: false,
+  frozen: false,
   cameraX: 0,
   collect: 0,
   player: null,
@@ -176,17 +182,23 @@ const state = {
   eBullets: [],
   hitFlash: 0,
   invuln: 0,
-  storyAtLift: false,
   complete: false,
-  checkpoint: { x: 120, y: 220 },
+  checkpoint: { x: 120, y: FLOOR_Y - HERO_H },
 };
 
+function heroWidthForSprite(key) {
+  const img = images[key];
+  if (!img) return HERO_H * 0.72;
+  return (img.width / img.height) * HERO_H;
+}
+
 function makePlayer() {
+  const w = heroWidthForSprite('hero-idle');
   return {
     x: 140,
-    y: level.plats[0].y - 86,
-    w: 64,
-    h: 86,
+    y: FLOOR_Y - HERO_H,
+    w,
+    h: HERO_H,
     vx: 0,
     vy: 0,
     onGround: false,
@@ -203,11 +215,10 @@ function makePlayer() {
 }
 
 function resize() {
-  const stage = canvas.parentElement;
-  const rect = stage.getBoundingClientRect();
-  const scale = Math.min(rect.width / LOGIC_W, rect.height / LOGIC_H);
+  const rect = playfield.getBoundingClientRect();
+  const scale = Math.min(rect.width / LOGIC_W, rect.height / LOGIC_PLAY_H);
   const cssW = LOGIC_W * scale;
-  const cssH = LOGIC_H * scale;
+  const cssH = LOGIC_PLAY_H * scale;
   canvas.style.width = `${cssW}px`;
   canvas.style.height = `${cssH}px`;
   const dpr = Math.min(window.devicePixelRatio || 1, 2);
@@ -223,6 +234,7 @@ function fmtTime(s) {
 }
 
 function updateHud() {
+  if (!state.player) return;
   heartsEl.innerHTML = '';
   for (let i = 0; i < 3; i++) {
     const h = document.createElement('span');
@@ -232,11 +244,7 @@ function updateHud() {
   timerEl.textContent = fmtTime(state.timeLeft);
   collectEl.textContent = String(state.collect);
   slowFillEl.style.transform = `scaleX(${state.slowMeter})`;
-  if (!state.player.hasRecorder) {
-    objectiveEl.textContent = 'Find flight recorder';
-  } else {
-    objectiveEl.textContent = 'Carry recorder to lift';
-  }
+  objectiveEl.textContent = state.player.hasRecorder ? 'Carry recorder to lift' : 'Find flight recorder';
 }
 
 function startRun() {
@@ -247,7 +255,7 @@ function startRun() {
   state.bullets = [];
   state.eBullets = [];
   state.complete = false;
-  state.storyAtLift = false;
+  state.frozen = false;
   state.player = makePlayer();
   state.checkpoint = { x: state.player.x, y: state.player.y };
   level.recorder.taken = false;
@@ -271,7 +279,7 @@ function rectsOverlap(a, b) {
 }
 
 function playerBox(p) {
-  return { x: p.x + 8, y: p.y + 4, w: p.w - 16, h: p.h - 6 };
+  return { x: p.x + 10, y: p.y + 6, w: p.w - 20, h: p.h - 10 };
 }
 
 function respawn() {
@@ -280,12 +288,12 @@ function respawn() {
   p.y = state.checkpoint.y;
   p.vx = 0;
   p.vy = 0;
-  p.invuln = 1.2;
+  state.invuln = 1.2;
   state.hitFlash = 0.35;
 }
 
 function hurtPlayer() {
-  if (state.invuln > 0 || state.mode !== 'play') return;
+  if (state.invuln > 0 || state.mode !== 'play' || state.frozen) return;
   state.player.hearts -= 1;
   state.invuln = 1.4;
   state.hitFlash = 0.4;
@@ -309,10 +317,31 @@ function setCheckpoint() {
   }
 }
 
+function snapOnPlatform(x, y) {
+  const p = state.player;
+  if (!p) return;
+  let best = null;
+  let bestDy = Infinity;
+  for (const plat of level.plats) {
+    if (x + p.w < plat.x || x > plat.x + plat.w) continue;
+    const standY = plat.y - p.h;
+    const dy = Math.abs(y - standY);
+    if (dy < bestDy && y <= standY + 40) {
+      bestDy = dy;
+      best = standY;
+    }
+  }
+  p.x = x;
+  p.y = best ?? y;
+  p.vx = 0;
+  p.vy = 0;
+  p.onGround = best != null;
+}
+
 function physics(dt) {
   const p = state.player;
   const timeScale = state.slowActive ? 0.32 : 1;
-  const sdt = dt * timeScale * (HARNESS ? 1.15 : 1);
+  const sdt = dt * timeScale * (HARNESS ? 1.12 : 1);
 
   p.onGround = false;
   if (p.coyote > 0) p.coyote -= sdt;
@@ -329,6 +358,9 @@ function physics(dt) {
   }
   p.vx = Math.max(-RUN_MAX, Math.min(RUN_MAX, p.vx));
 
+  const sk = p.anim === 'jump' ? 'hero-jump' : 'hero-idle';
+  p.w = heroWidthForSprite(sk);
+
   if (p.jumpBuf > 0 && (p.onGround || p.coyote > 0)) {
     p.vy = JUMP_V;
     p.onGround = false;
@@ -343,7 +375,7 @@ function physics(dt) {
   for (const plat of level.plats) {
     if (p.x + p.w < plat.x || p.x > plat.x + plat.w) continue;
     const b = playerBox(p);
-    if (b.y + b.h >= plat.y && b.y + b.h <= plat.y + plat.h + 22 && p.vy >= 0) {
+    if (b.y + b.h >= plat.y && b.y + b.h <= plat.y + plat.h + 18 && p.vy >= 0) {
       p.y = plat.y - p.h;
       p.vy = 0;
       p.onGround = true;
@@ -353,7 +385,7 @@ function physics(dt) {
 
   for (const spr of level.springs) {
     const b = playerBox(p);
-    if (rectsOverlap(b, { x: spr.x, y: spr.y, w: spr.w, h: spr.h + 20 }) && p.vy >= 0) {
+    if (rectsOverlap(b, { x: spr.x, y: spr.y, w: spr.w, h: spr.h + 16 }) && p.vy >= 0) {
       p.vy = SPRING_V;
       p.onGround = false;
     }
@@ -386,8 +418,7 @@ function physics(dt) {
   }
 
   const lift = level.lift;
-  const atLift = rectsOverlap(playerBox(p), lift);
-  if (atLift && p.hasRecorder && p.onGround) {
+  if (rectsOverlap(playerBox(p), lift) && p.hasRecorder && p.onGround) {
     winLevel();
   }
 
@@ -420,18 +451,18 @@ function updateEnemies(dt) {
       e.vx = -Math.abs(e.vx);
     }
     const pb = playerBox(state.player);
-    const eb = { x: e.x + 6, y: e.y + 4, w: e.w - 12, h: e.h - 8 };
+    const eb = { x: e.x + 8, y: e.y + 6, w: e.w - 16, h: e.h - 12 };
     if (state.invuln <= 0 && rectsOverlap(pb, eb)) hurtPlayer();
 
     if (e.type === 'shooter') {
       e.shootCd = (e.shootCd || 0) - ts;
       const dx = state.player.x - e.x;
-      if (e.shootCd <= 0 && Math.abs(dx) < 420 && state.player.y < e.y + 40) {
-        e.shootCd = 1.35;
+      if (e.shootCd <= 0 && Math.abs(dx) < 400 && state.player.y < e.y + 36) {
+        e.shootCd = 1.4;
         state.eBullets.push({
           x: e.x + (dx > 0 ? e.w : 0),
-          y: e.y + 28,
-          vx: dx > 0 ? 280 : -280,
+          y: e.y + 26,
+          vx: dx > 0 ? 260 : -260,
           vy: 0,
           life: 2,
         });
@@ -444,10 +475,11 @@ function updateBullets(dt) {
   const ts = (state.slowActive ? 0.32 : 1) * dt;
   for (const b of state.bullets) {
     b.x += b.vx * ts;
-    b.y += b.vy * ts;
     b.life -= dt;
   }
-  state.bullets = state.bullets.filter((b) => b.life > 0 && b.x > state.cameraX - 40 && b.x < state.cameraX + LOGIC_W + 40);
+  state.bullets = state.bullets.filter(
+    (b) => b.life > 0 && b.x > state.cameraX - 40 && b.x < state.cameraX + LOGIC_W + 40,
+  );
 
   for (const b of state.eBullets) {
     b.x += b.vx * ts;
@@ -480,18 +512,16 @@ function updateHazards(dt) {
     }
     for (const saw of level.saws) {
       saw.t += ts;
-      saw.y += Math.sin(saw.t * 2.4) * saw.moveY * ts * 0.08;
-      const cx = saw.x;
-      const cy = saw.y;
-      const dx = pb.x + pb.w / 2 - cx;
-      const dy = pb.y + pb.h / 2 - cy;
-      if (dx * dx + dy * dy < (saw.r + 18) ** 2) hurtPlayer();
+      saw.y += Math.sin(saw.t * 2.4) * saw.moveY * ts * 0.07;
+      const dx = pb.x + pb.w / 2 - saw.x;
+      const dy = pb.y + pb.h / 2 - saw.y;
+      if (dx * dx + dy * dy < (saw.r + 16) ** 2) hurtPlayer();
     }
   }
 
   for (const c of level.collectibles) {
     if (c.taken) continue;
-    if (rectsOverlap(pb, { x: c.x - 16, y: c.y - 16, w: 32, h: 32 })) {
+    if (rectsOverlap(pb, { x: c.x - 14, y: c.y - 14, w: 28, h: 28 })) {
       c.taken = true;
       state.collect += 1;
       updateHud();
@@ -502,17 +532,15 @@ function updateHazards(dt) {
 function updateSlow(dt) {
   if (state.slowHold && state.slowMeter > 0.02) {
     state.slowActive = true;
-    const drain = dt / 2.2;
-    state.slowMeter = Math.max(0, state.slowMeter - drain);
+    state.slowMeter = Math.max(0, state.slowMeter - dt / 2.2);
   } else {
     state.slowActive = false;
-    if (!state.slowHold) {
-      state.slowMeter = Math.min(1, state.slowMeter + dt * 0.22);
-    }
+    if (!state.slowHold) state.slowMeter = Math.min(1, state.slowMeter + dt * 0.22);
   }
 }
 
 function updateTimer(dt) {
+  if (state.frozen) return;
   const rate = state.slowActive ? 0.35 : 1;
   state.timeLeft -= dt * rate;
   if (state.timeLeft <= 0) {
@@ -529,11 +557,11 @@ function updateTimer(dt) {
 
 function fireBullet() {
   const p = state.player;
-  if (p.fireCd > 0) return;
+  if (!p || p.fireCd > 0) return;
   p.fireCd = 0.28;
   state.bullets.push({
     x: p.x + (p.facing > 0 ? p.w - 8 : 0),
-    y: p.y + 34,
+    y: p.y + p.h * 0.42,
     vx: BULLET_SPEED * p.facing,
     vy: 0,
     life: 1.2,
@@ -542,40 +570,48 @@ function fireBullet() {
 
 function drawParallax(camX) {
   const layers = [
-    { key: 'parallax-far', sp: 0.08, y: 0, h: LOGIC_H * 0.75 },
-    { key: 'parallax-mid', sp: 0.18, y: LOGIC_H * 0.12, h: LOGIC_H * 0.88 },
-    { key: 'parallax-near', sp: 0.32, y: LOGIC_H * 0.28, h: LOGIC_H },
+    { key: 'parallax-far', sp: 0.07, y: 0, h: LOGIC_PLAY_H },
+    { key: 'parallax-mid', sp: 0.14, y: 0, h: LOGIC_PLAY_H * 0.92 },
   ];
   for (const L of layers) {
     const img = images[L.key];
     if (!img) continue;
-    const iw = img.width;
     const scale = L.h / img.height;
-    const tw = iw * scale;
+    const tw = img.width * scale;
     const off = -((camX * L.sp) % tw);
     for (let x = off - tw; x < LOGIC_W + tw; x += tw) {
       ctx.drawImage(img, x, L.y, tw, L.h);
     }
   }
-  const g = ctx.createLinearGradient(0, 0, 0, LOGIC_H);
-  g.addColorStop(0, 'rgba(5,12,28,0.35)');
-  g.addColorStop(1, 'rgba(2,4,12,0.65)');
+  const g = ctx.createLinearGradient(0, LOGIC_PLAY_H * 0.5, 0, LOGIC_PLAY_H);
+  g.addColorStop(0, 'rgba(2,4,12,0)');
+  g.addColorStop(1, 'rgba(2,4,10,0.45)');
   ctx.fillStyle = g;
-  ctx.fillRect(0, 0, LOGIC_W, LOGIC_H);
+  ctx.fillRect(0, 0, LOGIC_W, LOGIC_PLAY_H);
 }
 
 function drawPlatform(plat) {
-  const tile = images['platform-tile'];
-  const th = 48;
-  const tw = tile ? tile.width * (th / tile.height) : 96;
-  for (let x = plat.x; x < plat.x + plat.w; x += tw * 0.92) {
-    const w = Math.min(tw, plat.x + plat.w - x);
-    if (tile) {
-      ctx.drawImage(tile, x, plat.y, w, th);
-    } else {
-      ctx.fillStyle = '#1a2438';
-      ctx.fillRect(x, plat.y, w, th);
-    }
+  const h = PLAT_H + 10;
+  const body = ctx.createLinearGradient(0, plat.y, 0, plat.y + h);
+  body.addColorStop(0, '#1a2434');
+  body.addColorStop(0.55, '#121a26');
+  body.addColorStop(1, '#0a1018');
+  ctx.fillStyle = body;
+  ctx.fillRect(plat.x, plat.y, plat.w, h);
+  ctx.strokeStyle = 'rgba(0, 232, 255, 0.9)';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(plat.x, plat.y + 1);
+  ctx.lineTo(plat.x + plat.w, plat.y + 1);
+  ctx.stroke();
+  ctx.fillStyle = 'rgba(0, 232, 255, 0.28)';
+  ctx.fillRect(plat.x + 6, plat.y + 6, plat.w - 12, 3);
+  ctx.strokeStyle = 'rgba(0, 180, 210, 0.18)';
+  for (let x = plat.x + 18; x < plat.x + plat.w; x += 42) {
+    ctx.beginPath();
+    ctx.moveTo(x, plat.y + 8);
+    ctx.lineTo(x, plat.y + h - 2);
+    ctx.stroke();
   }
 }
 
@@ -599,12 +635,12 @@ function render() {
   const maxCam = Math.max(0, level.lift.x + level.lift.w - LOGIC_W * 0.55);
   const camX =
     state.mode === 'play' || state.mode === 'win'
-      ? Math.min(maxCam, Math.max(0, (p?.x || 0) - LOGIC_W * 0.32))
+      ? Math.min(maxCam, Math.max(0, (p?.x || 0) - LOGIC_W * 0.3))
       : 0;
   state.cameraX = camX;
 
   ctx.save();
-  ctx.clearRect(0, 0, LOGIC_W, LOGIC_H);
+  ctx.clearRect(0, 0, LOGIC_W, LOGIC_PLAY_H);
 
   drawParallax(camX);
   ctx.save();
@@ -613,10 +649,10 @@ function render() {
   for (const plat of level.plats) drawPlatform(plat);
 
   for (const spr of level.springs) {
-    drawSprite('spring', spr.x - 18, spr.y - 8, spr.w + 36, spr.h + 44, false);
+    drawSprite('spring', spr.x - 14, spr.y - 6, spr.w + 28, 38, false);
   }
   for (const s of level.spikes) {
-    drawSprite('spikes', s.x, s.y - 20, s.w, s.h + 20, false);
+    drawSprite('spikes', s.x, s.y - 16, s.w, s.h + 16, false);
   }
   for (const saw of level.saws) {
     ctx.save();
@@ -628,51 +664,57 @@ function render() {
 
   if (!level.recorder.taken) {
     const r = level.recorder;
-    drawSprite('recorder-case', r.x - 12, r.y - 12, r.w + 24, r.h + 24, false);
+    drawSprite('recorder-case', r.x - 10, r.y - 10, r.w + 20, r.h + 20, false);
   }
 
   for (const c of level.collectibles) {
     if (c.taken) continue;
-    drawSprite('collectible-hex', c.x - 20, c.y - 20, 40, 40, false);
+    drawSprite('collectible-hex', c.x - 14, c.y - 14, 28, 28, false);
   }
 
   const lift = level.lift;
-  drawSprite('lift-door', lift.x - 40, lift.y - 30, lift.w + 80, lift.h + 60, false);
+  drawSprite('lift-door', lift.x - 36, lift.y - 24, lift.w + 72, lift.h + 48, false);
 
   for (const e of level.enemies) {
     if (e.alive === false) continue;
-    const flip = e.vx < 0;
-    drawSprite('enemy-shooter', e.x, e.y, e.w, e.h, flip);
+    ctx.save();
+    ctx.filter = 'brightness(0.42) saturate(0.2) contrast(1.15)';
+    drawSprite('hero-idle', e.x, e.y, e.w, e.h, e.vx < 0);
+    ctx.restore();
+    ctx.fillStyle = '#ff2a44';
+    ctx.beginPath();
+    ctx.arc(e.x + e.w * (e.vx < 0 ? 0.38 : 0.62), e.y + e.h * 0.26, 5, 0, Math.PI * 2);
+    ctx.fill();
+    if (e.type === 'shooter') {
+      ctx.fillStyle = 'rgba(255,60,40,0.9)';
+      const mx = e.vx < 0 ? e.x - 6 : e.x + e.w;
+      ctx.fillRect(mx, e.y + e.h * 0.38, e.vx < 0 ? -16 : 16, 4);
+    }
   }
 
   if (p) {
-    const bob = p.anim === 'run' ? Math.sin(p.animT * 14) * 2 : 0;
-    const sk =
-      p.anim === 'run' ? 'hero-run' : p.anim === 'jump' ? 'hero-jump' : p.anim === 'fire' ? 'hero-fire' : 'hero-idle';
+    const bob = p.anim === 'run' ? Math.sin(p.animT * 14) * 1.5 : 0;
+    const sk = p.anim === 'jump' ? 'hero-jump' : p.anim === 'fire' ? 'hero-fire' : 'hero-idle';
     const flip = p.facing < 0;
-  drawSprite(sk, p.x, p.y + bob, p.w, p.h, flip);
+    if (state.invuln > 0 && Math.sin(state.invuln * 40) > 0) ctx.globalAlpha = 0.55;
+    drawSprite(sk, p.x, p.y + bob, p.w, p.h, flip);
+    ctx.globalAlpha = 1;
     if (p.hasRecorder) {
-      drawSprite('recorder-case', p.x + 8, p.y - 18, 28, 28, false);
-    }
-    if (state.invuln > 0 && Math.sin(state.invuln * 40) > 0) {
-      ctx.globalAlpha = 0.5;
+      drawSprite('recorder-case', p.x + p.w * 0.15, p.y - 16, 24, 24, false);
     }
     if (p.fireCd > 0.12) {
       ctx.fillStyle = 'rgba(0,240,255,0.85)';
-      const mx = p.facing > 0 ? p.x + p.w - 4 : p.x;
-      ctx.fillRect(mx, p.y + 30, 18 * p.facing, 5);
+      const mx = p.facing > 0 ? p.x + p.w - 4 : p.x - 14;
+      ctx.fillRect(mx, p.y + p.h * 0.4, 14 * p.facing, 4);
     }
-    ctx.globalAlpha = 1;
   }
 
   ctx.fillStyle = '#00e8ff';
-  for (const b of state.bullets) {
-    ctx.fillRect(b.x, b.y, 14, 4);
-  }
+  for (const b of state.bullets) ctx.fillRect(b.x, b.y, 12, 3);
   ctx.fillStyle = '#ff4466';
   for (const b of state.eBullets) {
     ctx.beginPath();
-    ctx.arc(b.x, b.y, 5, 0, Math.PI * 2);
+    ctx.arc(b.x, b.y, 4, 0, Math.PI * 2);
     ctx.fill();
   }
 
@@ -681,12 +723,11 @@ function render() {
   if (state.hitFlash > 0) {
     state.hitFlash -= 0.016;
     ctx.fillStyle = `rgba(255,60,90,${state.hitFlash * 0.35})`;
-    ctx.fillRect(0, 0, LOGIC_W, LOGIC_H);
+    ctx.fillRect(0, 0, LOGIC_W, LOGIC_PLAY_H);
   }
-
   if (state.slowActive) {
     ctx.fillStyle = 'rgba(0, 180, 220, 0.08)';
-    ctx.fillRect(0, 0, LOGIC_W, LOGIC_H);
+    ctx.fillRect(0, 0, LOGIC_W, LOGIC_PLAY_H);
   }
 
   ctx.restore();
@@ -696,7 +737,7 @@ let last = 0;
 function loop(t) {
   const dt = Math.min(0.033, (t - last) / 1000 || 0);
   last = t;
-  if (state.mode === 'play') {
+  if (state.mode === 'play' && !state.frozen) {
     physics(dt);
     updateEnemies(dt);
     updateBullets(dt);
@@ -713,12 +754,13 @@ function bindInput() {
   let runTouch = null;
 
   const setRunFromX = (clientX) => {
+    if (!state.player) return;
     const rect = runPad.getBoundingClientRect();
     const rel = (clientX - rect.left) / rect.width;
-    const dead = 0.22;
-    if (rel < 0.5 - dead) state.player && (state.player.runIntent = -1);
-    else if (rel > 0.5 + dead) state.player && (state.player.runIntent = 1);
-    else state.player && (state.player.runIntent = 0);
+    const dead = 0.2;
+    if (rel < 0.5 - dead) state.player.runIntent = -1;
+    else if (rel > 0.5 + dead) state.player.runIntent = 1;
+    else state.player.runIntent = 0;
   };
 
   runPad.addEventListener(
@@ -816,6 +858,7 @@ function bindInput() {
 window.__GHOSTLINE_RUNNER__ = {
   getState: () => ({
     mode: state.mode,
+    hearts: state.player?.hearts,
     x: state.player?.x,
     y: state.player?.y,
     hasRecorder: state.player?.hasRecorder,
@@ -823,35 +866,48 @@ window.__GHOSTLINE_RUNNER__ = {
     slowActive: state.slowActive,
     bullets: state.bullets.length,
     timeLeft: state.timeLeft,
-    runIntent: state.player?.runIntent,
+    frozen: state.frozen,
   }),
-  setPlayerPos(x, y) {
+  harnessFreeze(on = true) {
+    state.frozen = on;
+    if (state.player) {
+      state.player.runIntent = 0;
+      state.player.vx = 0;
+      state.player.vy = 0;
+    }
+  },
+  harnessPose(pose) {
     if (!state.player) return;
-    state.player.x = x;
-    state.player.y = y;
+    state.mode = 'play';
+    state.frozen = true;
+    overlay.hidden = true;
+    hud.hidden = false;
+    controls.hidden = false;
+    state.player.hearts = 3;
+    state.invuln = 99;
+    const poses = {
+      opening: { x: 240, platY: FLOOR_Y },
+      climb: { x: 3820, platY: FLOOR_Y - 48 * 3 },
+      recorder: { x: 4500, platY: FLOOR_Y - 48 * 4 },
+      lift: { x: 8660, platY: FLOOR_Y },
+    };
+    const cfg = poses[pose] || poses.opening;
+    state.player.x = cfg.x;
+    state.player.y = cfg.platY - state.player.h;
     state.player.vx = 0;
     state.player.vy = 0;
-    state.player.onGround = false;
-    setCheckpoint();
-  },
-  harnessPickupRecorder() {
-    const p = state.player;
-    if (!p) return;
-    level.recorder.taken = true;
-    p.hasRecorder = true;
+    state.player.onGround = true;
+    state.player.anim = pose === 'opening' ? 'run' : 'idle';
+    level.recorder.taken = false;
+    state.player.hasRecorder = false;
+    if (pose === 'lift') {
+      level.recorder.taken = true;
+      state.player.hasRecorder = true;
+    }
     updateHud();
   },
-  harnessWin() {
-    const p = state.player;
-    if (!p) return;
-    p.hasRecorder = true;
-    level.recorder.taken = true;
-    p.x = level.lift.x + 10;
-    p.y = level.lift.y - 92;
-    p.vx = 0;
-    p.vy = 0;
-    p.onGround = true;
-    winLevel();
+  setPlayerPos(x, y) {
+    snapOnPlatform(x, y);
   },
 };
 
@@ -862,6 +918,7 @@ async function init() {
   state.player = makePlayer();
   try {
     await loadAssets();
+    state.player.w = heroWidthForSprite('hero-idle');
   } catch (e) {
     console.error(e);
   }

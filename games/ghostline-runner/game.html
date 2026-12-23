@@ -6,7 +6,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="theme-color" content="#050812">
-<meta name="ghostline-runner-version" content="gr-side-1">
+<meta name="ghostline-runner-version" content="gr-side-2">
 <title>GHOSTLINE — Pad Run</title>
 <link rel="icon" href="data:,">
 <style>
@@ -15,6 +15,7 @@
   --cyan: #00e8ff;
   --hud: rgba(5, 10, 22, 0.88);
   --danger: #ff3355;
+  --control-h: 78px;
 }
 * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
 html, body {
@@ -28,7 +29,10 @@ html, body {
 }
 #stage {
   position: relative; width: 100%; height: 100%; max-width: 100vw; max-height: 100vh;
-  overflow: hidden; touch-action: none;
+  display: flex; flex-direction: column; overflow: hidden; touch-action: none;
+}
+#playfield {
+  position: relative; flex: 1 1 auto; min-height: 0; width: 100%;
 }
 canvas#game {
   display: block; width: 100%; height: 100%; touch-action: none;
@@ -58,6 +62,36 @@ canvas#game {
   height: 100%; width: 100%; background: linear-gradient(90deg, #0088aa, var(--cyan));
   transform-origin: left center;
 }
+#controls {
+  flex: 0 0 var(--control-h);
+  height: var(--control-h);
+  display: flex; justify-content: space-between; align-items: center;
+  padding: 8px 14px max(8px, env(safe-area-inset-bottom));
+  background: rgba(3, 8, 18, 0.94);
+  border-top: 1px solid rgba(0, 232, 255, 0.14);
+}
+#controls[hidden] { display: none !important; }
+.pad {
+  border-radius: 12px;
+  border: 1px solid rgba(0, 232, 255, 0.22);
+  background: rgba(4, 12, 24, 0.55);
+  touch-action: none;
+}
+#run-pad {
+  width: 38%; max-width: 190px; height: 56px; min-height: 44px;
+}
+#actions { display: flex; gap: 10px; align-items: center; }
+.btn {
+  width: 52px; height: 52px; min-width: 52px; min-height: 52px;
+  border-radius: 50%; border: 2px solid rgba(0, 232, 255, 0.45);
+  background: rgba(0, 40, 60, 0.7); color: var(--cyan);
+  font-size: 10px; font-weight: 700; letter-spacing: 0.04em;
+  display: flex; align-items: center; justify-content: center;
+  touch-action: manipulation;
+}
+.btn:active { background: rgba(0, 232, 255, 0.25); }
+#btn-slow { font-size: 9px; }
+#btn-fire { border-color: rgba(255, 120, 60, 0.6); color: #ffaa66; }
 #overlay {
   position: absolute; inset: 0; z-index: 8;
   display: flex; align-items: center; justify-content: center;
@@ -79,39 +113,6 @@ canvas#game {
   color: #fff; font-weight: 700; letter-spacing: 0.08em; border-radius: 8px;
   font-size: 14px; cursor: pointer;
 }
-#controls {
-  position: absolute; left: 0; right: 0; bottom: 0; z-index: 5;
-  height: 32%; min-height: 108px; max-height: 140px;
-  padding: 0 12px max(10px, env(safe-area-inset-bottom));
-  display: flex; justify-content: space-between; align-items: flex-end;
-  pointer-events: none;
-}
-#controls[hidden] { display: none !important; }
-.pad {
-  pointer-events: auto; border-radius: 14px;
-  border: 1px solid rgba(0, 232, 255, 0.2);
-  background: rgba(4, 12, 24, 0.35);
-  touch-action: none;
-}
-#run-pad {
-  width: 42%; max-width: 200px; height: 88px;
-  display: flex; align-items: center; justify-content: center;
-  font-size: 11px; letter-spacing: 0.06em; opacity: 0.55;
-}
-#actions {
-  display: flex; gap: 10px; align-items: flex-end;
-}
-.btn {
-  pointer-events: auto; width: 56px; height: 56px; min-width: 56px; min-height: 56px;
-  border-radius: 50%; border: 2px solid rgba(0, 232, 255, 0.45);
-  background: rgba(0, 40, 60, 0.55); color: var(--cyan);
-  font-size: 11px; font-weight: 700; letter-spacing: 0.04em;
-  display: flex; align-items: center; justify-content: center;
-  touch-action: manipulation;
-}
-.btn:active { background: rgba(0, 232, 255, 0.25); }
-#btn-slow { width: 52px; height: 52px; font-size: 9px; }
-#btn-fire { border-color: rgba(255, 120, 60, 0.6); color: #ffaa66; }
 @media (min-aspect-ratio: 16/10) {
   #stage { max-height: 100vh; max-width: calc(100vh * 844 / 390); }
 }
@@ -120,28 +121,30 @@ canvas#game {
 <body>
 <div id="wrap">
   <div id="stage">
-    <canvas id="game" aria-label="GHOSTLINE side-scrolling platform level"></canvas>
-    <div id="hud" hidden>
-      <div id="hearts" aria-label="hearts"></div>
-      <div id="hud-mid"><span id="objective-text">Reach the lift</span> · <span id="timer">2:00</span> pad seals</div>
-      <div id="hud-right">
-        <span id="collect-count">0</span> hex
-        <div id="slow-meter" title="Slow field"><div id="slow-fill"></div></div>
+    <div id="playfield">
+      <canvas id="game" aria-label="GHOSTLINE side-scrolling platform level"></canvas>
+      <div id="hud" hidden>
+        <div id="hearts" aria-label="hearts"></div>
+        <div id="hud-mid"><span id="objective-text">Reach the lift</span> · <span id="timer">2:00</span> pad seals</div>
+        <div id="hud-right">
+          <span id="collect-count">0</span> hex
+          <div id="slow-meter" title="Slow field"><div id="slow-fill"></div></div>
+        </div>
+      </div>
+      <div id="overlay">
+        <div class="panel">
+          <h1>GHOSTLINE · PAD RUN</h1>
+          <p id="story-line">Lockdown sealed the spire—carry the flight recorder to the cyan lift before the pads seal.</p>
+          <button type="button" id="btn-play">RUN</button>
+        </div>
       </div>
     </div>
     <div id="controls" hidden>
-      <div id="run-pad" class="pad">drag run</div>
+      <div id="run-pad" class="pad" aria-label="Drag left or right to run"></div>
       <div id="actions">
         <button type="button" class="btn" id="btn-jump" aria-label="jump">JUMP</button>
         <button type="button" class="btn" id="btn-fire" aria-label="fire">FIRE</button>
         <button type="button" class="btn" id="btn-slow" aria-label="slow time">SLOW</button>
-      </div>
-    </div>
-    <div id="overlay">
-      <div class="panel">
-        <h1>GHOSTLINE · PAD RUN</h1>
-        <p id="story-line">Lockdown sealed the spire—carry the flight recorder to the cyan lift before the pads seal.</p>
-        <button type="button" id="btn-play">RUN</button>
       </div>
     </div>
   </div>

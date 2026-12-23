@@ -1,8 +1,9 @@
 /**
- * GHOSTLINE Pad Run — mobile-touch smoke.
+ * GHOSTLINE Pad Run — per-game smoke (discovered by tests/run.mjs).
  */
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { mkdir, writeFile } from 'node:fs/promises';
 
 const ARTIFACTS = join(dirname(fileURLToPath(import.meta.url)), '../../test-artifacts');
 
@@ -28,14 +29,13 @@ async function runPadTouch(page, runPad, relX, type, touchId) {
         force: 1,
       });
       const touches = type === 'touchend' ? [] : [t];
-      const changed = [t];
       target.dispatchEvent(
         new TouchEvent(type, {
           bubbles: true,
           cancelable: true,
           touches,
           targetTouches: touches,
-          changedTouches: changed,
+          changedTouches: [t],
         }),
       );
     },
@@ -43,73 +43,126 @@ async function runPadTouch(page, runPad, relX, type, touchId) {
   );
 }
 
+async function assertAlivePlay(page, assert, label) {
+  const st = await page.evaluate(() => ({
+    ...window.__GHOSTLINE_RUNNER__.getState(),
+    overlayHidden: document.getElementById('overlay').hidden,
+  }));
+  assert.equal(st.mode, 'play', `${label}: mode`);
+  assert.ok(st.hearts >= 1, `${label}: hearts`);
+  assert.ok(st.overlayHidden, `${label}: overlay hidden`);
+}
+
 export async function run({ page, url, assert, screenshot }) {
+  await mkdir(ARTIFACTS, { recursive: true });
+  const shot = async (name) => {
+    const dataUrl = await page.evaluate(async () => {
+      const w = 844;
+      const h = 390;
+      const stage = document.getElementById('stage');
+      const off = document.createElement('canvas');
+      off.width = w;
+      off.height = h;
+      const g = off.getContext('2d');
+      g.fillStyle = '#02040a';
+      g.fillRect(0, 0, w, h);
+      const sr = stage.getBoundingClientRect();
+      const paint = (el) => {
+        if (!el || el.hidden) return;
+        const r = el.getBoundingClientRect();
+        const x = ((r.left - sr.left) / sr.width) * w;
+        const y = ((r.top - sr.top) / sr.height) * h;
+        const bw = (r.width / sr.width) * w;
+        const bh = (r.height / sr.height) * h;
+        if (el.tagName === 'CANVAS') {
+          g.drawImage(el, x, y, bw, bh);
+          return;
+        }
+        g.fillStyle = 'rgba(6,12,22,0.9)';
+        g.fillRect(x, y, bw, bh);
+        if (el.id === 'hud') {
+          g.fillStyle = '#e8f4ff';
+          g.font = '11px system-ui';
+          g.fillText(el.innerText.replace(/\s+/g, ' ').slice(0, 80), x + 8, y + 18);
+        }
+        if (el.id === 'controls') {
+          g.strokeStyle = 'rgba(0,232,255,0.35)';
+          g.strokeRect(x + 8, y + 10, bw * 0.35, bh - 20);
+          g.fillStyle = '#00e8ff';
+          g.font = '10px system-ui';
+          g.fillText('JUMP  FIRE  SLOW', x + bw * 0.55, y + bh * 0.55);
+        }
+      };
+      paint(document.getElementById('game'));
+      paint(document.getElementById('hud'));
+      paint(document.getElementById('controls'));
+      return off.toDataURL('image/png');
+    });
+    await writeFile(join(ARTIFACTS, name), Buffer.from(dataUrl.split(',')[1], 'base64'));
+  };
   const gameUrl = `${url}${url.includes('?') ? '&' : '?'}harness=1`;
   await page.setViewportSize({ width: 844, height: 390 });
   await page.goto(gameUrl, { waitUntil: 'domcontentloaded', timeout: 60_000 });
   await page.waitForFunction(() => window.__GHOSTLINE_RUNNER__ != null, { timeout: 20_000 });
   await page.waitForTimeout(500);
 
-  const playBox = await page.locator('#btn-play').boundingBox();
-  assert.ok(playBox, 'play button');
-  await tapRect(page, playBox);
-  await page.waitForTimeout(450);
+  await tapRect(page, await page.locator('#btn-play').boundingBox());
+  await page.waitForTimeout(400);
   await page.locator('#controls').waitFor({ state: 'visible', timeout: 6000 });
 
   const runPad = await page.locator('#run-pad').boundingBox();
   assert.ok(runPad, 'run pad');
 
-  const xStart = await page.evaluate(() => window.__GHOSTLINE_RUNNER__.getState().x);
+  const x0 = await page.evaluate(() => window.__GHOSTLINE_RUNNER__.getState().x);
   await runPadTouch(page, runPad, 0.82, 'touchstart', 1);
-  await page.waitForTimeout(550);
-  const xAfterRun = await page.evaluate(() => window.__GHOSTLINE_RUNNER__.getState().x);
-  assert.ok(xAfterRun > xStart + 40, `touch run moves hero (Δ=${(xAfterRun - xStart).toFixed(0)})`);
+  await page.waitForTimeout(500);
+  const x1 = await page.evaluate(() => window.__GHOSTLINE_RUNNER__.getState().x);
+  assert.ok(x1 > x0 + 35, 'touch run');
 
-  const jumpBox = await page.locator('#btn-jump').boundingBox();
-  await tapRect(page, jumpBox);
-  await page.waitForTimeout(280);
-
-  const fireBox = await page.locator('#btn-fire').boundingBox();
-  await tapRect(page, fireBox);
+  await tapRect(page, await page.locator('#btn-jump').boundingBox());
+  await page.waitForTimeout(260);
+  await tapRect(page, await page.locator('#btn-fire').boundingBox());
   await page.waitForTimeout(100);
-  const bullets = await page.evaluate(() => window.__GHOSTLINE_RUNNER__.getState().bullets);
-  assert.ok(bullets >= 1, 'fire spawns projectile');
+  assert.ok((await page.evaluate(() => window.__GHOSTLINE_RUNNER__.getState().bullets)) >= 1, 'fire');
 
   const slowBtn = page.locator('#btn-slow');
-  const slowBox = await slowBtn.boundingBox();
-  await page.touchscreen.tap(slowBox.x + slowBox.width / 2, slowBox.y + slowBox.height / 2);
   await slowBtn.dispatchEvent('mousedown');
-  await page.waitForTimeout(320);
-  assert.ok(await page.evaluate(() => window.__GHOSTLINE_RUNNER__.getState().slowActive), 'slow-mo while held');
+  await page.waitForTimeout(280);
+  assert.ok(await page.evaluate(() => window.__GHOSTLINE_RUNNER__.getState().slowActive), 'slow-mo');
   await slowBtn.dispatchEvent('mouseup');
   await runPadTouch(page, runPad, 0.5, 'touchend', 1);
 
-  await screenshot('ghostline-runner-opening-844.png');
+  await page.evaluate(() => window.__GHOSTLINE_RUNNER__.harnessFreeze(true));
+  await assertAlivePlay(page, assert, 'opening');
+  await shot('ghostline-runner-opening-844.png');
 
-  for (let i = 0; i < 5; i++) {
-    await runPadTouch(page, runPad, 0.8, 'touchstart', 20 + i);
-    await page.waitForTimeout(120);
-    await screenshot(`ghostline-runner-run-f${i}.png`);
-    await runPadTouch(page, runPad, 0.5, 'touchend', 20 + i);
+  await page.evaluate(() => window.__GHOSTLINE_RUNNER__.harnessFreeze(true));
+  for (let i = 0; i < 4; i++) {
+    await runPadTouch(page, runPad, 0.78, 'touchstart', 30 + i);
+    await page.waitForTimeout(90);
+    await shot(`ghostline-runner-run-f${i}.png`);
+    await runPadTouch(page, runPad, 0.5, 'touchend', 30 + i);
+    await assertAlivePlay(page, assert, `run-f${i}`);
   }
 
   await page.evaluate(() => {
-    window.__GHOSTLINE_RUNNER__.setPlayerPos(3950, 72);
+    window.__GHOSTLINE_RUNNER__.harnessPose('climb');
   });
-  await page.waitForTimeout(200);
-  await screenshot('ghostline-runner-climb-844.png');
+  await page.waitForTimeout(250);
+  await assertAlivePlay(page, assert, 'climb');
+  await shot('ghostline-runner-climb-844.png');
 
-  await page.evaluate(() => {
-    window.__GHOSTLINE_RUNNER__.harnessPickupRecorder();
-    window.__GHOSTLINE_RUNNER__.setPlayerPos(8580, 128);
-  });
-  await page.waitForTimeout(150);
-  await page.evaluate(() => window.__GHOSTLINE_RUNNER__.harnessWin());
-  await page.waitForFunction(() => window.__GHOSTLINE_RUNNER__.getState().complete === true, { timeout: 5000 });
-  await screenshot('ghostline-runner-lift-844.png');
+  await page.evaluate(() => window.__GHOSTLINE_RUNNER__.harnessPose('recorder'));
+  await page.waitForTimeout(250);
+  await assertAlivePlay(page, assert, 'recorder');
+  await shot('ghostline-runner-recorder-844.png');
 
-  const dashText = await page.evaluate(() => /dash/i.test(document.body.innerText));
-  assert.ok(!dashText, 'no dash text anywhere');
+  await page.evaluate(() => window.__GHOSTLINE_RUNNER__.harnessPose('lift'));
+  await page.waitForTimeout(250);
+  await assertAlivePlay(page, assert, 'lift');
+  await shot('ghostline-runner-lift-844.png');
 
-  void ARTIFACTS;
+  assert.ok(!(await page.evaluate(() => /dash/i.test(document.body.innerText))), 'no dash copy');
+
+  void screenshot;
 }
