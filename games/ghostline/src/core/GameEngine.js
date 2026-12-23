@@ -28,7 +28,8 @@ import { getSectorTheme } from '../config/sectorThemes.js';
 import { spawnSectorDressings } from '../entities/setDressing.js';
 import {
   getCharacterModelsStatus,
-  tickCharacterAnimations
+  tickCharacterAnimations,
+  triggerCharacterHit
 } from '../entities/CharacterModels.js';
 import { HUD } from '../ui/HUD.js';
 import { Minimap } from '../ui/Minimap.js';
@@ -65,6 +66,9 @@ export class GameEngine {
   constructor() {
     this.canvas = document.getElementById('webgl-canvas');
     this.sceneMgr = new SceneManager(this.canvas);
+    this.playerKeyLight = new THREE.PointLight(0xe8f4ff, 3.1, 36, 1.45);
+    this.playerKeyLight.position.set(0, 2.8, 0);
+    this.sceneMgr.scene.add(this.playerKeyLight);
     this.sound = new SoundEngine();
     this.wireSystem = new WireSystem(this.sceneMgr.scene);
     this.echoSystem = new EchoSystem(this.sceneMgr.scene);
@@ -109,6 +113,11 @@ export class GameEngine {
     this.extractPad = null;
     this.characterModels = getCharacterModelsStatus();
     this.extractUnlocked = false;
+    this.recorderStolen = false;
+    this.recorderHold = 0;
+    this.recorderHoldArmed = false;
+    this.helipadHunt = false;
+    this.carryRecorderMesh = null;
 
     // Sector stats
     this.sectorScore = 0;
@@ -590,6 +599,15 @@ export class GameEngine {
     if (!this.sectorSlingshotDashed) {
       return 'Pull back anywhere to aim in slow-mo, release to dash. Release inside the ring to cancel.';
     }
+    if (this._isHelipadHeist()) {
+      if (this.recorderStolen) {
+        return 'Recorder stolen. Dash to the unlocked extraction pad. Remaining guards will hunt you.';
+      }
+      if (this.recorderHold > 0) {
+        return 'Stay near the console. Hold still to steal the flight recorder.';
+      }
+      return 'Steal the flight recorder: stand near the locked console. Dashing through it will not take it.';
+    }
     if (this.extractUnlocked) {
       return 'Dash into the glowing green Exit Portal to clear the sector!';
     }
@@ -746,6 +764,11 @@ export class GameEngine {
     this.linkLines = [];
     this.decoy = null;
     this.extractUnlocked = false;
+    this.recorderStolen = false;
+    this.recorderHold = 0;
+    this.recorderHoldArmed = false;
+    this.helipadHunt = false;
+    this._setCarryRecorderVisible(false);
     this.sectorSlingshotDashed = false;
     this.sectorKills = 0;
     this.worldFx.clear();
@@ -784,11 +807,11 @@ export class GameEngine {
     floorTex.repeat.set(sectorData.width / 8, sectorData.depth / 8);
     const floorMat = new THREE.MeshStandardMaterial({
       map: floorTex,
-      color: theme.floor,
-      emissive: theme.accent,
-      emissiveIntensity: 0.08,
-      roughness: 0.34,
-      metalness: 0.62
+      color: 0x4a8490,
+      emissive: 0x0c343c,
+      emissiveIntensity: 0.16,
+      roughness: 0.56,
+      metalness: 0.22
     });
     const floor = new THREE.Mesh(
       new THREE.BoxGeometry(sectorData.width, 1.2, sectorData.depth),
@@ -1004,7 +1027,9 @@ export class GameEngine {
         if (pointInPolygon(p.x, p.z, poly)) {
           if (p.type === 'plasma_barrel' || p.type === 'hack_turret') {
             this._triggerInteractiveHazard(p);
-          } else if (p.type === 'alarm' || p.type === 'power_node' || p.type === 'cryo_canister' || p.type === 'data_vault') {
+          } else if (p.type === 'flight_recorder') {
+            continue;
+          } else if (p.type === 'alarm' || p.type === 'power_node' || p.type === 'cryo_canister' || p.type === 'data_vault' || p.type === 'data_cache') {
             this._triggerProp(p);
           }
         }
@@ -1605,6 +1630,12 @@ export class GameEngine {
       this._spawnShockwave(prop.x, prop.z, 6, COLORS.gold);
       this.hud.pushCallout('DATA VAULT BREACHED +₵650 // LOUD PHASE!', 'gold');
       this._triggerLoudPhase();
+    } else if (prop.type === 'data_cache') {
+      this.runState.credits += GAME_CONFIG.helipadCacheCredits;
+      this.sound.playParry();
+      this._spawnShockwave(prop.x, prop.z, 4.2, COLORS.gold);
+      this.hud.pushCallout(`DATA CACHE TAKEN +₵${GAME_CONFIG.helipadCacheCredits}`, 'gold');
+      this._addScore(300);
     }
   }
 
@@ -1667,6 +1698,7 @@ export class GameEngine {
 
     if (survived) {
       if (enemy.maxHp > 1 && dmg === 1) this._spawnArmorSpark(enemy.x, enemy.z);
+      triggerCharacterHit(enemy.mesh);
       this.sceneMgr.kickImpact(0.35, 0.4, 0.2);
       return;
     }
@@ -1674,7 +1706,8 @@ export class GameEngine {
     // Kill enemy
     const resolvedKind = isBisect ? 'WIRE SNAP' : cause;
     enemy.alive = false;
-    enemy.mesh.visible = false;
+    enemy.dying = true;
+    enemy.deathTimer = 0.85;
     this.sectorKills++;
     this._spawnCyberExplosion(enemy.x, enemy.z, fxColor);
     if (isBisect || wasFrozen) {
@@ -1713,7 +1746,12 @@ export class GameEngine {
     this.runState.totalScore += pts;
   }
 
+  _isHelipadHeist() {
+    return this.sector?.id === 'skyline_helipad';
+  }
+
   _checkSectorClear() {
+    if (this._isHelipadHeist()) return;
     if (this.extractUnlocked) return;
     const anyAlive = this.enemies.some((e) => e.alive || e.rebootTimer > 0);
     if (!anyAlive) {
@@ -1751,7 +1789,10 @@ export class GameEngine {
   }
 
   _unlockExtractPad() {
-    this.hud.pushCallout('SECTOR CLEAR — REACH EXTRACTION LIFT!', 'gold');
+    this.hud.pushCallout(
+      this._isHelipadHeist() ? 'EXTRACTION UNLOCKED — CARRY THE RECORDER OUT!' : 'SECTOR CLEAR — REACH EXTRACTION LIFT!',
+      'gold'
+    );
     if (this.extractPad) {
       const ring = this.extractPad.getObjectByName('padRing');
       const beam = this.extractPad.getObjectByName('padBeam');
@@ -1847,6 +1888,7 @@ export class GameEngine {
     if (this.player.invuln > 0 || this.player.dashTime > 0) return;
     this.player.shields--;
     this.player.invuln = 1.1;
+    triggerCharacterHit(this.playerMesh);
     this.sound.playHit();
     this.sceneMgr.kickImpact(1.0, 1.2, 0.7);
     this.hud.pushCallout('SHIELD IMPACT!', 'magenta');
@@ -2024,6 +2066,7 @@ export class GameEngine {
       secTime
     );
     this.sceneMgr.updateEffects(realDt, isBulletTime);
+    this._updateCharacterLights();
     this.sceneMgr.render();
 
     const uiState = {
@@ -2041,6 +2084,10 @@ export class GameEngine {
       echoHasHistory: this.echoSystem.history.length > 0,
       extract: this.sector.extract,
       extractUnlocked: this.extractUnlocked,
+      recorderStolen: this.recorderStolen,
+      recorderHold: this.recorderHold,
+      recorderHoldMax: GAME_CONFIG.helipadHoldSec,
+      helipadHeist: this._isHelipadHeist(),
       isLoud: this.isLoud,
       alarmActive: this.alarmActive,
       alarmTimer: this.alarmTimer,
@@ -2238,7 +2285,7 @@ export class GameEngine {
         // Hit props (Alarms, Power Nodes, Cryo Canisters, Data Vaults)
         for (const prop of this.props) {
           if (prop.destroyed) continue;
-          if (prop.type === 'cryo_conduit' || prop.type === 'volt_server') continue;
+          if (prop.type === 'cryo_conduit' || prop.type === 'volt_server' || prop.type === 'flight_recorder') continue;
           const hitR = prop.type === 'plasma_barrel' || prop.type === 'hack_turret' ? 1.65 : 2.1;
           if (dist2D(p.x, p.z, prop.x, prop.z) < hitR) {
             if (prop.type === 'plasma_barrel' || prop.type === 'hack_turret') {
@@ -2306,9 +2353,100 @@ export class GameEngine {
     const tiltTarget = p.dashTime > 0 ? -0.24 : (p.glideTime > 0 ? -0.1 : 0);
     this.playerMesh.rotation.x += (tiltTarget - this.playerMesh.rotation.x) * (1 - Math.exp(-12 * realDt));
 
+    this._updateHelipadHeist(realDt);
+    this._collectNearbyCache();
+
     // Extraction check
     if (this.extractUnlocked && dist2D(p.x, p.z, this.sector.extract.x, this.sector.extract.z) < 2.6) {
-      this._completeSector();
+      if (!this._isHelipadHeist() || this.recorderStolen) {
+        this._completeSector();
+      }
+    }
+  }
+
+  _recorderProp() {
+    return this.props.find((p) => p.type === 'flight_recorder' && !p.destroyed) || null;
+  }
+
+  _alertGuardsNear(x, z, radius) {
+    for (const e of this.enemies) {
+      if (!e.alive || e.falling) continue;
+      if (dist2D(e.x, e.z, x, z) <= radius) e.alerted = true;
+    }
+  }
+
+  _setCarryRecorderVisible(visible) {
+    if (!visible) {
+      if (this.carryRecorderMesh) this.carryRecorderMesh.visible = false;
+      return;
+    }
+    if (!this.carryRecorderMesh) {
+      const mesh = new THREE.Mesh(
+        new THREE.BoxGeometry(0.42, 0.22, 0.3),
+        new THREE.MeshStandardMaterial({
+          color: 0x2a2410,
+          emissive: COLORS.gold,
+          emissiveIntensity: 1.15,
+          metalness: 0.7,
+          roughness: 0.3
+        })
+      );
+      mesh.name = 'carryRecorder';
+      mesh.position.set(0.55, 1.15, 0.15);
+      this.playerMesh.add(mesh);
+      this.carryRecorderMesh = mesh;
+    }
+    this.carryRecorderMesh.visible = true;
+  }
+
+  _stealFlightRecorder() {
+    if (this.recorderStolen) return;
+    this.recorderStolen = true;
+    this.recorderHold = GAME_CONFIG.helipadHoldSec;
+    this.recorderHoldArmed = false;
+    this.helipadHunt = true;
+    this.extractUnlocked = true;
+    const prop = this._recorderProp();
+    if (prop) {
+      prop.destroyed = true;
+      if (prop.mesh) prop.mesh.visible = false;
+    }
+    this._setCarryRecorderVisible(true);
+    this._unlockExtractPad();
+    this.hud.pushCallout('FLIGHT RECORDER STOLEN — REACH EXTRACTION!', 'gold');
+    this.sound.playParry();
+    this._addScore(400);
+  }
+
+  _updateHelipadHeist(realDt) {
+    if (!this._isHelipadHeist() || this.recorderStolen) return;
+    const prop = this._recorderProp();
+    if (!prop) return;
+    const p = this.player;
+    const near = dist2D(p.x, p.z, prop.x, prop.z) <= GAME_CONFIG.helipadHoldRadius;
+    const standing = p.dashTime <= 0;
+    if (!near || !standing) {
+      this.recorderHold = 0;
+      this.recorderHoldArmed = false;
+      return;
+    }
+    if (!this.recorderHoldArmed) {
+      this.recorderHoldArmed = true;
+      this._alertGuardsNear(prop.x, prop.z, GAME_CONFIG.helipadAlertRadius);
+      this.hud.pushCallout('CONSOLE HOLD STARTED — GUARDS ALERTED', 'magenta');
+    }
+    this.recorderHold = Math.min(GAME_CONFIG.helipadHoldSec, this.recorderHold + realDt);
+    if (this.recorderHold >= GAME_CONFIG.helipadHoldSec) {
+      this._stealFlightRecorder();
+    }
+  }
+
+  _collectNearbyCache() {
+    if (!this._isHelipadHeist()) return;
+    const p = this.player;
+    for (const prop of this.props) {
+      if (prop.destroyed || prop.type !== 'data_cache') continue;
+      if (dist2D(p.x, p.z, prop.x, prop.z) < 1.7) this._triggerProp(prop);
     }
   }
 
@@ -2360,6 +2498,54 @@ export class GameEngine {
     this.hud.elBossWrap?.classList.toggle('phase-ii', boss.bossPhase === 2);
   }
 
+  _updateCharacterLights() {
+    const { x, z } = this.player;
+    this.playerKeyLight.position.set(x, 2.85, z);
+    const fill = this.sceneMgr.characterFill;
+    if (fill) fill.position.set(x - 7, 18, z + 9);
+    const rim = this.sceneMgr.characterRim;
+    if (rim) rim.position.set(x + 9, 10, z - 8);
+    const key = this.sceneMgr.characterKey;
+    if (key) key.position.set(x - 3, 14, z + 8);
+  }
+
+  _tickCharacterAnimations(dt) {
+    const playerSpeed = Math.hypot(this.player.vx, this.player.vz);
+    const playerMoving = this.player.dashTime > 0 || playerSpeed > 0.3;
+    const entries = [
+      {
+        mesh: this.playerMesh,
+        moving: playerMoving,
+        speed: Math.max(playerSpeed, this.player.dashTime > 0 ? 8 : 0)
+      }
+    ];
+
+    const echo = this.echoSystem.active;
+    if (echo?.mesh?.visible) {
+      const echoMoving = echo.segIdx < echo.segments.length && !this.echoSystem.swapped;
+      entries.push({
+        mesh: echo.mesh,
+        moving: echoMoving,
+        speed: echoMoving ? 6.5 * echo.speedMult : 0
+      });
+    }
+
+    for (const en of this.enemies) {
+      if (!en.mesh?.visible) continue;
+      if (!en.alive && !en.dying) continue;
+      if (en.falling) continue;
+      const speed = Math.hypot(en.vx, en.vz);
+      entries.push({
+        mesh: en.mesh,
+        moving: speed > 0.12,
+        speed,
+        dying: !!en.dying
+      });
+    }
+
+    tickCharacterAnimations(dt, entries);
+  }
+
   _updateEcho(dt) {
     this.echoSystem.update(dt, {
       onSegmentComplete: (ax, az, bx, bz, el) => {
@@ -2409,6 +2595,7 @@ export class GameEngine {
       player: this.player,
       decoy: this.decoy,
       isLoud: this.isLoud,
+      huntPlayer: this.helipadHunt,
       solidBoxes,
       wireSystem: this.wireSystem,
       resolveEnemyBounds: (en) => this._resolveEnemyBounds(en),
@@ -2439,6 +2626,15 @@ export class GameEngine {
     };
 
     for (const e of this.enemies) {
+      if (e.dying) {
+        e.deathTimer -= dt;
+        if (e.deathTimer <= 0) {
+          e.dying = false;
+          e.mesh.visible = false;
+        }
+        continue;
+      }
+
       // Handle Link-Twin reboot timer
       if (!e.alive && e.rebootTimer > 0) {
         const partner = this.enemies.find((o) => o !== e && o.pairId === e.pairId && o.alive);
@@ -2473,14 +2669,7 @@ export class GameEngine {
       updateEnemyAI(e, dt, aiCtx);
     }
 
-    const animMeshes = [
-      this.playerMesh,
-      ...(this.echoSystem.active ? [this.echoSystem.active.mesh] : []),
-      ...this.enemies.filter((en) => en.alive && !en.falling).map((en) => en.mesh)
-    ];
-    tickCharacterAnimations(dt, animMeshes, {
-      moving: this.player.dashTime > 0 || Math.hypot(this.player.vx, this.player.vz) > 0.3
-    });
+    this._tickCharacterAnimations(dt);
     if (this.bossPhaseLight) {
       const boss = this.enemies.find((e) => e.type === 'boss_archon' && e.alive);
       if (boss) this.bossPhaseLight.position.set(boss.x, 3.2, boss.z);

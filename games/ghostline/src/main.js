@@ -1,13 +1,15 @@
 import './styles.css';
 import { GameEngine } from './core/GameEngine.js';
 import { applyInputProfile } from './util/inputProfile.js';
-import { preloadCharacterModels } from './entities/CharacterModels.js';
+import { preloadCharacterModels, getCharacterTemplateClipCounts } from './entities/CharacterModels.js';
 
 window.addEventListener('DOMContentLoaded', () => {
   applyInputProfile();
   window.matchMedia('(hover: none), (pointer: coarse)').addEventListener('change', applyInputProfile);
   (async () => {
     await preloadCharacterModels();
-    window.__GHOSTLINE__ = new GameEngine();
+    const engine = new GameEngine();
+    engine.characterTemplateClips = getCharacterTemplateClipCounts();
+    window.__GHOSTLINE__ = engine;
   })();
 });

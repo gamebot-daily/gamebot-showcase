@@ -30,6 +30,10 @@ export class HUD {
     this.elBriefing = document.getElementById('briefing-banner');
     this.elBriefTitle = document.getElementById('briefing-title');
     this.elBriefSub = document.getElementById('briefing-sub');
+    this.elObjective = document.getElementById('objective-banner');
+    this.elObjectiveText = document.getElementById('objective-text');
+    this.elHoldWrap = document.getElementById('hold-progress-wrap');
+    this.elHoldFill = document.getElementById('hold-progress-fill');
     this.elEdges = document.getElementById('edge-indicators');
 
     this.btnCam = document.getElementById('btn-cam-mode');
@@ -58,6 +62,7 @@ export class HUD {
   setVisible(v) {
     this.elHud.classList.toggle('hidden', !v);
     if (!v && this.elGuideBanner) this.elGuideBanner.classList.add('hidden');
+    if (!v && this.elObjective) this.elObjective.classList.add('hidden');
   }
 
   syncGuideToggle(enabled) {
@@ -177,6 +182,26 @@ export class HUD {
     }
   }
 
+  _updateHelipadObjective(state) {
+    if (!this.elObjective || !this.elObjectiveText) return;
+    if (!state.helipadHeist) {
+      this.elObjective.classList.add('hidden');
+      return;
+    }
+    this.elObjective.classList.remove('hidden');
+    if (state.recorderStolen) {
+      this.elObjectiveText.textContent = 'CARRY THE RECORDER TO EXTRACTION';
+    } else {
+      this.elObjectiveText.textContent = 'STEAL THE FLIGHT RECORDER';
+    }
+    const holding = !state.recorderStolen && state.recorderHold > 0;
+    if (this.elHoldWrap) this.elHoldWrap.classList.toggle('hidden', !holding);
+    if (holding && this.elHoldFill) {
+      const pct = Math.max(0, Math.min(100, (state.recorderHold / (state.recorderHoldMax || 1)) * 100));
+      this.elHoldFill.style.width = `${pct}%`;
+    }
+  }
+
   update(state, camera) {
     if (!state.sector) return;
 
@@ -188,7 +213,16 @@ export class HUD {
     this.elCredits.textContent = `₵ ${state.credits}`;
 
     const aliveCount = state.enemies.filter((e) => e.alive).length;
-    this.elHostiles.textContent = state.extractUnlocked ? 'EXTRACT READY' : `HOSTILES: ${aliveCount}`;
+    if (state.helipadHeist) {
+      this.elHostiles.textContent = state.recorderStolen
+        ? 'EXTRACT READY'
+        : state.recorderHold > 0
+          ? 'STEALING RECORDER'
+          : 'STEAL RECORDER';
+    } else {
+      this.elHostiles.textContent = state.extractUnlocked ? 'EXTRACT READY' : `HOSTILES: ${aliveCount}`;
+    }
+    this._updateHelipadObjective(state);
 
     if (state.isLoud) {
       this.elPhase.textContent = 'LOUD PHASE';
