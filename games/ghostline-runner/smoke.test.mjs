@@ -86,6 +86,104 @@ export async function run({ page, url, assert, screenshot }) {
   const ctrlBox = await page.locator('#controls').boundingBox();
   assert.ok(ctrlBox.y >= playBox.y + playBox.height - 1, 'controls sit below playfield');
 
+  await page.evaluate(() => window.__GHOSTLINE_RUNNER__.harnessStart());
+  await runPadTouch(page, runPad, 0.82, 'touchstart', 11);
+  let leftGroundEarly = false;
+  let groundedX = 0;
+  for (let i = 0; i < 50; i++) {
+    await page.waitForTimeout(40);
+    const st = await page.evaluate(() => window.__GHOSTLINE_RUNNER__.getState());
+    groundedX = st.x;
+    if (!st.onGround) leftGroundEarly = true;
+    if (st.x > 560) break;
+  }
+  await runPadTouch(page, runPad, 0.5, 'touchend', 11);
+  assert.equal(
+    await page.evaluate(() => window.__GHOSTLINE_RUNNER__.getState().springs),
+    0,
+    'opening path has no spring',
+  );
+  assert.ok(!leftGroundEarly, `hero stays grounded while running until jump (x=${groundedX})`);
+  assert.ok(groundedX > 500, `run reached the old spring stretch (x=${groundedX})`);
+
+  const plats = await page.evaluate(() => window.__GHOSTLINE_RUNNER__.getState().plats);
+  for (let i = 0; i < plats.length - 1; i++) {
+    const edge = plats[i].x + plats[i].w;
+    const next = plats[i + 1];
+    const startX = Math.max(plats[i].x + 16, edge - 150);
+    await page.evaluate(
+      ({ x, platY }) => window.__GHOSTLINE_RUNNER__.harnessStand(x, platY),
+      { x: startX, platY: plats[i].y },
+    );
+    await runPadTouch(page, runPad, 0.82, 'touchstart', 20 + i);
+    let jumped = false;
+    let landed = null;
+    let fired = false;
+    for (let step = 0; step < 80; step++) {
+      await page.waitForTimeout(35);
+      const st = await page.evaluate(() => window.__GHOSTLINE_RUNNER__.getState());
+      assert.equal(st.mode, 'play', `gap ${i}: still playing`);
+      assert.ok(st.hearts >= 1, `gap ${i}: hero died (hearts=${st.hearts}, x=${st.x})`);
+      if (i === 0 && !fired && st.x > startX + 20) {
+        await tapRect(page, await page.locator('#btn-fire').boundingBox());
+        fired = true;
+      }
+      if (!jumped && st.onGround && st.x >= edge - 70) {
+        await tapRect(page, await page.locator('#btn-jump').boundingBox());
+        jumped = true;
+      }
+      if (jumped && st.onGround && st.x + 8 >= next.x && st.x <= next.x + next.w) {
+        landed = st;
+        break;
+      }
+    }
+    await runPadTouch(page, runPad, 0.5, 'touchend', 20 + i);
+    assert.ok(jumped, `gap ${i}: jump pressed near edge ${edge}`);
+    assert.ok(landed, `gap ${i}: landed on next platform starting ${next.x}`);
+    assert.ok(landed.hearts >= 1 && landed.mode === 'play', `gap ${i}: landed without dying`);
+  }
+
+  const gapEdge = plats[0].x + plats[0].w;
+  await page.evaluate(
+    ({ x, platY }) => window.__GHOSTLINE_RUNNER__.harnessStand(x, platY),
+    { x: gapEdge - 150, platY: plats[0].y },
+  );
+  await runPadTouch(page, runPad, 0.82, 'touchstart', 60);
+  const gapFrames = [];
+  let gapJumped = false;
+  for (let step = 0; step < 40 && !gapJumped; step++) {
+    await page.waitForTimeout(30);
+    const st = await page.evaluate(() => window.__GHOSTLINE_RUNNER__.getState());
+    if (st.onGround && st.x >= gapEdge - 70) {
+      await tapRect(page, await page.locator('#btn-jump').boundingBox());
+      gapJumped = true;
+    }
+  }
+  for (let i = 0; i < 4; i++) {
+    await page.waitForTimeout(90);
+    await shotStage(page, `ghostline-runner-gap-f${i}.png`);
+    const st = await page.evaluate(() => window.__GHOSTLINE_RUNNER__.getState());
+    gapFrames.push(st.heroFrame);
+    if (st.onGround && st.x + 52 >= plats[1].x) {
+      await runPadTouch(page, runPad, 0.5, 'touchend', 60);
+    }
+  }
+  let gapLand = await page.evaluate(() => window.__GHOSTLINE_RUNNER__.getState());
+  for (let step = 0; step < 24 && !(gapLand.onGround && gapLand.x + 52 >= plats[1].x); step++) {
+    await page.waitForTimeout(40);
+    gapLand = await page.evaluate(() => window.__GHOSTLINE_RUNNER__.getState());
+  }
+  await runPadTouch(page, runPad, 0.5, 'touchend', 60);
+  await shotStage(page, 'ghostline-runner-gap-clear-844.png');
+  assert.ok(gapJumped, 'first gap jump pressed');
+  assert.ok(gapFrames.length >= 3, `first gap strip captured (${gapFrames.join(',')})`);
+  assert.ok(gapLand.mode === 'play' && gapLand.hearts >= 1, 'first gap clear stays alive');
+  assert.ok(
+    gapLand.onGround && gapLand.x + 52 >= plats[1].x && gapLand.x <= plats[1].x + plats[1].w,
+    `first gap clear lands on the next platform (x=${gapLand.x})`,
+  );
+
+  await page.evaluate(() => window.__GHOSTLINE_RUNNER__.harnessStart());
   const x0 = await page.evaluate(() => window.__GHOSTLINE_RUNNER__.getState().x);
   await runPadTouch(page, runPad, 0.82, 'touchstart', 1);
   const runSamples = [];

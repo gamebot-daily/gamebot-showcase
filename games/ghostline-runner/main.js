@@ -16,11 +16,11 @@ const PLAT_H = 54;
 const FLOOR_Y = 256;
 const ENEMY_H = 96;
 
-const GRAVITY = 2200;
+const GRAVITY = 1550;
 const RUN_ACCEL = 2400;
 const RUN_MAX = 320;
 const FRICTION = 1900;
-const JUMP_V = -430;
+const JUMP_V = -580;
 const SPRING_V = -620;
 const BULLET_SPEED = 520;
 const HARNESS =
@@ -128,7 +128,6 @@ function buildLevel() {
   const step = 34;
 
   addPlat(0, g, 620);
-  springs.push({ x: 500, y: g - 46, w: 56, h: 46 });
   spikes.push({ x: 640, y: g - 28, w: 150, h: 36 });
   addPlat(810, g, 460);
   addPlat(1320, g - 78, 280);
@@ -968,8 +967,24 @@ window.__GHOSTLINE_RUNNER__ = {
     heroStandH: state.player?.heroStandH || 0,
     heroHeadY: state.player?.heroHeadY || 0,
     heroFootY: state.player?.heroFootY || 0,
+    onGround: !!state.player?.onGround,
+    springs: level.springs.length,
+    plats: level.plats.map((plat) => ({ x: plat.x, y: plat.y, w: plat.w })),
     assetsReady,
   }),
+  harnessStart() {
+    state.mode = 'play';
+    state.frozen = false;
+    state.invuln = 0;
+    state.complete = false;
+    overlay.hidden = true;
+    hud.hidden = false;
+    controls.hidden = false;
+    state.player = makePlayer();
+    state.checkpoint = { x: 120, y: FLOOR_Y - HERO_H };
+    level.recorder.taken = false;
+    updateHud();
+  },
   harnessFreeze(on = true) {
     state.frozen = on;
     if (state.player) {
@@ -986,6 +1001,8 @@ window.__GHOSTLINE_RUNNER__ = {
     hud.hidden = false;
     controls.hidden = false;
     state.player.hearts = 3;
+    state.collect = 0;
+    state.timeLeft = 120;
     state.invuln = 99;
     const cfg = level.poses[pose] || level.poses.opening;
     snapOnPlatform(cfg.x, cfg.platY);
@@ -1009,6 +1026,19 @@ window.__GHOSTLINE_RUNNER__ = {
   },
   setPlayerPos(x, y) {
     snapOnPlatform(x, y + (state.player?.h || HERO_H));
+  },
+  harnessStand(x, platY) {
+    if (!state.player) return;
+    state.mode = 'play';
+    state.frozen = false;
+    state.invuln = 0;
+    overlay.hidden = true;
+    hud.hidden = false;
+    controls.hidden = false;
+    state.player.hearts = 3;
+    state.player.vx = 0;
+    state.player.runIntent = 0;
+    snapOnPlatform(x, platY);
   },
   harnessRunFrame(index) {
     if (!state.player) return;
