@@ -25,27 +25,42 @@ export class WorldFxLayer {
     this.causeTags = [];
     this._pipEls = new Map();
     this._vec = new THREE.Vector3();
+    this._pipAnchor = new THREE.Vector3();
+    this._headWorld = new THREE.Vector3();
     this._bbox = new THREE.Box3();
   }
 
-  /** World-space anchor above the head for multi-HP pips (XZ from gameplay pos, Y from rig). */
-  _enemyPipAnchor(enemy, out) {
-    out.set(enemy.x, 2.1, enemy.z);
+  /** World-space anchor for multi-HP pips (mesh bounds at 82% height, same basis as 821d000). */
+  _enemyPipAnchor(enemy) {
+    const out = this._pipAnchor;
+    out.set(enemy.x, 1.65, enemy.z);
     const mesh = enemy.mesh;
     if (!mesh) return out;
+    mesh.position.set(enemy.x, enemy.y ?? 0, enemy.z);
     mesh.updateMatrixWorld(true);
+    mesh.traverse((o) => {
+      if (o.isSkinnedMesh) o.computeBoundingBox();
+    });
+    this._bbox.setFromObject(mesh);
+    if (this._bbox.isEmpty()) return out;
+    const h = this._bbox.max.y - this._bbox.min.y;
+    out.x = (this._bbox.min.x + this._bbox.max.x) * 0.5;
+    out.y = this._bbox.min.y + h * 0.82;
+    out.z = (this._bbox.min.z + this._bbox.max.z) * 0.5;
     let head = null;
     mesh.traverse((o) => {
       if (!o.isBone) return;
       if (/^head$/i.test(o.name) || /:head$/i.test(o.name)) head = o;
     });
     if (head) {
-      head.getWorldPosition(this._vec);
-      out.y = this._vec.y + 0.62;
-      return out;
+      head.getWorldPosition(this._headWorld);
+      const dx = this._headWorld.x - out.x;
+      const dz = this._headWorld.z - out.z;
+      if (dx * dx + dz * dz < 1.44) {
+        out.x = this._headWorld.x;
+        out.z = this._headWorld.z;
+      }
     }
-    this._bbox.setFromObject(mesh);
-    if (!this._bbox.isEmpty()) out.y = this._bbox.max.y + 0.72;
     return out;
   }
 
@@ -66,6 +81,7 @@ export class WorldFxLayer {
   }
 
   update(dt, camera, canvas, enemies) {
+    camera.updateMatrixWorld(true);
     const rect = canvas.getBoundingClientRect();
     const w = rect.width;
     const h = rect.height;
@@ -113,8 +129,8 @@ export class WorldFxLayer {
         pips[i].classList.toggle('empty', !lit);
       }
 
-      const anchor = this._enemyPipAnchor(e, this._vec);
-      this._projectPip(anchor.x, anchor.y, anchor.z, camera, rect, w, h, pipWrap);
+      const anchor = this._enemyPipAnchor(e);
+      this._project(anchor.x, anchor.y, anchor.z, camera, rect, w, h, pipWrap);
       this._nudgePipFromCameraCluster(pipWrap);
       pipWrap.style.opacity = '1';
     }
@@ -149,13 +165,6 @@ export class WorldFxLayer {
     let top = parseFloat(el.style.top) || box.top + box.height * 0.5;
     top = zone.bottom + box.height * 0.5 + 8;
     el.style.top = `${top}px`;
-  }
-
-  _projectPip(wx, wy, wz, camera, rect, w, h, el) {
-    this._project(wx, wy, wz, camera, rect, w, h, el);
-    if (el.style.visibility === 'hidden') return;
-    const py = parseFloat(el.style.top);
-    if (Number.isFinite(py)) el.style.top = `${py - 26}px`;
   }
 
   _project(wx, wy, wz, camera, rect, w, h, el) {

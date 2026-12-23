@@ -139,54 +139,62 @@ function boostReadabilityMaterials(object, accentHex, emissiveBoost = 1.35) {
   });
 }
 
-/** Per-type albedo + subtle rim on shared Worker GLB (readable, distinct, low bloom). */
-function applyWorkerEnemyMaterials(model, type, cfg) {
-  const accent = new THREE.Color(cfg.color);
-  const ring = new THREE.Color(cfg.ring);
-  const typeMix =
-    type === 'shield' ? 0.34 :
-    type === 'sniper' ? 0.28 :
-    type === 'armored' ? 0.32 :
-    type === 'link_twin' ? 0.3 :
-    type === 'turret' ? 0.26 :
-    0.3;
-
-  model.traverse((o) => {
+/** Worker / guard: keep mesh albedo readable without accent emissive bloom near the player light. */
+function boostGuardWorkerMaterials(object) {
+  object.traverse((o) => {
     if (!o.isMesh || !o.material) return;
     const mats = Array.isArray(o.material) ? o.material : [o.material];
     for (const m of mats) {
       if (m.color) {
         const base = m.color.clone();
         const lum = 0.299 * base.r + 0.587 * base.g + 0.114 * base.b;
-        if (lum > 0.46) {
-          base.multiplyScalar(0.92);
-          base.lerp(new THREE.Color(0xcfb840), 0.32);
-          if (type === 'sniper') base.lerp(new THREE.Color(0xffd850), 0.38);
-          if (type === 'turret') base.lerp(new THREE.Color(0xff9090), 0.22);
-        } else if (lum < 0.22) {
-          base.multiplyScalar(1.32);
-          base.lerp(new THREE.Color(0x98a4b0), 0.2);
+        if (lum > 0.5) {
+          base.multiplyScalar(0.82);
+          base.lerp(new THREE.Color(0x7a7268), 0.06);
+        } else if (lum < 0.2) {
+          base.multiplyScalar(1.22);
+          base.lerp(new THREE.Color(0x98a0a8), 0.14);
         } else {
-          base.multiplyScalar(1.16);
-          base.lerp(accent, typeMix + 0.06);
-          if (type === 'striker') base.lerp(new THREE.Color(0xff3d88), 0.26);
-          if (type === 'shield') base.lerp(new THREE.Color(0x3d98ff), 0.28);
-          if (type === 'armored') base.lerp(new THREE.Color(0xe07820), 0.3);
-          if (type === 'link_twin') base.lerp(new THREE.Color(0xff7828), 0.24);
-          if (type === 'turret') base.lerp(new THREE.Color(0xcc4040), 0.18);
+          base.multiplyScalar(1.1);
         }
         m.color.copy(base);
       }
       if (m.emissive) {
-        m.emissive.copy(ring);
-        const lum = m.color
-          ? 0.299 * m.color.r + 0.587 * m.color.g + 0.114 * m.color.b
-          : 0.35;
-        const rim = lum > 0.52 ? 0.05 : type === 'sniper' ? 0.12 : 0.1;
-        m.emissiveIntensity = rim;
+        m.emissive.multiplyScalar(0.08);
+        if (typeof m.emissiveIntensity === 'number') m.emissiveIntensity = Math.min(m.emissiveIntensity, 0.05);
       }
-      if (typeof m.metalness === 'number') m.metalness = Math.min(m.metalness, 0.32);
-      if (typeof m.roughness === 'number') m.roughness = Math.max(m.roughness, 0.54);
+      if (typeof m.metalness === 'number') m.metalness = Math.min(m.metalness, 0.34);
+      if (typeof m.roughness === 'number') m.roughness = Math.max(m.roughness, 0.56);
+    }
+  });
+}
+
+/** Type accent on vest/mid-tones only — never repaint helmet, skin, or pants. */
+function applyGuardTypeAccent(model, type, cfg) {
+  const accent = new THREE.Color(cfg.color);
+  const vestLerp =
+    type === 'striker' ? 0.06 :
+    type === 'shield' ? 0.07 :
+    type === 'sniper' ? 0.04 :
+    type === 'armored' ? 0.08 :
+    type === 'link_twin' ? 0.06 :
+    type === 'turret' ? 0.05 :
+    0.05;
+
+  model.traverse((o) => {
+    if (!o.isMesh || !o.material) return;
+    const mats = Array.isArray(o.material) ? o.material : [o.material];
+    for (const m of mats) {
+      if (!m.color) continue;
+      const lum = 0.299 * m.color.r + 0.587 * m.color.g + 0.114 * m.color.b;
+      if (lum >= 0.21 && lum <= 0.48) {
+        m.color.lerp(accent, vestLerp);
+        if (type === 'shield') m.color.lerp(new THREE.Color(0x48a8ff), 0.04);
+        if (type === 'armored') m.color.lerp(new THREE.Color(0xe09030), 0.05);
+      }
+      if (type === 'sniper' && lum > 0.48 && lum < 0.62) {
+        m.color.lerp(new THREE.Color(0xffcc44), 0.07);
+      }
     }
   });
 }
@@ -459,7 +467,8 @@ export function createEnemyMesh(type) {
   if (extraScale !== 1) model.scale.multiplyScalar(extraScale);
 
   if (modelKey === 'guard') {
-    applyWorkerEnemyMaterials(model, type, cfg);
+    boostGuardWorkerMaterials(model);
+    applyGuardTypeAccent(model, type, cfg);
   } else {
     const emBoost = type === 'boss_archon' ? 2.5 : type === 'enforcer' ? 2.05 : 1.85;
     boostReadabilityMaterials(model, cfg.color, emBoost);

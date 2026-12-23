@@ -136,6 +136,28 @@ async function ensureGuideOn(page) {
   await page.waitForTimeout(80);
 }
 
+/** After harness teleports the runner, snap FX overlays to the posed camera/enemy state. */
+async function syncWorldHpPipsForModelShots(page) {
+  await page.evaluate(() => {
+    const g = window.__GHOSTLINE__;
+    if (!g?.worldFx) return;
+    for (const en of g.enemies) {
+      if (!en.alive) continue;
+      en.vx = 0;
+      en.vz = 0;
+      if (!en.mesh) continue;
+      en.mesh.position.set(en.x, en.y ?? 0, en.z);
+    }
+    g.playerMesh?.position.set(g.player.x, 0, g.player.z);
+    for (let i = 0; i < 6; i++) g._tickCharacterAnimations(1 / 30);
+    g.sceneMgr.camera.updateMatrixWorld(true);
+    for (let i = 0; i < 10; i++) {
+      g.worldFx.update(1 / 30, g.sceneMgr.camera, g.canvas, g.enemies);
+    }
+  });
+  await page.waitForTimeout(80);
+}
+
 async function screenshotCanvasCenter(page, filename) {
   const box = await page.locator('#webgl-canvas').boundingBox();
   if (!box || box.width <= 0) throw new Error('canvas bounding box for center crop');
@@ -723,7 +745,10 @@ export async function run({ page, url, assert, screenshot }) {
       en.vz = 0;
     }
     for (let i = 0; i < 14; i++) g._tickCharacterAnimations(1 / 30);
+    const secTime = performance.now() / 1000;
+    g.sceneMgr.updateCamera(0, g.player.x, g.player.z, 0, 0, false, false, secTime);
   });
+  await syncWorldHpPipsForModelShots(page);
   await page.waitForTimeout(250);
   await screenshotCanvasCenter(page, 'ghostline-models-idle-portrait-390.png');
   await page.evaluate(() => {
@@ -736,11 +761,16 @@ export async function run({ page, url, assert, screenshot }) {
         e.vz = -1.5;
       }
     }
+    const secTime = performance.now() / 1000;
+    g.sceneMgr.updateCamera(0, g.player.x, g.player.z, 0, 0, false, false, secTime);
     for (let i = 0; i < 18; i++) g._tickCharacterAnimations(1 / 30);
   });
-  await page.waitForTimeout(350);
+  await syncWorldHpPipsForModelShots(page);
+  await page.waitForTimeout(120);
   await screenshotCanvasCenter(page, 'ghostline-models-run-portrait-390.png');
+  await syncWorldHpPipsForModelShots(page);
   await screenshotCanvasCenter(page, 'ghostline-characters-close-portrait-390.png');
+  await syncWorldHpPipsForModelShots(page);
   await screenshot('ghostline-sector1-models-portrait-390.png');
   await page.setViewportSize({ width: 844, height: 390 });
   await page.waitForTimeout(200);
