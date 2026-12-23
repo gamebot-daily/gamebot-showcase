@@ -138,7 +138,7 @@ export class SceneManager {
     this.moodLight.position.set(0, 14, 0);
     this.scene.add(this.moodLight);
 
-    this.characterFill = new THREE.DirectionalLight(0xfff1e4, 2.55);
+    this.characterFill = new THREE.DirectionalLight(0xfff1e4, 3.15);
     this.characterFill.position.set(-10, 22, 14);
     this.scene.add(this.characterFill);
 
@@ -146,7 +146,7 @@ export class SceneManager {
     this.characterRim.position.set(14, 8, -12);
     this.scene.add(this.characterRim);
 
-    this.characterKey = new THREE.DirectionalLight(0xfff6ee, 1.15);
+    this.characterKey = new THREE.DirectionalLight(0xfff6ee, 1.55);
     this.characterKey.position.set(-4, 16, 10);
     this.scene.add(this.characterKey);
   }

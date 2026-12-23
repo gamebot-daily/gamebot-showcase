@@ -67,9 +67,10 @@ export class WorldFxLayer {
     });
     if (this._bbox.isEmpty()) this._bbox.setFromObject(mesh);
     if (this._bbox.isEmpty()) return out;
-    out.x = (this._bbox.min.x + this._bbox.max.x) * 0.5;
-    out.z = (this._bbox.min.z + this._bbox.max.z) * 0.5;
-    out.y = this._bbox.max.y + 0.1;
+    // Keep the pip column on the unit origin so a wide crawler stays centered.
+    out.x = enemy.x;
+    out.z = enemy.z;
+    out.y = this._bbox.max.y + 0.12;
     return out;
   }
 

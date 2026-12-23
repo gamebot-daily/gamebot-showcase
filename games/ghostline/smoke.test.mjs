@@ -911,7 +911,32 @@ export async function run({ page, url, assert, screenshot }) {
   }
   await assertBriefingDoesNotOverlapBottomHud(page, assert, 'Boss sector portrait briefing');
   await assertBriefingDoesNotOverlapBossHud(page, assert, 'Boss sector portrait briefing');
+  await page.evaluate(() => {
+    document.getElementById('briefing-banner')?.classList.add('hidden');
+    document.getElementById('guide-banner')?.classList.add('hidden');
+    const g = window.__GHOSTLINE__;
+    const boss = g.enemies.find((e) => e.type === 'boss_archon' && e.alive);
+    if (!boss) return;
+    const hold = () => {
+      const cam = g.sceneMgr.camera;
+      cam.position.set(boss.x, 16.5, boss.z + 13.5);
+      cam.lookAt(boss.x, 1.6, boss.z);
+      cam.updateMatrixWorld();
+      g.sceneMgr.camTarget.set(boss.x, 0, boss.z);
+      g.sceneMgr.camPos.set(boss.x, 16.5, boss.z + 13.5);
+    };
+    hold();
+    g.sceneMgr.updateCamera = hold;
+    g.sceneMgr.render();
+  });
+  await page.waitForTimeout(200);
   await screenshot('ghostline-boss-portrait-390.png');
+  await page.evaluate(() => {
+    document.getElementById('guide-banner')?.classList.remove('hidden');
+    const g = window.__GHOSTLINE__;
+    if (g?.sceneMgr) delete g.sceneMgr.updateCamera;
+  });
+  await ensureGuideOn(page);
   await assertGuideDoesNotOverlapActions(page, assert, 'Boss sector portrait guide ON');
   await assertWorldPipsAvoidCameraHud(page, assert, 'Boss portrait');
 

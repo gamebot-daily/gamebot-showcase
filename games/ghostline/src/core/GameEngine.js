@@ -788,11 +788,11 @@ export class GameEngine {
     floorTex.repeat.set(sectorData.width / 8, sectorData.depth / 8);
     const floorMat = new THREE.MeshStandardMaterial({
       map: floorTex,
-      color: 0x1a4048,
-      emissive: 0x082830,
-      emissiveIntensity: 0.05,
-      roughness: 0.5,
-      metalness: 0.36
+      color: 0x4a8490,
+      emissive: 0x0c343c,
+      emissiveIntensity: 0.16,
+      roughness: 0.56,
+      metalness: 0.22
     });
     const floor = new THREE.Mesh(
       new THREE.BoxGeometry(sectorData.width, 1.2, sectorData.depth),

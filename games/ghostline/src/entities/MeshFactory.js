@@ -11,11 +11,11 @@ export function getFloorTexture() {
   canvas.height = 512;
   const ctx = canvas.getContext('2d');
 
-  ctx.fillStyle = '#123038';
+  ctx.fillStyle = '#163840';
   ctx.fillRect(0, 0, 512, 512);
 
   // Dark teal panel fill, kept dim so machines stay readable
-  ctx.fillStyle = '#1a4048';
+  ctx.fillStyle = '#1e4a54';
   for (let x = 4; x < 512; x += 64) {
     for (let y = 4; y < 512; y += 64) {
       ctx.fillRect(x, y, 56, 56);
@@ -29,7 +29,7 @@ export function getFloorTexture() {
   }
 
   // Soft neon panel seams
-  ctx.strokeStyle = 'rgba(0, 210, 230, 0.22)';
+  ctx.strokeStyle = 'rgba(0, 210, 230, 0.28)';
   ctx.lineWidth = 2;
   for (let i = 0; i <= 512; i += 64) {
     ctx.beginPath(); ctx.moveTo(i, 0); ctx.lineTo(i, 512); ctx.stroke();
@@ -336,21 +336,22 @@ export function createEnemyMeshProcedural(type) {
 
 export function createWallMesh(wall) {
   const group = new THREE.Group();
-  const h = wall.type === 'railing' ? 1.05 : wall.type === 'glass' ? 2.2 : 2.1;
+  // Visual slabs stay low so machines are not covered. Collision still uses the wall footprint.
+  const h = wall.type === 'railing' ? 0.42 : wall.perimeter ? 0.34 : 0.16;
 
-  const addNeonOutline = (height, opacity = 0.92) => {
+  const addNeonOutline = (height, opacity = 0.46) => {
     const edgeMat = new THREE.MeshBasicMaterial({
-      color: COLORS.cyan,
+      color: 0x3ecfde,
       transparent: true,
       opacity
     });
     const glowMat = new THREE.MeshBasicMaterial({
-      color: COLORS.cyan,
+      color: 0x1aa8b8,
       transparent: true,
-      opacity: 0.18,
+      opacity: 0.1,
       depthWrite: false
     });
-    const t = 0.07;
+    const t = 0.045;
     const y = height;
     const hw = wall.w * 0.5;
     const hd = wall.d * 0.5;
@@ -364,7 +365,7 @@ export function createWallMesh(wall) {
       const edge = new THREE.Mesh(new THREE.BoxGeometry(ew, eh, ed), edgeMat);
       edge.position.set(ex, y, ez);
       group.add(edge);
-      const glow = new THREE.Mesh(new THREE.BoxGeometry(ew + 0.08, eh + 0.04, ed + 0.08), glowMat);
+      const glow = new THREE.Mesh(new THREE.BoxGeometry(ew + 0.1, eh + 0.03, ed + 0.1), glowMat);
       glow.position.set(ex, y, ez);
       group.add(glow);
     }
@@ -372,30 +373,32 @@ export function createWallMesh(wall) {
 
   if (wall.type === 'glass' || wall.type === 'railing') {
     const mat = new THREE.MeshStandardMaterial({
-      color: 0x0d2a30,
-      roughness: 0.42,
-      metalness: 0.38,
-      emissive: 0x08343c,
-      emissiveIntensity: 0.18,
+      color: 0x12343c,
+      roughness: 0.48,
+      metalness: 0.28,
+      emissive: 0x0a3038,
+      emissiveIntensity: 0.12,
       transparent: true,
-      opacity: wall.type === 'railing' ? 0.78 : 0.88
+      opacity: wall.type === 'railing' ? 0.82 : 0.9
     });
     const pane = new THREE.Mesh(new THREE.BoxGeometry(wall.w, h, wall.d), mat);
     pane.position.y = h * 0.5;
     group.add(pane);
-    addNeonOutline(h + 0.02, 0.95);
+    addNeonOutline(h + 0.02, wall.type === 'railing' ? 0.5 : 0.42);
   } else {
     const mat = new THREE.MeshStandardMaterial({
-      color: 0x10242a,
-      roughness: 0.5,
-      metalness: 0.55
+      color: 0x14343c,
+      roughness: 0.52,
+      metalness: 0.32,
+      emissive: 0x0a2830,
+      emissiveIntensity: 0.08
     });
     const body = new THREE.Mesh(new THREE.BoxGeometry(wall.w, h, wall.d), mat);
     body.position.y = h * 0.5;
     body.castShadow = true;
     body.receiveShadow = true;
     group.add(body);
-    addNeonOutline(h + 0.03, wall.perimeter ? 0.55 : 0.88);
+    addNeonOutline(h + 0.02, wall.perimeter ? 0.34 : 0.4);
   }
 
   group.position.set(wall.x, 0, wall.z);

@@ -38,8 +38,8 @@ const ENEMY_TYPE_TO_MODEL = {
 /** Visual-only extents (collision radii stay in constants / EnemyAI). */
 const TARGET_EXTENT = {
   // Striker is long and narrow; fit the hull so the wings read at the game camera.
-  player: 5.7,
-  echo: 5.7,
+  player: 6.5,
+  echo: 6.5,
   striker: 3.35,
   shield: 3.55,
   sniper: 3.45,
@@ -64,15 +64,15 @@ const ROLE_LOOK = {
     accent: 0x00e5ff,
     kind: 'tex',
     sat: 0,
-    val: 1.08,
-    contrast: 1.38,
-    tint: 0xd7dee6,
-    metallic: 0.58,
-    rough: 0.36,
-    rim: 0.72,
-    rimPow: 0.75,
-    glowBright: 0.8,
-    glowStrength: 1.55
+    val: 1.32,
+    contrast: 1.18,
+    tint: 0xe2e8ee,
+    metallic: 0.36,
+    rough: 0.4,
+    rim: 0.85,
+    rimPow: 0.72,
+    glowBright: 0.62,
+    glowStrength: 1.85
   },
   echo: {
     accent: 0xb64dff,
@@ -107,15 +107,15 @@ const ROLE_LOOK = {
     accent: 0xff4a1a,
     kind: 'tex',
     sat: 0,
-    val: 1.62,
-    contrast: 1.18,
-    tint: 0xd0d7de,
-    metallic: 0.34,
-    rough: 0.46,
-    rim: 1.85,
-    rimPow: 0.66,
-    glowBright: 0.52,
-    glowStrength: 2.05
+    val: 1.08,
+    contrast: 1.1,
+    tint: 0xc5ced6,
+    metallic: 0.4,
+    rough: 0.44,
+    rim: 1.35,
+    rimPow: 0.68,
+    glowBright: 0.7,
+    glowStrength: 2.2
   },
   boss: {
     accent: 0xc040ff,
@@ -149,18 +149,18 @@ let loadPromise = null;
 
 function quaterniusMats() {
   return {
-    Main: { kind: 'metal', color: 0x5a6470, metallic: 0.68, rough: 0.38, rim: 0.95, rimPow: 0.72 },
-    'Material.001': { kind: 'metal', color: 0x5a6470, metallic: 0.68, rough: 0.38, rim: 0.95, rimPow: 0.72 },
-    Main2: { kind: 'metal', color: 0x6a7480, metallic: 0.62, rough: 0.36 },
-    'Material.002': { kind: 'metal', color: 0x6a7480, metallic: 0.62, rough: 0.36 },
-    Edge: { kind: 'glow', strength: 2 },
-    'Material.004': { kind: 'glow', strength: 2 },
-    Material: { kind: 'glow', strength: 4 },
-    Eye: { kind: 'glow', strength: 4 },
-    Dark: { kind: 'metal', color: 0x0e1116, metallic: 0.3, rough: 0.2 },
-    'Material.003': { kind: 'metal', color: 0x0e1116, metallic: 0.3, rough: 0.2 },
-    Grey: { kind: 'metal', color: 0x2f343b },
-    LightGrey: { kind: 'metal', color: 0x3c434c }
+    Main: { kind: 'metal', color: 0xa4aeb8, metallic: 0.28, rough: 0.48, rim: 1.15, rimPow: 0.68 },
+    'Material.001': { kind: 'metal', color: 0xa4aeb8, metallic: 0.28, rough: 0.48, rim: 1.15, rimPow: 0.68 },
+    Main2: { kind: 'metal', color: 0xb0bac4, metallic: 0.26, rough: 0.44, rim: 0.8, rimPow: 0.68 },
+    'Material.002': { kind: 'metal', color: 0xb0bac4, metallic: 0.26, rough: 0.44, rim: 0.8, rimPow: 0.68 },
+    Edge: { kind: 'glow', strength: 2.2 },
+    'Material.004': { kind: 'glow', strength: 2.2 },
+    Material: { kind: 'glow', strength: 3.4 },
+    Eye: { kind: 'glow', strength: 3.4 },
+    Dark: { kind: 'metal', color: 0x1a2028, metallic: 0.22, rough: 0.38 },
+    'Material.003': { kind: 'metal', color: 0x1a2028, metallic: 0.22, rough: 0.38 },
+    Grey: { kind: 'metal', color: 0x5c6672, metallic: 0.28, rough: 0.48 },
+    LightGrey: { kind: 'metal', color: 0x727c88, metallic: 0.28, rough: 0.46 }
   };
 }
 
@@ -508,6 +508,20 @@ function playCharacterClip(meta, clip, { loop = true, fade = 0.14 } = {}) {
   meta.animAction = next;
 }
 
+function applyPoseLib(scene, animations) {
+  const clip = (animations || []).find((item) => /poselib/i.test(item.name));
+  if (!clip) return false;
+  const mixer = new THREE.AnimationMixer(scene);
+  const action = mixer.clipAction(clip);
+  action.play();
+  mixer.setTime(Math.max(clip.duration, 1 / 24));
+  scene.updateMatrixWorld(true);
+  scene.traverse((node) => {
+    if (node.isSkinnedMesh) node.skeleton?.update();
+  });
+  return true;
+}
+
 function idleClip(clips) {
   return (
     findClip(clips, /\|Idle$/) ||
@@ -631,7 +645,10 @@ export function preloadCharacterModels() {
           userData: src.userData
         };
         const idle = idleClip(indexAnimationClips(src));
-        if (idle && !/poselib/i.test(idle.name)) {
+        if (key === 'turret') {
+          // Bind pose is a closed barrel. PoseLib deploys the sentry base, shields, and head.
+          applyPoseLib(gltf.scene, src.animations);
+        } else if (idle && !/poselib/i.test(idle.name)) {
           const mixer = new THREE.AnimationMixer(gltf.scene);
           mixer.clipAction(idle).play();
           mixer.update(0.12);
