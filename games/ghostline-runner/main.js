@@ -4,7 +4,7 @@
 const LOGIC_W = 844;
 const LOGIC_PLAY_H = 312;
 const CONTROL_H = 78;
-const HERO_H = 86;
+const HERO_H = 72;
 const PLAT_H = 34;
 const FLOOR_Y = 268;
 
@@ -606,12 +606,14 @@ function drawPlatform(plat) {
   ctx.stroke();
   ctx.fillStyle = 'rgba(0, 232, 255, 0.28)';
   ctx.fillRect(plat.x + 6, plat.y + 6, plat.w - 12, 3);
-  ctx.strokeStyle = 'rgba(0, 180, 210, 0.18)';
-  for (let x = plat.x + 18; x < plat.x + plat.w; x += 42) {
-    ctx.beginPath();
-    ctx.moveTo(x, plat.y + 8);
-    ctx.lineTo(x, plat.y + h - 2);
-    ctx.stroke();
+  if (plat.w < 520) {
+    ctx.strokeStyle = 'rgba(0, 180, 210, 0.14)';
+    for (let x = plat.x + 22; x < plat.x + plat.w - 10; x += 64) {
+      ctx.beginPath();
+      ctx.moveTo(x, plat.y + 8);
+      ctx.lineTo(x, plat.y + h - 4);
+      ctx.stroke();
+    }
   }
 }
 
