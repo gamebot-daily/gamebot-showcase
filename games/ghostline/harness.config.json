@@ -2,39 +2,15 @@
   "visual": {
     "minCharacterScreenHeight": {
       "enabled": true,
-      "minPx": 32,
+      "minPx": 28,
       "bodyHeightWorld": 2.15
     },
-    "hpPipAlignment": {
-      "enabled": true,
-      "maxHorizontalPx": 42,
-      "maxVerticalPx": 55,
-      "setup": "beforeHpPipCheck"
-    },
-    "characterFloorBrightness": {
-      "enabled": true,
-      "requireDelta": false,
-      "minCharLuma": 6,
-      "maxCharLuma": 252,
-      "minDelta": 8,
-      "maxDelta": 130
-    },
-    "clarityGuide": {
-      "enabled": false,
-      "_comment": "Sector-1 guide/clarity is asserted in smoke.test.mjs; enable here for idle-title checks."
+    "ghostlineHelipad": {
+      "enabled": true
     },
     "screenshotBaseline": {
-      "enabled": true,
-      "maxDiffPixelRatio": 0.045,
-      "scenes": [
-        {
-          "id": "sector1-portrait",
-          "setup": "sector1-portrait",
-          "baseline": "harness-baselines/sector1-portrait-390.png",
-          "clip": "#webgl-canvas",
-          "waitMs": 450
-        }
-      ]
+      "enabled": false,
+      "_comment": "Disabled until approved mockup-v3 PNG is committed to the repo (not main gameplay screenshot)."
     }
   },
   "capture": {

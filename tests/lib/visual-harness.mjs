@@ -2,6 +2,7 @@ import { readFile, writeFile, mkdir, stat } from 'node:fs/promises';
 import { join, dirname } from 'node:path';
 import { PNG } from 'pngjs';
 import pixelmatch from 'pixelmatch';
+import { runGhostlineVisualChecks } from './ghostline-visual-checks.mjs';
 
 /**
  * HP pips should sit near the projected point above each multi-HP enemy (ghostline-style).
@@ -297,10 +298,13 @@ export async function runVisualChecks(page, assert, ctx) {
     minCharacterScreenHeight: checkMinCharacterScreenHeight,
     characterFloorBrightness: checkCharacterFloorBrightness,
     clarityGuide: checkClarityGuide,
+    ghostlineHelipad: (page, assert, cfg) => runGhostlineVisualChecks(page, assert, cfg),
   };
 
   for (const [name, cfg] of Object.entries(visual)) {
-    if (!cfg?.enabled) continue;
+    if (cfg?.enabled === false) continue;
+    if (name.startsWith('_')) continue;
+    if (cfg?.enabled !== true && name !== 'screenshotBaseline') continue;
     if (name === 'screenshotBaseline') {
       const scenes = cfg.scenes || [];
       for (const scene of scenes) {

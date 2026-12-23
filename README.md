@@ -80,11 +80,18 @@ New checks are **off by default**. A game opts in by adding:
 
 | Check | What it measures |
 |--------|------------------|
-| `hpPipAlignment` | Screen position of `.world-hp-pips` vs projected point above each multi-HP enemy (GHOSTLINE-style DOM pips). |
+| `hpPipAlignment` | Legacy single-pose pip check (superseded by `ghostlineHelipad` on GHOSTLINE). |
+| `ghostlineHelipad` | Sector 1 helipad bundle: live AI tick HP pip alignment (390×844), material/screen character readability, floor palette scan, turret column silhouette + mesh aspect, orange playfield scan. Thresholds in `tests/lib/ghostline-harness-calibration.json`. |
 | `minCharacterScreenHeight` | Minimum projected body height in px at the default phone viewport. |
 | `characterFloorBrightness` | WebGL luma sample at character vs nearby floor (catches glowing-white / near-black blobs). |
 | `clarityGuide` | Within the first N seconds, goal/guide selectors visible for at least `minTotalMs`. |
-| `screenshotBaseline` | Playwright screenshot diff vs committed PNGs (`pixelmatch`; update only with `--update-baselines`). |
+| `screenshotBaseline` | Playwright screenshot diff vs committed PNGs (`pixelmatch`; update only with `--update-baselines`). GHOSTLINE baseline pass/fail is **disabled** until approved mockup-v3 is committed. |
+
+Audit GHOSTLINE harness metrics without full `npm test`:
+
+```bash
+node scripts/run-ghostline-harness-audit.mjs /path/to/checkout   # e.g. PR #62 worktree at 69fa46d
+```
 
 ```bash
 npm test -- ghostline
