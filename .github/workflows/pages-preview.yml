@@ -18,11 +18,8 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  deploy:
+  build:
     runs-on: ubuntu-latest
-    environment:
-      name: github-pages
-      url: ${{ steps.deploy.outputs.page_url }}
     steps:
       - name: Checkout branch (preview content)
         uses: actions/checkout@v4
@@ -49,6 +46,35 @@ jobs:
             branch/ "main-site/previews/${SAFE}/"
           printf '%s\n' "$GITHUB_SHA" > "main-site/previews/${SAFE}/.preview-commit"
           printf '%s\n' "$GITHUB_REF_NAME" > "main-site/previews/${SAFE}/.preview-branch"
+          echo "preview_path=previews/${SAFE}/" >> "$GITHUB_OUTPUT"
+
+      - name: Upload site artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: pages-site
+          path: main-site
+          retention-days: 7
+
+      - name: Preview URL (summary)
+        run: |
+          SAFE="${{ steps.meta.outputs.safe }}"
+          echo "### Preview path" >> "$GITHUB_STEP_SUMMARY"
+          echo "After Pages deploy is enabled, open:" >> "$GITHUB_STEP_SUMMARY"
+          echo "https://gamebot-daily.github.io/gamebot-showcase/previews/${SAFE}/" >> "$GITHUB_STEP_SUMMARY"
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - name: Download site artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: pages-site
+          path: main-site
 
       - name: Configure Pages
         uses: actions/configure-pages@v5
