@@ -788,7 +788,7 @@ export class GameEngine {
     floorTex.repeat.set(sectorData.width / 8, sectorData.depth / 8);
     const floorMat = new THREE.MeshStandardMaterial({
       map: floorTex,
-      color: 0x14343c,
+      color: 0x1a4048,
       emissive: 0x082830,
       emissiveIntensity: 0.05,
       roughness: 0.5,
@@ -2375,6 +2375,8 @@ export class GameEngine {
     if (fill) fill.position.set(x - 7, 18, z + 9);
     const rim = this.sceneMgr.characterRim;
     if (rim) rim.position.set(x + 9, 10, z - 8);
+    const key = this.sceneMgr.characterKey;
+    if (key) key.position.set(x - 3, 14, z + 8);
   }
 
   _tickCharacterAnimations(dt) {

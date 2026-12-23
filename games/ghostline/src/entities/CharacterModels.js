@@ -37,8 +37,9 @@ const ENEMY_TYPE_TO_MODEL = {
 
 /** Visual-only extents (collision radii stay in constants / EnemyAI). */
 const TARGET_EXTENT = {
-  player: 3.85,
-  echo: 3.85,
+  // Striker is long and narrow; fit the hull so the wings read at the game camera.
+  player: 5.7,
+  echo: 5.7,
   striker: 3.35,
   shield: 3.55,
   sniper: 3.45,
@@ -46,7 +47,7 @@ const TARGET_EXTENT = {
   armored: 3.95,
   enforcer: 4.25,
   wire_cutter: 3.55,
-  turret: 3.75,
+  turret: 3.9,
   boss: 6.7
 };
 
@@ -63,27 +64,29 @@ const ROLE_LOOK = {
     accent: 0x00e5ff,
     kind: 'tex',
     sat: 0,
-    val: 1.55,
-    tint: 0xd5dde6,
-    metallic: 0.42,
-    rough: 0.38,
-    rim: 0.38,
+    val: 1.08,
+    contrast: 1.38,
+    tint: 0xd7dee6,
+    metallic: 0.58,
+    rough: 0.36,
+    rim: 0.72,
     rimPow: 0.75,
-    glowBright: 0.74,
-    glowStrength: 1.15
+    glowBright: 0.8,
+    glowStrength: 1.55
   },
   echo: {
     accent: 0xb64dff,
     kind: 'tex',
     sat: 0,
-    val: 1.45,
-    tint: 0xd5dde6,
-    metallic: 0.4,
-    rough: 0.4,
-    rim: 0.4,
+    val: 1.02,
+    contrast: 1.32,
+    tint: 0xd7dee6,
+    metallic: 0.52,
+    rough: 0.38,
+    rim: 0.62,
     rimPow: 0.75,
-    glowBright: 0.74,
-    glowStrength: 1.05
+    glowBright: 0.8,
+    glowStrength: 1.35
   },
   striker: { accent: 0xff2bd6, kind: 'named', mats: quaterniusMats() },
   shield: { accent: 0x3d7bff, kind: 'named', mats: quaterniusMats() },
@@ -94,24 +97,25 @@ const ROLE_LOOK = {
   enforcer: {
     accent: 0xff2a2a,
     kind: 'metalAll',
-    color: 0x6a7380,
-    metallic: 0.52,
-    rough: 0.4,
-    rim: 1,
+    color: 0x5c6672,
+    metallic: 0.62,
+    rough: 0.38,
+    rim: 1.15,
     rimPow: 0.7
   },
   turret: {
     accent: 0xff4a1a,
     kind: 'tex',
     sat: 0,
-    val: 1.85,
-    tint: 0xc5ced6,
-    metallic: 0.28,
-    rough: 0.5,
-    rim: 0.95,
-    rimPow: 0.68,
-    glowBright: 0.8,
-    glowStrength: 1.55
+    val: 1.62,
+    contrast: 1.18,
+    tint: 0xd0d7de,
+    metallic: 0.34,
+    rough: 0.46,
+    rim: 1.85,
+    rimPow: 0.66,
+    glowBright: 0.52,
+    glowStrength: 2.05
   },
   boss: {
     accent: 0xc040ff,
@@ -145,10 +149,10 @@ let loadPromise = null;
 
 function quaterniusMats() {
   return {
-    Main: { kind: 'metal', color: 0x6a7380, metallic: 0.55, rough: 0.4, rim: 0.9, rimPow: 0.72 },
-    'Material.001': { kind: 'metal', color: 0x6a7380, metallic: 0.55, rough: 0.4, rim: 0.9, rimPow: 0.72 },
-    Main2: { kind: 'metal', color: 0x7a8490, metallic: 0.5, rough: 0.38 },
-    'Material.002': { kind: 'metal', color: 0x7a8490, metallic: 0.5, rough: 0.38 },
+    Main: { kind: 'metal', color: 0x5a6470, metallic: 0.68, rough: 0.38, rim: 0.95, rimPow: 0.72 },
+    'Material.001': { kind: 'metal', color: 0x5a6470, metallic: 0.68, rough: 0.38, rim: 0.95, rimPow: 0.72 },
+    Main2: { kind: 'metal', color: 0x6a7480, metallic: 0.62, rough: 0.36 },
+    'Material.002': { kind: 'metal', color: 0x6a7480, metallic: 0.62, rough: 0.36 },
     Edge: { kind: 'glow', strength: 2 },
     'Material.004': { kind: 'glow', strength: 2 },
     Material: { kind: 'glow', strength: 4 },
@@ -162,7 +166,7 @@ function quaterniusMats() {
 
 function bucketMats(gridStrength) {
   return {
-    'Orange plastic': { kind: 'metal', color: 0x6a7380, metallic: 0.52, rough: 0.4, rim: 0.9, rimPow: 0.72 },
+    'Orange plastic': { kind: 'metal', color: 0x5a6470, metallic: 0.64, rough: 0.38, rim: 0.95, rimPow: 0.72 },
     'Metal grid': { kind: 'glow', strength: gridStrength },
     'Black rubber': { kind: 'metal', color: 0x15181d, metallic: 0.2, rough: 0.6 }
   };
@@ -277,6 +281,7 @@ function processTextureMaps(map, spec, accentHex) {
   const accent = new THREE.Color(accentHex);
   const sat = spec.sat ?? 1;
   const val = spec.val ?? 1;
+  const contrast = spec.contrast ?? 1;
   const glowBright = spec.glowBright ?? 1.1;
   const glowCanvas = document.createElement('canvas');
   glowCanvas.width = canvas.width;
@@ -293,9 +298,9 @@ function processTextureMaps(map, spec, accentHex) {
     r = lum + (r - lum) * sat;
     g = lum + (g - lum) * sat;
     b = lum + (b - lum) * sat;
-    r = Math.min(1, r * val * tint.r);
-    g = Math.min(1, g * val * tint.g);
-    b = Math.min(1, b * val * tint.b);
+    r = Math.min(1, Math.max(0, (r - 0.5) * contrast + 0.5) * val * tint.r);
+    g = Math.min(1, Math.max(0, (g - 0.5) * contrast + 0.5) * val * tint.g);
+    b = Math.min(1, Math.max(0, (b - 0.5) * contrast + 0.5) * val * tint.b);
     data[i] = Math.round(r * 255);
     data[i + 1] = Math.round(g * 255);
     data[i + 2] = Math.round(b * 255);
@@ -371,11 +376,28 @@ function applyTex(material, spec, accentHex) {
   addFresnelRim(material, accentHex, spec.rim ?? 0, spec.rimPow ?? 0.72);
 }
 
+function toStandardMaterial(material) {
+  if (!material?.isMeshPhysicalMaterial) return material;
+  const std = new THREE.MeshStandardMaterial();
+  THREE.MeshStandardMaterial.prototype.copy.call(std, material);
+  std.metalness = material.metalness;
+  std.roughness = material.roughness;
+  std.map = material.map;
+  std.emissiveMap = material.emissiveMap;
+  std.normalMap = material.normalMap;
+  std.emissive.copy(material.emissive);
+  std.emissiveIntensity = material.emissiveIntensity;
+  std.color.copy(material.color);
+  return std;
+}
+
 function applyRoleLook(model, roleKey) {
   const look = ROLE_LOOK[roleKey];
   if (!look) return;
   model.traverse((o) => {
     if (!o.isMesh || !o.material) return;
+    if (Array.isArray(o.material)) o.material = o.material.map((m) => toStandardMaterial(m));
+    else o.material = toStandardMaterial(o.material);
     const mats = Array.isArray(o.material) ? o.material : [o.material];
     for (const m of mats) {
       if (look.kind === 'named') {

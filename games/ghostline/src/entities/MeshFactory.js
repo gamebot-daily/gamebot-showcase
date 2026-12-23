@@ -11,11 +11,11 @@ export function getFloorTexture() {
   canvas.height = 512;
   const ctx = canvas.getContext('2d');
 
-  ctx.fillStyle = '#0e242b';
+  ctx.fillStyle = '#123038';
   ctx.fillRect(0, 0, 512, 512);
 
   // Dark teal panel fill, kept dim so machines stay readable
-  ctx.fillStyle = '#143038';
+  ctx.fillStyle = '#1a4048';
   for (let x = 4; x < 512; x += 64) {
     for (let y = 4; y < 512; y += 64) {
       ctx.fillRect(x, y, 56, 56);
