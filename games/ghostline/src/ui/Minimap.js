@@ -67,9 +67,10 @@ export class Minimap {
       if (p.destroyed) continue;
       ctx.fillStyle =
         p.type === 'cryo_conduit' || p.type === 'cryo_canister' ? '#72e8ff' :
-        p.type === 'volt_server' || p.type === 'data_vault' ? '#ffbe2e' :
+        p.type === 'volt_server' || p.type === 'data_vault' || p.type === 'data_cache' ? '#ffbe2e' :
         p.type === 'plasma_barrel' ? '#ff6a22' :
         p.type === 'hack_turret' ? (p.hacked ? '#00f0ff' : '#ffbe2e') :
+        p.type === 'flight_recorder' ? '#ffe08a' :
         p.type === 'alarm' ? '#ff3355' : '#ff1e7a';
       ctx.beginPath();
       ctx.arc(tx(p.x), tz(p.z), 3, 0, Math.PI * 2);

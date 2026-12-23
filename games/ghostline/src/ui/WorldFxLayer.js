@@ -25,6 +25,53 @@ export class WorldFxLayer {
     this.causeTags = [];
     this._pipEls = new Map();
     this._vec = new THREE.Vector3();
+    this._pipAnchor = new THREE.Vector3();
+    this._bbox = new THREE.Box3();
+  }
+
+  /**
+   * Same mesh-bounds anchor as 821d000 (that build kept pips on the armored),
+   * lifted to the top of the posed helmet so the squares sit just above the head.
+   */
+  _enemyPipAnchor(enemy) {
+    const out = this._pipAnchor;
+    out.set(enemy.x, 2.4, enemy.z);
+    const mesh = enemy.mesh;
+    if (!mesh) return out;
+    mesh.updateMatrixWorld(true);
+    this._bbox.makeEmpty();
+    mesh.traverse((o) => {
+      if (!o.isMesh || !o.visible) return;
+      const n = o.name || '';
+      if (
+        n === 'enemyRing' ||
+        n === 'iceBlock' ||
+        n === 'frontShield' ||
+        n === 'muzzleCharge' ||
+        n === 'contactShadow' ||
+        n === 'playerHalo' ||
+        n === 'bossGlow' ||
+        n === 'echoGlow'
+      ) {
+        return;
+      }
+      if (o.isSkinnedMesh) {
+        o.skeleton?.update();
+        o.computeBoundingBox();
+        if (o.boundingBox && !o.boundingBox.isEmpty()) {
+          this._bbox.union(o.boundingBox.clone().applyMatrix4(o.matrixWorld));
+        }
+        return;
+      }
+      this._bbox.expandByObject(o);
+    });
+    if (this._bbox.isEmpty()) this._bbox.setFromObject(mesh);
+    if (this._bbox.isEmpty()) return out;
+    // Keep the pip column on the unit origin so a wide crawler stays centered.
+    out.x = enemy.x;
+    out.z = enemy.z;
+    out.y = this._bbox.max.y + 0.12;
+    return out;
   }
 
   spawnCauseTag(worldX, worldY, worldZ, label) {
@@ -44,6 +91,8 @@ export class WorldFxLayer {
   }
 
   update(dt, camera, canvas, enemies) {
+    camera.updateMatrixWorld(true);
+    camera.matrixWorldInverse.copy(camera.matrixWorld).invert();
     const rect = canvas.getBoundingClientRect();
     const w = rect.width;
     const h = rect.height;
@@ -74,6 +123,7 @@ export class WorldFxLayer {
         pipWrap = document.createElement('div');
         pipWrap.className = 'world-hp-pips';
         pipWrap.dataset.enemyId = String(e.id);
+        pipWrap.dataset.enemyType = e.type || '';
         for (let p = 0; p < e.maxHp; p++) {
           const sq = document.createElement('span');
           sq.className = 'world-hp-pip';
@@ -90,8 +140,9 @@ export class WorldFxLayer {
         pips[i].classList.toggle('empty', !lit);
       }
 
-      this._project(e.x, 1.65, e.z, camera, rect, w, h, pipWrap);
-      this._clampHudOverlap(pipWrap, w, h);
+      const anchor = this._enemyPipAnchor(e);
+      this._project(anchor.x, anchor.y, anchor.z, camera, rect, w, h, pipWrap);
+      this._nudgePipFromCameraCluster(pipWrap);
       pipWrap.style.opacity = '1';
     }
 
@@ -103,31 +154,27 @@ export class WorldFxLayer {
     }
   }
 
-  _clampHudOverlap(el, viewportW, viewportH) {
+  /** Nudge projected HP pips off the camera/sound cluster only (no global band clamp). */
+  _nudgePipFromCameraCluster(el) {
+    const cam = document.getElementById('btn-cam-mode');
+    if (!cam) return;
+    let zone = cam.getBoundingClientRect();
+    const audio = document.getElementById('btn-audio');
+    if (audio) {
+      const ar = audio.getBoundingClientRect();
+      zone = {
+        left: Math.min(zone.left, ar.left),
+        top: Math.min(zone.top, ar.top),
+        right: Math.max(zone.right, ar.right),
+        bottom: Math.max(zone.bottom, ar.bottom)
+      };
+    }
     const box = el.getBoundingClientRect();
     if (!box.width || !box.height) return;
-
-    const margin = 6;
-    const topBand = viewportH * 0.18;
-    const rightBand = viewportW * 0.42;
-    let left = parseFloat(el.style.left) || 0;
-    let top = parseFloat(el.style.top) || 0;
-    const halfW = box.width * 0.5;
-    const halfH = box.height * 0.5;
-
-    const minX = margin + halfW;
-    const maxX = viewportW - rightBand - halfW;
-    if (maxX > minX) {
-      left = Math.min(Math.max(left, minX), maxX);
-    }
-
-    const minY = topBand + halfH;
-    const maxY = viewportH * 0.72 - halfH;
-    if (maxY > minY) {
-      top = Math.min(Math.max(top, minY), maxY);
-    }
-
-    el.style.left = `${left}px`;
+    const hit = !(box.right <= zone.left || box.left >= zone.right || box.bottom <= zone.top || box.top >= zone.bottom);
+    if (!hit) return;
+    let top = parseFloat(el.style.top) || box.top + box.height * 0.5;
+    top = zone.bottom + box.height * 0.5 + 8;
     el.style.top = `${top}px`;
   }
 

@@ -71,7 +71,7 @@ export class SceneManager {
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     this.renderer.setSize(window.innerWidth, window.innerHeight);
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.28;
+    this.renderer.toneMappingExposure = 1.38;
     try {
       this.renderer.shadowMap.enabled = true;
       this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -106,7 +106,7 @@ export class SceneManager {
       this.composer = new EffectComposer(this.renderer);
       this.composer.addPass(new RenderPass(this.scene, this.camera));
 
-      const bloom = new UnrealBloomPass(new THREE.Vector2(w, h), 0.38, 0.45, 0.52);
+      const bloom = new UnrealBloomPass(new THREE.Vector2(w, h), 0.32, 0.4, 0.7);
       this.composer.addPass(bloom);
 
       this.noirPass = new ShaderPass(NoirPostShader);
@@ -138,13 +138,17 @@ export class SceneManager {
     this.moodLight.position.set(0, 14, 0);
     this.scene.add(this.moodLight);
 
-    this.characterFill = new THREE.DirectionalLight(0xb8ddff, 1.05);
+    this.characterFill = new THREE.DirectionalLight(0xfff1e4, 3.15);
     this.characterFill.position.set(-10, 22, 14);
     this.scene.add(this.characterFill);
 
-    this.characterRim = new THREE.DirectionalLight(0xffffff, 0.55);
+    this.characterRim = new THREE.DirectionalLight(0xe8f4ff, 1.35);
     this.characterRim.position.set(14, 8, -12);
     this.scene.add(this.characterRim);
+
+    this.characterKey = new THREE.DirectionalLight(0xfff6ee, 1.55);
+    this.characterKey.position.set(-4, 16, 10);
+    this.scene.add(this.characterKey);
   }
 
   _initSkylineAndRain() {

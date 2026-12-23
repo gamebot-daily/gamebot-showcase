@@ -37,6 +37,7 @@ export function createEnemyState(id, spec, mesh, disabledBossPylon = false) {
     patrolDir: Math.random() * Math.PI * 2,
     patrolTimer: 2.0 + Math.random() * 2.5,
     rebootTimer: 0,
+    alerted: false,
     bossPhase: 1,
     _lastBossPhase: 1,
     flankSign: Math.random() < 0.5 ? 1 : -1,
@@ -131,7 +132,8 @@ export function updateEnemyAI(enemy, dt, ctx) {
   // Pick target (Phantom Decoy takes aggro if active!)
   const target = ctx.decoy ? ctx.decoy : ctx.player;
   const dist = dist2D(enemy.x, enemy.z, target.x, target.z);
-  const canSee = ctx.isLoud || (dist < 14 && hasLineOfSight(enemy.x, enemy.z, target.x, target.z, ctx.solidBoxes));
+  const canSee = ctx.isLoud || ctx.huntPlayer || enemy.alerted
+    || (dist < 14 && hasLineOfSight(enemy.x, enemy.z, target.x, target.z, ctx.solidBoxes));
 
   // Wire-Cutter hunts active Plasma Wires first!
   if (enemy.type === 'wire_cutter' && ctx.wireSystem.segments.length > 0) {

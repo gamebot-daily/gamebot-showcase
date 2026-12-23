@@ -11,28 +11,35 @@ export function getFloorTexture() {
   canvas.height = 512;
   const ctx = canvas.getContext('2d');
 
-  ctx.fillStyle = '#101a2e';
+  ctx.fillStyle = '#163840';
   ctx.fillRect(0, 0, 512, 512);
 
+  // Dark teal panel fill, kept dim so machines stay readable
+  ctx.fillStyle = '#1e4a54';
+  for (let x = 4; x < 512; x += 64) {
+    for (let y = 4; y < 512; y += 64) {
+      ctx.fillRect(x, y, 56, 56);
+    }
+  }
+
   // Subtle brushed metal grain
-  for (let i = 0; i < 650; i++) {
-    ctx.fillStyle = `rgba(120, 175, 220, ${0.02 + Math.random() * 0.035})`;
+  for (let i = 0; i < 420; i++) {
+    ctx.fillStyle = `rgba(70, 130, 140, ${0.015 + Math.random() * 0.025})`;
     ctx.fillRect(Math.random() * 512, Math.random() * 512, 24 + Math.random() * 50, 2);
   }
 
-  // Tactical plate seams
-  ctx.strokeStyle = 'rgba(0, 225, 255, 0.16)';
+  // Soft neon panel seams
+  ctx.strokeStyle = 'rgba(0, 210, 230, 0.28)';
   ctx.lineWidth = 2;
   for (let i = 0; i <= 512; i += 64) {
     ctx.beginPath(); ctx.moveTo(i, 0); ctx.lineTo(i, 512); ctx.stroke();
     ctx.beginPath(); ctx.moveTo(0, i); ctx.lineTo(512, i); ctx.stroke();
   }
 
-  // Corner tech bolts
-  ctx.fillStyle = 'rgba(0, 240, 255, 0.25)';
+  ctx.fillStyle = 'rgba(0, 220, 240, 0.16)';
   for (let x = 8; x < 512; x += 64) {
     for (let y = 8; y < 512; y += 64) {
-      ctx.fillRect(x, y, 4, 4);
+      ctx.fillRect(x, y, 3, 3);
     }
   }
 
@@ -329,60 +336,69 @@ export function createEnemyMeshProcedural(type) {
 
 export function createWallMesh(wall) {
   const group = new THREE.Group();
-  const h = wall.type === 'railing' ? 1.05 : wall.type === 'glass' ? 2.2 : 2.1;
+  // Visual slabs stay low so machines are not covered. Collision still uses the wall footprint.
+  const h = wall.type === 'railing' ? 0.42 : wall.perimeter ? 0.34 : 0.16;
+
+  const addNeonOutline = (height, opacity = 0.46) => {
+    const edgeMat = new THREE.MeshBasicMaterial({
+      color: 0x3ecfde,
+      transparent: true,
+      opacity
+    });
+    const glowMat = new THREE.MeshBasicMaterial({
+      color: 0x1aa8b8,
+      transparent: true,
+      opacity: 0.1,
+      depthWrite: false
+    });
+    const t = 0.045;
+    const y = height;
+    const hw = wall.w * 0.5;
+    const hd = wall.d * 0.5;
+    const edges = [
+      [wall.w + t, t, t, 0, hd],
+      [wall.w + t, t, t, 0, -hd],
+      [t, t, wall.d + t, hw, 0],
+      [t, t, wall.d + t, -hw, 0]
+    ];
+    for (const [ew, eh, ed, ex, ez] of edges) {
+      const edge = new THREE.Mesh(new THREE.BoxGeometry(ew, eh, ed), edgeMat);
+      edge.position.set(ex, y, ez);
+      group.add(edge);
+      const glow = new THREE.Mesh(new THREE.BoxGeometry(ew + 0.1, eh + 0.03, ed + 0.1), glowMat);
+      glow.position.set(ex, y, ez);
+      group.add(glow);
+    }
+  };
 
   if (wall.type === 'glass' || wall.type === 'railing') {
-    const mat = new THREE.MeshPhysicalMaterial({
-      color: wall.type === 'railing' ? COLORS.railing : COLORS.glass,
+    const mat = new THREE.MeshStandardMaterial({
+      color: 0x12343c,
+      roughness: 0.48,
+      metalness: 0.28,
+      emissive: 0x0a3038,
+      emissiveIntensity: 0.12,
       transparent: true,
-      opacity: wall.type === 'railing' ? 0.5 : 0.36,
-      roughness: 0.1,
-      metalness: 0.2,
-      emissive: COLORS.cyan,
-      emissiveIntensity: 0.25
+      opacity: wall.type === 'railing' ? 0.82 : 0.9
     });
     const pane = new THREE.Mesh(new THREE.BoxGeometry(wall.w, h, wall.d), mat);
     pane.position.y = h * 0.5;
     group.add(pane);
-
-    const rail = new THREE.Mesh(
-      new THREE.BoxGeometry(wall.w + 0.06, 0.12, wall.d + 0.06),
-      new THREE.MeshBasicMaterial({ color: COLORS.cyan })
-    );
-    rail.position.y = h;
-    group.add(rail);
+    addNeonOutline(h + 0.02, wall.type === 'railing' ? 0.5 : 0.42);
   } else {
     const mat = new THREE.MeshStandardMaterial({
-      color: COLORS.wallBase,
-      roughness: 0.45,
-      metalness: 0.65
+      color: 0x14343c,
+      roughness: 0.52,
+      metalness: 0.32,
+      emissive: 0x0a2830,
+      emissiveIntensity: 0.08
     });
     const body = new THREE.Mesh(new THREE.BoxGeometry(wall.w, h, wall.d), mat);
     body.position.y = h * 0.5;
     body.castShadow = true;
     body.receiveShadow = true;
     group.add(body);
-
-    const perimeter = wall.perimeter === true;
-    const trimColor = perimeter ? 0x006e88 : COLORS.wallTrim;
-    const trimMat = perimeter
-      ? new THREE.MeshStandardMaterial({
-          color: trimColor,
-          emissive: trimColor,
-          emissiveIntensity: 0.22,
-          roughness: 0.55,
-          metalness: 0.4
-        })
-      : new THREE.MeshStandardMaterial({
-          color: COLORS.wallTrim,
-          emissive: COLORS.wallTrim,
-          emissiveIntensity: 0.55,
-          roughness: 0.4,
-          metalness: 0.35
-        });
-    const trim = new THREE.Mesh(new THREE.BoxGeometry(wall.w + 0.06, 0.12, wall.d + 0.06), trimMat);
-    trim.position.y = h + 0.04;
-    group.add(trim);
+    addNeonOutline(h + 0.02, wall.perimeter ? 0.34 : 0.4);
   }
 
   group.position.set(wall.x, 0, wall.z);
@@ -542,6 +558,71 @@ export function createPropMesh(prop) {
     warnRing.position.y = 0.06;
     warnRing.name = 'warnRing';
     g.add(warnRing);
+  } else if (prop.type === 'flight_recorder') {
+    const base = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.72, 0.86, 0.28, 12),
+      new THREE.MeshStandardMaterial({ color: 0x1a2230, roughness: 0.42, metalness: 0.78 })
+    );
+    base.position.y = 0.14;
+    g.add(base);
+    const body = new THREE.Mesh(
+      new THREE.BoxGeometry(1.15, 1.05, 0.72),
+      new THREE.MeshStandardMaterial({
+        color: 0x243044,
+        emissive: COLORS.gold,
+        emissiveIntensity: 0.55,
+        metalness: 0.7,
+        roughness: 0.32
+      })
+    );
+    body.position.y = 0.82;
+    body.name = 'recorderBody';
+    g.add(body);
+    const lock = new THREE.Mesh(
+      new THREE.BoxGeometry(0.28, 0.34, 0.12),
+      new THREE.MeshStandardMaterial({
+        color: 0x3a2208,
+        emissive: COLORS.gold,
+        emissiveIntensity: 1.4,
+        metalness: 0.6,
+        roughness: 0.28
+      })
+    );
+    lock.position.set(0, 0.86, 0.4);
+    lock.name = 'recorderLock';
+    g.add(lock);
+    const ring = new THREE.Mesh(
+      new THREE.RingGeometry(1.55, 1.82, 32),
+      new THREE.MeshBasicMaterial({
+        color: COLORS.gold,
+        transparent: true,
+        opacity: 0.72,
+        side: THREE.DoubleSide
+      })
+    );
+    ring.rotation.x = -Math.PI * 0.5;
+    ring.position.y = 0.06;
+    ring.name = 'recorderRing';
+    g.add(ring);
+    const spr = createGlowSprite(COLORS.gold, 2.8, 0.5);
+    spr.position.y = 1.55;
+    g.add(spr);
+  } else if (prop.type === 'data_cache') {
+    const cache = new THREE.Mesh(
+      new THREE.BoxGeometry(1.05, 0.72, 0.78),
+      new THREE.MeshStandardMaterial({
+        color: 0x1a2818,
+        emissive: COLORS.gold,
+        emissiveIntensity: 1.05,
+        metalness: 0.82,
+        roughness: 0.22
+      })
+    );
+    cache.position.y = 0.4;
+    g.add(cache);
+    const spr = createGlowSprite(COLORS.gold, 2.4, 0.48);
+    spr.position.y = 1.15;
+    g.add(spr);
   } else if (prop.type === 'hack_turret') {
     const base = new THREE.Mesh(
       new THREE.CylinderGeometry(0.55, 0.72, 0.42, 10),
