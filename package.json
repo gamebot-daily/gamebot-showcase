@@ -4,9 +4,13 @@
   "type": "module",
   "scripts": {
     "test": "node tests/run.mjs",
-    "test:shear": "node games/shear/tests/shear.spec.mjs"
+    "test:shear": "node games/shear/tests/shear.spec.mjs",
+    "test:capture": "node tests/run.mjs --capture=60",
+    "preview:url": "node scripts/preview-url.mjs"
   },
   "devDependencies": {
+    "pixelmatch": "^7.1.0",
+    "pngjs": "^7.0.0",
     "playwright": "^1.49.1"
   }
 }

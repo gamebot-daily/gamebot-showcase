@@ -9,6 +9,8 @@ import { readFile, stat, readdir } from 'node:fs/promises';
 import { join, extname, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { mkdir } from 'node:fs/promises';
+import { loadHarnessConfig } from './lib/load-harness-config.mjs';
+import { createHarnessApi } from './lib/harness-api.mjs';
 
 const ROOT = resolve(fileURLToPath(import.meta.url), '..', '..');
 const GAMES_DIR = join(ROOT, 'games');
@@ -227,11 +229,50 @@ async function defaultSmoke({ page, baseUrl, slug, entry, collector, screenshot 
   await screenshot(join(ARTIFACTS_DIR, `${slug}.png`));
 }
 
-async function runGame({ browser, baseUrl, slug }) {
+function parseCliOptions(argv) {
+  const slugs = [];
+  let updateBaselines = false;
+  let captureSlug = null;
+  let captureSeconds = 60;
+  let pendingCapture = false;
+  for (const arg of argv) {
+    if (arg === '--update-baselines') updateBaselines = true;
+    else if (arg === '--capture') {
+      pendingCapture = true;
+    } else if (arg.startsWith('--capture=')) {
+      pendingCapture = true;
+      const val = arg.slice('--capture='.length);
+      if (val) captureSeconds = Number(val) || 60;
+    } else if (arg.startsWith('--capture-seconds=')) {
+      captureSeconds = Number(arg.split('=')[1]) || 60;
+    } else if (!arg.startsWith('--')) {
+      slugs.push(arg);
+      if (pendingCapture && !captureSlug) captureSlug = arg;
+    }
+  }
+  if (pendingCapture && !captureSlug && slugs.length) captureSlug = slugs[0];
+  return { slugs, updateBaselines, captureSlug: pendingCapture ? captureSlug || slugs[0] : null, captureSeconds };
+}
+
+async function runGame({ browser, baseUrl, slug, harnessOpts }) {
   const entry = await entryHtmlForSlug(slug);
   if (!entry) {
     return { slug, ok: false, error: 'no game.html or index.html' };
   }
+
+  const harnessConfig = await loadHarnessConfig(GAMES_DIR, slug);
+  const harness = createHarnessApi({
+    gamesDir: GAMES_DIR,
+    slug,
+    artifactsDir: ARTIFACTS_DIR,
+    visual: harnessConfig.visual,
+    capture: harnessConfig.capture,
+    probesModule: harnessConfig.probesModule,
+    updateBaselines: harnessOpts.updateBaselines,
+    browser,
+    baseUrl,
+    entry,
+  });
 
   const collector = createIssueCollector(baseUrl);
   const context = await browser.newContext({
@@ -263,6 +304,7 @@ async function runGame({ browser, baseUrl, slug }) {
         url,
         assert: createAssert(),
         screenshot: (name) => screenshot(join(ARTIFACTS_DIR, name || `${slug}.png`)),
+        harness,
       });
       await checkLayout(page);
       collector.assertClean('after custom smoke');
@@ -284,8 +326,9 @@ async function runGame({ browser, baseUrl, slug }) {
 }
 
 async function main() {
-  const args = process.argv.slice(2).filter((a) => a !== '--');
-  let slugs = args.length ? args : await listGameSlugs();
+  const rawArgs = process.argv.slice(2).filter((a) => a !== '--');
+  const { slugs: argSlugs, updateBaselines, captureSlug, captureSeconds } = parseCliOptions(rawArgs);
+  let slugs = argSlugs.length ? argSlugs : await listGameSlugs();
   if (!slugs.length) {
     console.error('No games found under games/');
     process.exit(1);
@@ -314,12 +357,47 @@ async function main() {
   });
 
   console.log(`Serving ${ROOT} at ${server.baseUrl}`);
+  if (updateBaselines) console.log('Baseline mode: --update-baselines (screenshot baselines will be written)\n');
   console.log(`Testing ${slugs.length} game(s): ${slugs.join(', ')}\n`);
+
+  if (captureSlug) {
+    if (!slugs.includes(captureSlug)) slugs = [captureSlug, ...slugs.filter((s) => s !== captureSlug)];
+    const entry = await entryHtmlForSlug(captureSlug);
+    const harnessConfig = await loadHarnessConfig(GAMES_DIR, captureSlug);
+    const harness = createHarnessApi({
+      gamesDir: GAMES_DIR,
+      slug: captureSlug,
+      artifactsDir: ARTIFACTS_DIR,
+      visual: harnessConfig.visual,
+      capture: harnessConfig.capture,
+      probesModule: harnessConfig.probesModule,
+      updateBaselines,
+      browser,
+      baseUrl: server.baseUrl,
+      entry,
+    });
+    console.log(`Recording ${captureSeconds}s touch capture for ${captureSlug}...`);
+    try {
+      const cap = await harness.captureGameplay({ durationSec: captureSeconds });
+      console.log(
+        `Capture saved: ${cap.videoPath || '(no video)'} (${cap.frameCount} frames in ${cap.framesDir})\n`,
+      );
+    } catch (e) {
+      console.error(`Capture failed: ${e instanceof Error ? e.message : e}\n`);
+      await shutdown();
+      process.exit(1);
+    }
+  }
 
   const results = [];
   for (const slug of slugs) {
     process.stdout.write(`  ${slug} ... `);
-    const result = await runGame({ browser, baseUrl: server.baseUrl, slug });
+    const result = await runGame({
+      browser,
+      baseUrl: server.baseUrl,
+      slug,
+      harnessOpts: { updateBaselines },
+    });
     results.push(result);
     if (result.ok) {
       console.log('PASS');

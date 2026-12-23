@@ -1,0 +1,63 @@
+# Publishes each non-main branch under previews/<sanitized-branch>/ on GitHub Pages
+# so phone testing can hit an exact commit without merging to main.
+name: Branch preview (GitHub Pages)
+
+on:
+  push:
+    branches-ignore:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages-preview-${{ github.ref_name }}
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - name: Checkout branch (preview content)
+        uses: actions/checkout@v4
+        with:
+          path: branch
+
+      - name: Checkout main (live site root)
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          path: main-site
+
+      - name: Merge preview into site tree
+        id: meta
+        run: |
+          SAFE="$(node branch/scripts/preview-path.mjs "$GITHUB_REF_NAME")"
+          echo "safe=$SAFE" >> "$GITHUB_OUTPUT"
+          mkdir -p "main-site/previews/${SAFE}"
+          rsync -a \
+            --exclude .git \
+            --exclude node_modules \
+            --exclude test-artifacts \
+            --exclude test-results \
+            branch/ "main-site/previews/${SAFE}/"
+          printf '%s\n' "$GITHUB_SHA" > "main-site/previews/${SAFE}/.preview-commit"
+          printf '%s\n' "$GITHUB_REF_NAME" > "main-site/previews/${SAFE}/.preview-branch"
+
+      - name: Configure Pages
+        uses: actions/configure-pages@v5
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: main-site
+
+      - name: Deploy to GitHub Pages
+        id: deploy
+        uses: actions/deploy-pages@v4
