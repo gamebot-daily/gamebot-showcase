@@ -37,13 +37,13 @@ const ENEMY_TYPE_TO_MODEL = {
 const TARGET_HEIGHT = {
   runner: 2.95,
   echo: 2.95,
-  guard: 2.88,
+  guard: 3.14,
   enforcer: 3.25,
   wire_cutter: 2.78,
   boss: 6.6
 };
 
-const VISUAL_SCALE = 1.22;
+const VISUAL_SCALE = 1.3;
 
 const ENEMY_PALETTE = {
   turret: { color: 0xff4d4d, scale: 1.0, ring: 0xff3b55 },
@@ -94,7 +94,8 @@ const _headOff = new THREE.Vector3();
 function findHeadBone(model) {
   let head = null;
   model.traverse((o) => {
-    if (o.isBone && /^head$/i.test(o.name)) head = o;
+    if (!o.isBone) return;
+    if (/^head$/i.test(o.name) || /:head$/i.test(o.name)) head = o;
   });
   return head;
 }
@@ -138,82 +139,56 @@ function boostReadabilityMaterials(object, accentHex, emissiveBoost = 1.35) {
   });
 }
 
-/** Worker / guard: keep mesh albedo readable without accent emissive bloom near the player light. */
-function boostGuardWorkerMaterials(object) {
-  object.traverse((o) => {
+/** Per-type albedo + subtle rim on shared Worker GLB (readable, distinct, low bloom). */
+function applyWorkerEnemyMaterials(model, type, cfg) {
+  const accent = new THREE.Color(cfg.color);
+  const ring = new THREE.Color(cfg.ring);
+  const typeMix =
+    type === 'shield' ? 0.34 :
+    type === 'sniper' ? 0.28 :
+    type === 'armored' ? 0.32 :
+    type === 'link_twin' ? 0.3 :
+    type === 'turret' ? 0.26 :
+    0.3;
+
+  model.traverse((o) => {
     if (!o.isMesh || !o.material) return;
     const mats = Array.isArray(o.material) ? o.material : [o.material];
     for (const m of mats) {
       if (m.color) {
         const base = m.color.clone();
         const lum = 0.299 * base.r + 0.587 * base.g + 0.114 * base.b;
-        if (lum > 0.5) {
-          base.multiplyScalar(0.82);
-          base.lerp(new THREE.Color(0x7a7268), 0.06);
-        } else if (lum < 0.2) {
-          base.multiplyScalar(1.22);
-          base.lerp(new THREE.Color(0x98a0a8), 0.14);
+        if (lum > 0.46) {
+          base.multiplyScalar(0.92);
+          base.lerp(new THREE.Color(0xcfb840), 0.32);
+          if (type === 'sniper') base.lerp(new THREE.Color(0xffd850), 0.38);
+          if (type === 'turret') base.lerp(new THREE.Color(0xff9090), 0.22);
+        } else if (lum < 0.22) {
+          base.multiplyScalar(1.32);
+          base.lerp(new THREE.Color(0x98a4b0), 0.2);
         } else {
-          base.multiplyScalar(1.1);
+          base.multiplyScalar(1.16);
+          base.lerp(accent, typeMix + 0.06);
+          if (type === 'striker') base.lerp(new THREE.Color(0xff3d88), 0.26);
+          if (type === 'shield') base.lerp(new THREE.Color(0x3d98ff), 0.28);
+          if (type === 'armored') base.lerp(new THREE.Color(0xe07820), 0.3);
+          if (type === 'link_twin') base.lerp(new THREE.Color(0xff7828), 0.24);
+          if (type === 'turret') base.lerp(new THREE.Color(0xcc4040), 0.18);
         }
         m.color.copy(base);
       }
       if (m.emissive) {
-        m.emissive.multiplyScalar(0.08);
-        if (typeof m.emissiveIntensity === 'number') m.emissiveIntensity = Math.min(m.emissiveIntensity, 0.05);
+        m.emissive.copy(ring);
+        const lum = m.color
+          ? 0.299 * m.color.r + 0.587 * m.color.g + 0.114 * m.color.b
+          : 0.35;
+        const rim = lum > 0.52 ? 0.05 : type === 'sniper' ? 0.12 : 0.1;
+        m.emissiveIntensity = rim;
       }
-      if (typeof m.metalness === 'number') m.metalness = Math.min(m.metalness, 0.34);
-      if (typeof m.roughness === 'number') m.roughness = Math.max(m.roughness, 0.56);
+      if (typeof m.metalness === 'number') m.metalness = Math.min(m.metalness, 0.32);
+      if (typeof m.roughness === 'number') m.roughness = Math.max(m.roughness, 0.54);
     }
   });
-}
-
-const _boundsCorner = new THREE.Vector3();
-
-function modelLocalBounds(model) {
-  const box = new THREE.Box3();
-  model.traverse((child) => {
-    if (!child.isMesh || !child.geometry) return;
-    const geom = child.geometry;
-    if (!geom.boundingBox) geom.computeBoundingBox();
-    const bb = geom.boundingBox;
-    for (let i = 0; i < 8; i++) {
-      _boundsCorner.set(
-        i & 1 ? bb.max.x : bb.min.x,
-        i & 2 ? bb.max.y : bb.min.y,
-        i & 4 ? bb.max.z : bb.min.z
-      );
-      _boundsCorner.applyMatrix4(child.matrix);
-      box.expandByPoint(_boundsCorner);
-    }
-  });
-  return box;
-}
-
-/** Armored type marker: twin gold pads on the upper back (parented to the GLB so they track animation). */
-function addArmoredBackPads(model) {
-  const box = modelLocalBounds(model);
-  if (box.isEmpty()) return;
-  const height = box.max.y - box.min.y;
-  const width = box.max.x - box.min.x;
-  const y = box.min.y + height * 0.68;
-  const z = box.max.z + 0.03;
-  const xOff = Math.max(width * 0.17, 0.14);
-  const padMat = new THREE.MeshStandardMaterial({
-    color: COLORS.gold,
-    emissive: COLORS.gold,
-    emissiveIntensity: 0.42,
-    metalness: 0.5,
-    roughness: 0.48
-  });
-  const padGeom = new THREE.BoxGeometry(0.2, 0.16, 0.05);
-  const padL = new THREE.Mesh(padGeom, padMat);
-  padL.name = 'armoredBackPadL';
-  padL.position.set(-xOff, y, z);
-  const padR = new THREE.Mesh(padGeom, padMat);
-  padR.name = 'armoredBackPadR';
-  padR.position.set(xOff, y, z);
-  model.add(padL, padR);
 }
 
 function addWireCutterVisorAccent(root, accentHex, y, spriteScale = 4.2, opacity = 0.78) {
@@ -257,7 +232,7 @@ function addEnemyDecor(root, type, cfg) {
       color: cfg.ring,
       side: THREE.DoubleSide,
       transparent: true,
-      opacity: 0.72
+      opacity: type === 'boss_archon' ? 0.78 : 0.9
     })
   );
   ring.rotation.x = -Math.PI * 0.5;
@@ -484,8 +459,7 @@ export function createEnemyMesh(type) {
   if (extraScale !== 1) model.scale.multiplyScalar(extraScale);
 
   if (modelKey === 'guard') {
-    boostGuardWorkerMaterials(model);
-    if (type === 'armored') addArmoredBackPads(model);
+    applyWorkerEnemyMaterials(model, type, cfg);
   } else {
     const emBoost = type === 'boss_archon' ? 2.5 : type === 'enforcer' ? 2.05 : 1.85;
     boostReadabilityMaterials(model, cfg.color, emBoost);
@@ -496,8 +470,6 @@ export function createEnemyMesh(type) {
       const box = new THREE.Box3().setFromObject(model);
       const visorY = box.min.y + (box.max.y - box.min.y) * 0.86;
       addWireCutterVisorAccent(root, cfg.color, visorY * 0.94, 3.5, 0.62);
-    } else if (modelKey === 'enforcer') {
-      addHeadVisorAccent(root, model, cfg.color, { spriteScale: 2.1, opacity: 0.32, showVisor: false });
     }
   } else {
     const glow = createGlowSprite(cfg.color, 8.5, 0.72);

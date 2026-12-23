@@ -28,18 +28,24 @@ export class WorldFxLayer {
     this._bbox = new THREE.Box3();
   }
 
-  /** World-space anchor for multi-HP pips (tracks the enemy GLB, not logical x/z + fixed Y). */
+  /** World-space anchor above the head for multi-HP pips (XZ from gameplay pos, Y from rig). */
   _enemyPipAnchor(enemy, out) {
-    out.set(enemy.x, 1.65, enemy.z);
+    out.set(enemy.x, 2.1, enemy.z);
     const mesh = enemy.mesh;
     if (!mesh) return out;
     mesh.updateMatrixWorld(true);
+    let head = null;
+    mesh.traverse((o) => {
+      if (!o.isBone) return;
+      if (/^head$/i.test(o.name) || /:head$/i.test(o.name)) head = o;
+    });
+    if (head) {
+      head.getWorldPosition(this._vec);
+      out.y = this._vec.y + 0.62;
+      return out;
+    }
     this._bbox.setFromObject(mesh);
-    if (this._bbox.isEmpty()) return out;
-    const h = this._bbox.max.y - this._bbox.min.y;
-    out.x = (this._bbox.min.x + this._bbox.max.x) * 0.5;
-    out.y = this._bbox.min.y + h * 0.82;
-    out.z = (this._bbox.min.z + this._bbox.max.z) * 0.5;
+    if (!this._bbox.isEmpty()) out.y = this._bbox.max.y + 0.72;
     return out;
   }
 
@@ -90,6 +96,7 @@ export class WorldFxLayer {
         pipWrap = document.createElement('div');
         pipWrap.className = 'world-hp-pips';
         pipWrap.dataset.enemyId = String(e.id);
+        pipWrap.dataset.enemyType = e.type || '';
         for (let p = 0; p < e.maxHp; p++) {
           const sq = document.createElement('span');
           sq.className = 'world-hp-pip';
@@ -107,7 +114,7 @@ export class WorldFxLayer {
       }
 
       const anchor = this._enemyPipAnchor(e, this._vec);
-      this._project(anchor.x, anchor.y, anchor.z, camera, rect, w, h, pipWrap);
+      this._projectPip(anchor.x, anchor.y, anchor.z, camera, rect, w, h, pipWrap);
       this._nudgePipFromCameraCluster(pipWrap);
       pipWrap.style.opacity = '1';
     }
@@ -142,6 +149,13 @@ export class WorldFxLayer {
     let top = parseFloat(el.style.top) || box.top + box.height * 0.5;
     top = zone.bottom + box.height * 0.5 + 8;
     el.style.top = `${top}px`;
+  }
+
+  _projectPip(wx, wy, wz, camera, rect, w, h, el) {
+    this._project(wx, wy, wz, camera, rect, w, h, el);
+    if (el.style.visibility === 'hidden') return;
+    const py = parseFloat(el.style.top);
+    if (Number.isFinite(py)) el.style.top = `${py - 26}px`;
   }
 
   _project(wx, wy, wz, camera, rect, w, h, el) {

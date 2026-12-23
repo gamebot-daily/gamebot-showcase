@@ -1266,7 +1266,8 @@ html, body, #game-root {
   justify-content: center;
   max-width: min(72px, 18vw);
   gap: 3px;
-  transform: translate(-50%, -50%);
+  transform: translate(-50%, -100%);
+  margin-top: -20px;
   pointer-events: none;
 }
 
