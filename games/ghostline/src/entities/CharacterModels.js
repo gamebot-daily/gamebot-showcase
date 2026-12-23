@@ -10,51 +10,132 @@ import {
 } from './MeshFactory.js';
 
 const MODEL_URLS = {
-  runner: './models/fixed_runner.glb',
-  echo: './models/fixed_echo.glb',
-  guard: './models/fixed_guard.glb',
-  enforcer: './models/fixed_enforcer.glb',
-  wire_cutter: './models/fixed_wire_cutter.glb',
+  player: './models/Striker.glb',
+  echo: './models/Striker.glb',
+  striker: './models/pp_lF3jeRJwiH.glb',
+  shield: './models/robot_enemy_large__mPDR0L5uKx.glb',
+  sniper: './models/pp_UDTM6X1y9a.glb',
+  link_twin: './models/drone.glb',
+  armored: './models/crawler.glb',
+  enforcer: './models/Quandtum_BA-2_v1_1.glb',
+  wire_cutter: './models/lobber.glb',
+  turret: './models/sentry2.glb',
   boss: './models/fixed_archon_boss.glb'
 };
 
-/** Rigged Quaternius characters: shared 24-clip set, mixer-driven like wire_cutter. */
-const QUATERNIUS_KEYS = new Set(['runner', 'echo', 'guard', 'enforcer', 'wire_cutter']);
-
 const ENEMY_TYPE_TO_MODEL = {
-  striker: 'guard',
-  shield: 'guard',
-  sniper: 'guard',
-  armored: 'guard',
-  link_twin: 'guard',
-  turret: 'guard',
+  striker: 'striker',
+  shield: 'shield',
+  sniper: 'sniper',
+  armored: 'armored',
+  link_twin: 'link_twin',
+  turret: 'turret',
   enforcer: 'enforcer',
   wire_cutter: 'wire_cutter',
   boss_archon: 'boss'
 };
 
-/** Visual-only heights (collision radii stay in constants / EnemyAI). */
-const TARGET_HEIGHT = {
-  runner: 2.95,
-  echo: 2.95,
-  guard: 3.14,
-  enforcer: 3.25,
-  wire_cutter: 2.78,
-  boss: 6.6
+/** Visual-only extents (collision radii stay in constants / EnemyAI). */
+const TARGET_EXTENT = {
+  player: 3.85,
+  echo: 3.85,
+  striker: 3.35,
+  shield: 3.55,
+  sniper: 3.45,
+  link_twin: 3.35,
+  armored: 3.95,
+  enforcer: 4.25,
+  wire_cutter: 3.55,
+  turret: 3.75,
+  boss: 6.7
 };
 
-const VISUAL_SCALE = 1.3;
+const YAW_OFFSET = {
+  player: Math.PI,
+  echo: Math.PI,
+  turret: Math.PI
+};
+
+const HOVER_ROLES = new Set(['player', 'echo', 'striker', 'sniper', 'link_twin', 'enforcer', 'turret']);
+
+const ROLE_LOOK = {
+  player: {
+    accent: 0x00e5ff,
+    kind: 'tex',
+    sat: 0,
+    val: 1.55,
+    tint: 0xd5dde6,
+    metallic: 0.42,
+    rough: 0.38,
+    rim: 0.38,
+    rimPow: 0.75,
+    glowBright: 0.74,
+    glowStrength: 1.15
+  },
+  echo: {
+    accent: 0xb64dff,
+    kind: 'tex',
+    sat: 0,
+    val: 1.45,
+    tint: 0xd5dde6,
+    metallic: 0.4,
+    rough: 0.4,
+    rim: 0.4,
+    rimPow: 0.75,
+    glowBright: 0.74,
+    glowStrength: 1.05
+  },
+  striker: { accent: 0xff2bd6, kind: 'named', mats: quaterniusMats() },
+  shield: { accent: 0x3d7bff, kind: 'named', mats: quaterniusMats() },
+  sniper: { accent: 0xffe11a, kind: 'named', mats: quaterniusMats() },
+  link_twin: { accent: 0xa64dff, kind: 'named', mats: bucketMats(2.2) },
+  armored: { accent: 0xff7f11, kind: 'named', mats: bucketMats(1.3) },
+  wire_cutter: { accent: 0x2bff88, kind: 'named', mats: bucketMats(2.2) },
+  enforcer: {
+    accent: 0xff2a2a,
+    kind: 'metalAll',
+    color: 0x6a7380,
+    metallic: 0.52,
+    rough: 0.4,
+    rim: 1,
+    rimPow: 0.7
+  },
+  turret: {
+    accent: 0xff4a1a,
+    kind: 'tex',
+    sat: 0,
+    val: 1.85,
+    tint: 0xc5ced6,
+    metallic: 0.28,
+    rough: 0.5,
+    rim: 0.95,
+    rimPow: 0.68,
+    glowBright: 0.8,
+    glowStrength: 1.55
+  },
+  boss: {
+    accent: 0xc040ff,
+    kind: 'tex',
+    sat: 0.28,
+    val: 1.15,
+    tint: 0xffffff,
+    metallic: 0.48,
+    rough: 0.44,
+    rim: 0.45,
+    rimPow: 0.72
+  }
+};
 
 const ENEMY_PALETTE = {
-  turret: { color: 0xff4d4d, scale: 1.0, ring: 0xff3b55 },
-  striker: { color: 0xff2b75, scale: 1.05, ring: 0xff1e7a },
-  shield: { color: 0x389bff, scale: 1.15, ring: 0x38b6ff },
-  sniper: { color: 0xffbe2e, scale: 1.05, ring: 0xffbe2e },
+  turret: { color: 0xff4a1a, scale: 1.0, ring: 0xff4a1a },
+  striker: { color: 0xff2bd6, scale: 1.05, ring: 0xff2bd6 },
+  shield: { color: 0x3d7bff, scale: 1.15, ring: 0x3d7bff },
+  sniper: { color: 0xffe11a, scale: 1.05, ring: 0xffe11a },
   wire_cutter: { color: 0x2bff88, scale: 0.92, ring: 0x2bff88 },
-  link_twin: { color: 0xff7b29, scale: 1.12, ring: 0xff7b29 },
-  enforcer: { color: 0xe6194b, scale: 1.38, ring: 0xff1e50 },
-  armored: { color: 0xff8c2e, scale: 1.18, ring: 0xffbe2e },
-  boss_archon: { color: 0xff1e7a, scale: 2.35, ring: 0xff1e7a }
+  link_twin: { color: 0xa64dff, scale: 1.12, ring: 0xa64dff },
+  enforcer: { color: 0xff2a2a, scale: 1.38, ring: 0xff2a2a },
+  armored: { color: 0xff7f11, scale: 1.18, ring: 0xffbe2e },
+  boss_archon: { color: 0xc040ff, scale: 2.35, ring: 0xc040ff }
 };
 
 const templates = {};
@@ -62,20 +143,63 @@ let modelsReady = false;
 let modelsFailed = false;
 let loadPromise = null;
 
-function fitModelToGround(scene, targetHeight) {
-  scene.updateMatrixWorld(true);
-  const box = new THREE.Box3().setFromObject(scene);
+function quaterniusMats() {
+  return {
+    Main: { kind: 'metal', color: 0x6a7380, metallic: 0.55, rough: 0.4, rim: 0.9, rimPow: 0.72 },
+    'Material.001': { kind: 'metal', color: 0x6a7380, metallic: 0.55, rough: 0.4, rim: 0.9, rimPow: 0.72 },
+    Main2: { kind: 'metal', color: 0x7a8490, metallic: 0.5, rough: 0.38 },
+    'Material.002': { kind: 'metal', color: 0x7a8490, metallic: 0.5, rough: 0.38 },
+    Edge: { kind: 'glow', strength: 2 },
+    'Material.004': { kind: 'glow', strength: 2 },
+    Material: { kind: 'glow', strength: 4 },
+    Eye: { kind: 'glow', strength: 4 },
+    Dark: { kind: 'metal', color: 0x0e1116, metallic: 0.3, rough: 0.2 },
+    'Material.003': { kind: 'metal', color: 0x0e1116, metallic: 0.3, rough: 0.2 },
+    Grey: { kind: 'metal', color: 0x2f343b },
+    LightGrey: { kind: 'metal', color: 0x3c434c }
+  };
+}
+
+function bucketMats(gridStrength) {
+  return {
+    'Orange plastic': { kind: 'metal', color: 0x6a7380, metallic: 0.52, rough: 0.4, rim: 0.9, rimPow: 0.72 },
+    'Metal grid': { kind: 'glow', strength: gridStrength },
+    'Black rubber': { kind: 'metal', color: 0x15181d, metallic: 0.2, rough: 0.6 }
+  };
+}
+
+function meshWorldBounds(root) {
+  root.updateMatrixWorld(true);
+  const box = new THREE.Box3();
+  root.traverse((o) => {
+    if (!o.isMesh || !o.geometry) return;
+    if (o.isSkinnedMesh) {
+      o.skeleton?.update();
+      o.computeBoundingBox();
+      if (!o.boundingBox || o.boundingBox.isEmpty()) return;
+      box.union(o.boundingBox.clone().applyMatrix4(o.matrixWorld));
+      return;
+    }
+    if (!o.geometry.boundingBox) o.geometry.computeBoundingBox();
+    if (!o.geometry.boundingBox) return;
+    box.union(o.geometry.boundingBox.clone().applyMatrix4(o.matrixWorld));
+  });
+  return box;
+}
+
+function fitModelToGround(scene, targetExtent) {
+  const box = meshWorldBounds(scene);
   const size = new THREE.Vector3();
   const center = new THREE.Vector3();
   box.getSize(size);
   box.getCenter(center);
-  const sy = size.y > 1e-4 ? targetHeight / size.y : 1;
-  scene.scale.setScalar(sy);
-  scene.updateMatrixWorld(true);
-  const box2 = new THREE.Box3().setFromObject(scene);
+  const extent = Math.max(size.x, size.y, size.z, 1e-4);
+  const s = targetExtent / extent;
+  scene.scale.setScalar(s);
+  const box2 = meshWorldBounds(scene);
   scene.position.y -= box2.min.y;
-  scene.position.x -= center.x * sy;
-  scene.position.z -= center.z * sy;
+  scene.position.x -= center.x * s;
+  scene.position.z -= center.z * s;
 }
 
 function cloneMeshMaterials(object) {
@@ -91,162 +215,197 @@ function cloneTemplate(key) {
   const root = new THREE.Group();
   const model = cloneSkinned(tpl.scene);
   cloneMeshMaterials(model);
+  // SkeletonUtils.clone can drop the fitted root transform on some rigs.
+  model.position.copy(tpl.scene.position);
+  model.quaternion.copy(tpl.scene.quaternion);
+  model.scale.copy(tpl.scene.scale);
+  const yaw = YAW_OFFSET[key] || 0;
+  if (yaw) model.rotation.y += yaw;
   root.add(model);
   return { root, gltf: tpl, model };
 }
 
-const _headPos = new THREE.Vector3();
-const _headQ = new THREE.Quaternion();
-const _headOff = new THREE.Vector3();
-
-function findHeadBone(model) {
-  let head = null;
-  model.traverse((o) => {
-    if (!o.isBone) return;
-    if (/^head$/i.test(o.name) || /:head$/i.test(o.name)) head = o;
-  });
-  return head;
-}
-
-/** Accent anchor at head (model posed at bind); converted to root local space. */
-function headAccentInRoot(root, model, forward = 0.2) {
-  const head = findHeadBone(model);
-  if (!head) return null;
-  model.updateMatrixWorld(true);
-  head.getWorldPosition(_headPos);
-  head.getWorldQuaternion(_headQ);
-  _headOff.set(0, 0.035, forward).applyQuaternion(_headQ);
-  _headPos.add(_headOff);
-  root.updateMatrixWorld(true);
-  const local = _headPos.clone();
-  root.worldToLocal(local);
-  return local;
-}
-
-function boostReadabilityMaterials(object, accentHex, emissiveBoost = 1.35) {
+function addFresnelRim(material, accentHex, strength, power) {
+  if (!material || !strength) return;
   const accent = new THREE.Color(accentHex);
-  object.traverse((o) => {
-    if (!o.isMesh || !o.material) return;
-    const mats = Array.isArray(o.material) ? o.material : [o.material];
-    for (const m of mats) {
-      if (m.color) {
-        const base = m.color.clone();
-        base.lerp(new THREE.Color(0xc8d4e4), 0.38);
-        base.lerp(accent, 0.08);
-        base.multiplyScalar(1.72);
-        m.color.copy(base);
-      }
-      if (m.emissive) {
-        m.emissive = m.emissive.clone?.() || m.emissive;
-        m.emissive.copy(accent);
-        m.emissiveIntensity = Math.min(emissiveBoost, 1.28);
-      }
-      if (typeof m.metalness === 'number') m.metalness = Math.min(m.metalness, 0.38);
-      if (typeof m.roughness === 'number') m.roughness = Math.max(m.roughness, 0.46);
-    }
-  });
+  material.onBeforeCompile = (shader) => {
+    shader.uniforms.uRimColor = { value: accent };
+    shader.uniforms.uRimStrength = { value: strength };
+    shader.uniforms.uRimPower = { value: power ?? 0.72 };
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+        uniform vec3 uRimColor;
+        uniform float uRimStrength;
+        uniform float uRimPower;`
+      )
+      .replace(
+        '#include <emissivemap_fragment>',
+        `#include <emissivemap_fragment>
+        float rimNdV = saturate(dot(normalize(normal), normalize(vViewPosition)));
+        float rim = pow(1.0 - rimNdV, mix(1.35, 4.2, clamp(uRimPower, 0.0, 1.0)));
+        totalEmissiveRadiance += uRimColor * rim * uRimStrength;`
+      );
+  };
+  material.customProgramCacheKey = () => `rim-${accentHex}-${strength}-${power ?? 0.72}`;
+  material.needsUpdate = true;
 }
 
-/** Worker / guard: keep mesh albedo readable without accent emissive bloom near the player light. */
-function boostGuardWorkerMaterials(object) {
-  object.traverse((o) => {
-    if (!o.isMesh || !o.material) return;
-    const mats = Array.isArray(o.material) ? o.material : [o.material];
-    for (const m of mats) {
-      const name = m.name || '';
-      if (m.color) {
-        if (name === 'Worker_Yellow') {
-          m.color.multiplyScalar(1.55);
-          m.color.lerp(new THREE.Color(0xf0c43a), 0.28);
-        } else if (name === 'Worker_Vest' || name === 'LightBrown') {
-          m.color.multiplyScalar(1.32);
-        } else if (name === 'Skin') {
-          m.color.multiplyScalar(1.2);
-        } else if (name === 'Grey' || name === 'Brown' || name === 'Brown2') {
-          m.color.multiplyScalar(1.42);
-          m.color.lerp(new THREE.Color(0x6d737a), 0.16);
-        } else {
-          const base = m.color.clone();
-          const lum = 0.299 * base.r + 0.587 * base.g + 0.114 * base.b;
-          if (lum > 0.5) {
-            base.multiplyScalar(0.82);
-            base.lerp(new THREE.Color(0x7a7268), 0.06);
-          } else if (lum < 0.2) {
-            base.multiplyScalar(1.22);
-            base.lerp(new THREE.Color(0x98a0a8), 0.14);
-          } else {
-            base.multiplyScalar(1.1);
-          }
-          m.color.copy(base);
+function canvasFromImage(image) {
+  if (!image || !image.width || !image.height) return null;
+  const canvas = document.createElement('canvas');
+  canvas.width = image.width;
+  canvas.height = image.height;
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  if (!ctx) return null;
+  try {
+    ctx.drawImage(image, 0, 0);
+  } catch {
+    return null;
+  }
+  return { canvas, ctx };
+}
+
+function processTextureMaps(map, spec, accentHex) {
+  const src = canvasFromImage(map?.image);
+  if (!src) return null;
+  const { canvas, ctx } = src;
+  const img = ctx.getImageData(0, 0, canvas.width, canvas.height);
+  const data = img.data;
+  const tint = new THREE.Color(spec.tint ?? 0xffffff);
+  const accent = new THREE.Color(accentHex);
+  const sat = spec.sat ?? 1;
+  const val = spec.val ?? 1;
+  const glowBright = spec.glowBright ?? 1.1;
+  const glowCanvas = document.createElement('canvas');
+  glowCanvas.width = canvas.width;
+  glowCanvas.height = canvas.height;
+  const glowCtx = glowCanvas.getContext('2d');
+  const glowImg = glowCtx.createImageData(canvas.width, canvas.height);
+  const glow = glowImg.data;
+
+  for (let i = 0; i < data.length; i += 4) {
+    let r = data[i] / 255;
+    let g = data[i + 1] / 255;
+    let b = data[i + 2] / 255;
+    const lum = 0.299 * r + 0.587 * g + 0.114 * b;
+    r = lum + (r - lum) * sat;
+    g = lum + (g - lum) * sat;
+    b = lum + (b - lum) * sat;
+    r = Math.min(1, r * val * tint.r);
+    g = Math.min(1, g * val * tint.g);
+    b = Math.min(1, b * val * tint.b);
+    data[i] = Math.round(r * 255);
+    data[i + 1] = Math.round(g * 255);
+    data[i + 2] = Math.round(b * 255);
+
+    const bright = lum >= glowBright ? Math.min(1, (lum - glowBright) / 0.12) : 0;
+    glow[i] = Math.round(accent.r * bright * 255);
+    glow[i + 1] = Math.round(accent.g * bright * 255);
+    glow[i + 2] = Math.round(accent.b * bright * 255);
+    glow[i + 3] = 255;
+  }
+  ctx.putImageData(img, 0, 0);
+  glowCtx.putImageData(glowImg, 0, 0);
+
+  const albedo = new THREE.CanvasTexture(canvas);
+  albedo.colorSpace = THREE.SRGBColorSpace;
+  albedo.flipY = map.flipY;
+  albedo.wrapS = map.wrapS;
+  albedo.wrapT = map.wrapT;
+  albedo.needsUpdate = true;
+
+  const emissiveMap = new THREE.CanvasTexture(glowCanvas);
+  emissiveMap.colorSpace = THREE.SRGBColorSpace;
+  emissiveMap.flipY = map.flipY;
+  emissiveMap.wrapS = map.wrapS;
+  emissiveMap.wrapT = map.wrapT;
+  emissiveMap.needsUpdate = true;
+  return { albedo, emissiveMap };
+}
+
+function applyMetal(material, spec, accentHex) {
+  if (material.color) material.color.setHex(spec.color ?? 0x4b535e);
+  if (typeof material.metalness === 'number') material.metalness = spec.metallic ?? 0.75;
+  if (typeof material.roughness === 'number') material.roughness = spec.rough ?? 0.38;
+  if (material.emissive) {
+    material.emissive.setHex(0x000000);
+    if (typeof material.emissiveIntensity === 'number') material.emissiveIntensity = 1;
+  }
+  if (material.map) material.map = null;
+  addFresnelRim(material, accentHex, spec.rim ?? 0, spec.rimPow ?? 0.72);
+}
+
+function applyGlow(material, accentHex, strength) {
+  const accent = new THREE.Color(accentHex);
+  if (material.color) material.color.copy(accent);
+  if (material.emissive) {
+    material.emissive.copy(accent);
+    material.emissiveIntensity = strength ?? 2.4;
+  }
+  if (typeof material.metalness === 'number') material.metalness = 0;
+  if (typeof material.roughness === 'number') material.roughness = 0.28;
+  if (material.map) material.map = null;
+}
+
+function applyTex(material, spec, accentHex) {
+  if (material.map) {
+    const processed = processTextureMaps(material.map, spec, accentHex);
+    if (processed) {
+      material.map = processed.albedo;
+      if (spec.glowBright != null) {
+        material.emissiveMap = processed.emissiveMap;
+        if (material.emissive) material.emissive.setHex(0xffffff);
+        if (typeof material.emissiveIntensity === 'number') {
+          material.emissiveIntensity = spec.glowStrength ?? 2;
         }
       }
-      if (m.emissive) {
-        m.emissive.multiplyScalar(0.08);
-        if (typeof m.emissiveIntensity === 'number') m.emissiveIntensity = Math.min(m.emissiveIntensity, 0.05);
-      }
-      if (typeof m.metalness === 'number') m.metalness = Math.min(m.metalness, 0.34);
-      if (typeof m.roughness === 'number') m.roughness = Math.max(m.roughness, 0.56);
     }
-  });
+  } else if (material.color) {
+    material.color.setHex(spec.tint ?? 0xc4ccd6);
+    material.color.multiplyScalar(spec.val ?? 0.75);
+  }
+  if (typeof material.metalness === 'number') material.metalness = spec.metallic ?? 0.6;
+  if (typeof material.roughness === 'number') material.roughness = spec.rough ?? 0.42;
+  addFresnelRim(material, accentHex, spec.rim ?? 0, spec.rimPow ?? 0.72);
 }
 
-/** Type accent on the vest only — helmet, skin, and pants keep Worker colors. */
-function applyGuardTypeAccent(model, type, cfg) {
-  const accent = new THREE.Color(cfg.color);
-  const vestLerp =
-    type === 'striker' ? 0.38 :
-    type === 'shield' ? 0.4 :
-    type === 'sniper' ? 0.32 :
-    type === 'armored' ? 0.42 :
-    type === 'link_twin' ? 0.36 :
-    type === 'turret' ? 0.34 :
-    0.34;
-
+function applyRoleLook(model, roleKey) {
+  const look = ROLE_LOOK[roleKey];
+  if (!look) return;
   model.traverse((o) => {
     if (!o.isMesh || !o.material) return;
     const mats = Array.isArray(o.material) ? o.material : [o.material];
     for (const m of mats) {
-      if (!m.color || m.name !== 'Worker_Vest') continue;
-      m.color.lerp(accent, vestLerp);
-      if (m.emissive) {
-        m.emissive.copy(accent);
-        m.emissiveIntensity = 0.2;
+      if (look.kind === 'named') {
+        const spec = look.mats[m.name] || look.mats['*'];
+        if (!spec) continue;
+        if (spec.kind === 'metal') applyMetal(m, spec, look.accent);
+        else if (spec.kind === 'glow') applyGlow(m, look.accent, spec.strength);
+      } else if (look.kind === 'metalAll') {
+        applyMetal(m, look, look.accent);
+      } else if (look.kind === 'tex') {
+        applyTex(m, look, look.accent);
       }
     }
   });
 }
 
-function addWireCutterVisorAccent(root, accentHex, y, spriteScale = 4.2, opacity = 0.78) {
-  const visor = new THREE.Mesh(
-    new THREE.BoxGeometry(0.38, 0.08, 0.16),
-    new THREE.MeshBasicMaterial({ color: accentHex })
+function addContactShadow(root, radius = 1.15) {
+  const shadow = new THREE.Mesh(
+    new THREE.CircleGeometry(radius, 20),
+    new THREE.MeshBasicMaterial({
+      color: 0x02060a,
+      transparent: true,
+      opacity: 0.42,
+      depthWrite: false
+    })
   );
-  visor.position.set(0, y, 0.28);
-  visor.name = 'typeVisorAccent';
-  root.add(visor);
-  const glow = createGlowSprite(accentHex, spriteScale, opacity);
-  glow.position.set(0, y - 0.06, 0.22);
-  glow.name = 'typeChestGlow';
-  root.add(glow);
-}
-
-function addHeadVisorAccent(root, model, accentHex, { spriteScale = 2.6, opacity = 0.48, showVisor = true } = {}) {
-  const pos = headAccentInRoot(root, model);
-  if (!pos) return;
-  if (showVisor) {
-    const visor = new THREE.Mesh(
-      new THREE.BoxGeometry(0.22, 0.055, 0.1),
-      new THREE.MeshBasicMaterial({ color: accentHex, transparent: true, opacity: 0.85 })
-    );
-    visor.position.copy(pos);
-    visor.name = 'typeVisorAccent';
-    root.add(visor);
-  }
-  const glow = createGlowSprite(accentHex, spriteScale, opacity);
-  glow.position.copy(pos);
-  glow.position.y -= 0.05;
-  glow.name = 'typeChestGlow';
-  root.add(glow);
+  shadow.rotation.x = -Math.PI * 0.5;
+  shadow.position.y = 0.03;
+  shadow.name = 'contactShadow';
+  root.add(shadow);
 }
 
 function addEnemyDecor(root, type, cfg) {
@@ -277,7 +436,7 @@ function addEnemyDecor(root, type, cfg) {
   if (type === 'shield') {
     const shield = new THREE.Mesh(
       new THREE.BoxGeometry(1.6, 1.5, 0.2),
-      new THREE.MeshBasicMaterial({ color: 0x38b6ff, transparent: true, opacity: 0.45 })
+      new THREE.MeshBasicMaterial({ color: 0x38b6ff, transparent: true, opacity: 0.28 })
     );
     shield.position.set(0, 1.0, 0.95);
     shield.name = 'frontShield';
@@ -294,7 +453,6 @@ function addEnemyDecor(root, type, cfg) {
     muzzle.visible = false;
     root.add(muzzle);
   }
-
 }
 
 function attachCharacterMeta(root, meta) {
@@ -328,25 +486,74 @@ function playCharacterClip(meta, clip, { loop = true, fade = 0.14 } = {}) {
   meta.animAction = next;
 }
 
-function setupQuaterniusAnimation(model, gltf, meta) {
-  if (!gltf.animations?.length) return;
-  meta.mixer = new THREE.AnimationMixer(model);
-  meta.animClips = indexAnimationClips(gltf);
-  meta.animState = 'idle';
-  meta.deathPlaying = false;
-  const idle =
-    findClip(meta.animClips, /\|Idle$/) ||
-    findClip(meta.animClips, /Idle/) ||
-    gltf.animations[0];
-  playCharacterClip(meta, idle);
+function idleClip(clips) {
+  return (
+    findClip(clips, /\|Idle$/) ||
+    findClip(clips, /^idle$/i) ||
+    findClip(clips, /idle/i) ||
+    Object.values(clips || {})[0] ||
+    null
+  );
 }
 
-function updateQuaterniusAnimation(meta, dt, { moving = false, speed = 0, hit = false, dying = false } = {}) {
+function moveClip(clips) {
+  return (
+    findClip(clips, /\|Run$/) ||
+    findClip(clips, /\|Walk$/) ||
+    findClip(clips, /^move$/i) ||
+    findClip(clips, /move/i) ||
+    idleClip(clips)
+  );
+}
+
+function deathClip(clips) {
+  return (
+    findClip(clips, /\|Death$/) ||
+    findClip(clips, /\|Dead$/) ||
+    findClip(clips, /^die1$/i) ||
+    findClip(clips, /die/i)
+  );
+}
+
+function hitClip(clips) {
+  return findClip(clips, /\|HitRecieve$/) || findClip(clips, /attack/i);
+}
+
+function setupMixerAnimation(model, gltf, meta) {
+  const usable = (gltf.animations || []).filter((clip) => !/poselib/i.test(clip.name));
+  if (!usable.length) return false;
+  meta.mixer = new THREE.AnimationMixer(model);
+  meta.animClips = indexAnimationClips({ animations: usable });
+  meta.animState = 'idle';
+  meta.deathPlaying = false;
+  playCharacterClip(meta, idleClip(meta.animClips));
+  return true;
+}
+
+function setupHover(meta, model, hoverHeight = 0.32) {
+  meta.hover = true;
+  meta.fitY = model.position.y;
+  meta.hoverBase = hoverHeight;
+  meta.hoverPhase = Math.random() * Math.PI * 2;
+  meta.animState = 'idle';
+  model.position.y = meta.fitY + hoverHeight;
+}
+
+function updateHover(meta, model, dt, { moving = false, speed = 0 } = {}) {
+  meta.hoverPhase += dt * (moving ? 7.2 : 2.4);
+  const bob = Math.sin(meta.hoverPhase) * (moving ? 0.07 : 0.045);
+  model.position.y = (meta.fitY || 0) + meta.hoverBase + bob;
+  if (moving && speed > 1) model.rotation.z = Math.sin(meta.hoverPhase * 0.5) * 0.04;
+  else model.rotation.z *= 0.86;
+  meta.animState = moving && speed > 1 ? 'run' : 'idle';
+}
+
+function updateMixerAnimation(meta, dt, { moving = false, speed = 0, hit = false, dying = false } = {}) {
   if (!meta.mixer) return;
 
   if (dying && !meta.deathPlaying) {
     meta.deathPlaying = true;
-    const death = findClip(meta.animClips, /\|Death$/);
+    const death = deathClip(meta.animClips);
     if (death) {
       playCharacterClip(meta, death, { loop: false, fade: 0.1 });
       meta.animState = 'death';
@@ -359,17 +566,13 @@ function updateQuaterniusAnimation(meta, dt, { moving = false, speed = 0, hit = 
 
   if (hit || meta.pendingHit) {
     meta.pendingHit = false;
-    const hitClip =
-      findClip(meta.animClips, /\|HitRecieve$/) || findClip(meta.animClips, /\|HitRecieve_2$/);
-    if (hitClip) playCharacterClip(meta, hitClip, { loop: false, fade: 0.08 });
+    const clip = hitClip(meta.animClips);
+    if (clip) playCharacterClip(meta, clip, { loop: false, fade: 0.08 });
   }
 
   const want = moving && speed > 1 ? 'run' : 'idle';
   if (want !== meta.animState && meta.animState !== 'death') {
-    const clip =
-      want === 'run'
-        ? findClip(meta.animClips, /\|Run$/) || findClip(meta.animClips, /\|Walk$/)
-        : findClip(meta.animClips, /\|Idle$/);
+    const clip = want === 'run' ? moveClip(meta.animClips) : idleClip(meta.animClips);
     if (clip) {
       playCharacterClip(meta, clip);
       meta.animState = want;
@@ -388,9 +591,30 @@ export function preloadCharacterModels() {
   loadPromise = (async () => {
     const loader = new GLTFLoader();
     try {
+      const unique = {};
       for (const [key, url] of Object.entries(MODEL_URLS)) {
-        const gltf = await loader.loadAsync(url);
-        fitModelToGround(gltf.scene, TARGET_HEIGHT[key] || 2.05);
+        if (!unique[url]) unique[url] = loader.loadAsync(url);
+      }
+      const loaded = {};
+      for (const [url, promise] of Object.entries(unique)) loaded[url] = await promise;
+
+      for (const [key, url] of Object.entries(MODEL_URLS)) {
+        const src = loaded[url];
+        const gltf = {
+          scene: cloneSkinned(src.scene),
+          animations: src.animations,
+          cameras: src.cameras,
+          asset: src.asset,
+          parser: src.parser,
+          userData: src.userData
+        };
+        const idle = idleClip(indexAnimationClips(src));
+        if (idle && !/poselib/i.test(idle.name)) {
+          const mixer = new THREE.AnimationMixer(gltf.scene);
+          mixer.clipAction(idle).play();
+          mixer.update(0.12);
+        }
+        fitModelToGround(gltf.scene, TARGET_EXTENT[key] || 3.4);
         templates[key] = gltf;
       }
       modelsReady = true;
@@ -402,36 +626,38 @@ export function preloadCharacterModels() {
   return loadPromise;
 }
 
-export function createPlayerMesh() {
-  if (!modelsReady) return createPlayerMeshProcedural();
-  const cloned = cloneTemplate('runner');
-  if (!cloned) return createPlayerMeshProcedural();
-  const { root, model, gltf } = cloned;
-  model.scale.multiplyScalar(VISUAL_SCALE);
-  boostReadabilityMaterials(model, COLORS.cyan, 1.15);
-  const headY = headAccentInRoot(root, model);
-  addHeadVisorAccent(root, model, COLORS.cyan, { spriteScale: 2.2, opacity: 0.38, showVisor: true });
-  const halo = new THREE.Mesh(
-    new THREE.RingGeometry(0.75, 0.95, 24),
-    new THREE.MeshBasicMaterial({ color: COLORS.cyan, side: THREE.DoubleSide, transparent: true, opacity: 0.7 })
-  );
-  halo.rotation.x = -Math.PI * 0.5;
-  halo.position.y = 0.08;
-  root.add(halo);
-  const glow = createGlowSprite(COLORS.cyan, 2.2, 0.28);
-  if (headY) glow.position.copy(headY);
-  glow.position.y *= 0.72;
-  root.add(glow);
+function finishMachine(root, model, roleKey, { hover = false, hoverHeight = 0.34, shadow = 1.15 } = {}) {
+  applyRoleLook(model, roleKey);
+  addContactShadow(root, shadow);
   const meta = {
-    kind: 'runner',
-    rigKey: 'runner',
+    kind: roleKey,
+    rigKey: roleKey,
     usingGlb: true,
     movePhase: Math.random() * 6.28,
     mixer: null,
     animAction: null,
-    hitFlash: 0
+    hitFlash: 0,
+    hover: false,
+    model
   };
-  setupQuaterniusAnimation(model, gltf, meta);
+  return meta;
+}
+
+export function createPlayerMesh() {
+  if (!modelsReady) return createPlayerMeshProcedural();
+  const cloned = cloneTemplate('player');
+  if (!cloned) return createPlayerMeshProcedural();
+  const { root, model, gltf } = cloned;
+  const meta = finishMachine(root, model, 'player', { shadow: 1.25 });
+  const halo = new THREE.Mesh(
+    new THREE.RingGeometry(0.78, 0.98, 24),
+    new THREE.MeshBasicMaterial({ color: COLORS.cyan, side: THREE.DoubleSide, transparent: true, opacity: 0.38 })
+  );
+  halo.rotation.x = -Math.PI * 0.5;
+  halo.position.y = 0.08;
+  halo.name = 'playerHalo';
+  root.add(halo);
+  if (!setupMixerAnimation(model, gltf, meta)) setupHover(meta, model, 0.38);
   attachCharacterMeta(root, meta);
   return root;
 }
@@ -441,8 +667,7 @@ export function createEchoMesh() {
   const cloned = cloneTemplate('echo');
   if (!cloned) return createEchoMeshProcedural();
   const { root, model, gltf } = cloned;
-  model.scale.multiplyScalar(VISUAL_SCALE);
-  boostReadabilityMaterials(model, COLORS.violet, 1.25);
+  const meta = finishMachine(root, model, 'echo', { shadow: 1.15 });
   model.traverse((o) => {
     if (!o.isMesh || !o.material) return;
     const mats = Array.isArray(o.material) ? o.material : [o.material];
@@ -451,22 +676,11 @@ export function createEchoMesh() {
       m.opacity = 0.78;
     }
   });
-  const headY = headAccentInRoot(root, model);
-  addHeadVisorAccent(root, model, COLORS.violet, { spriteScale: 2.8, opacity: 0.52, showVisor: false });
-  const glow = createGlowSprite(COLORS.violet, 3.2, 0.48);
-  if (headY) glow.position.copy(headY);
-  glow.position.y *= 0.72;
+  const glow = createGlowSprite(COLORS.violet, 2.6, 0.32);
+  glow.position.y = 0.7;
+  glow.name = 'echoGlow';
   root.add(glow);
-  const meta = {
-    kind: 'echo',
-    rigKey: 'echo',
-    usingGlb: true,
-    movePhase: Math.random() * 6.28,
-    mixer: null,
-    animAction: null,
-    hitFlash: 0
-  };
-  setupQuaterniusAnimation(model, gltf, meta);
+  if (!setupMixerAnimation(model, gltf, meta)) setupHover(meta, model, 0.38);
   attachCharacterMeta(root, meta);
   return root;
 }
@@ -474,32 +688,18 @@ export function createEchoMesh() {
 export function createEnemyMesh(type) {
   if (!modelsReady) return createEnemyMeshProcedural(type);
   const cfg = ENEMY_PALETTE[type] || ENEMY_PALETTE.striker;
-  const modelKey = ENEMY_TYPE_TO_MODEL[type] || 'guard';
+  const modelKey = ENEMY_TYPE_TO_MODEL[type] || 'striker';
   const cloned = cloneTemplate(modelKey);
   if (!cloned) return createEnemyMeshProcedural(type);
 
   const { root, gltf, model } = cloned;
-  model.scale.multiplyScalar(VISUAL_SCALE);
-  const extraScale = type === 'enforcer' ? 1.06 : type === 'boss_archon' ? 1.05 : cfg.scale * (type === 'wire_cutter' ? 1 : 0.96);
-  if (extraScale !== 1) model.scale.multiplyScalar(extraScale);
+  applyRoleLook(model, modelKey);
+  addContactShadow(root, type === 'boss_archon' ? 2.2 : 1.05 * cfg.scale);
 
-  if (modelKey === 'guard') {
-    boostGuardWorkerMaterials(model);
-    applyGuardTypeAccent(model, type, cfg);
-  } else {
-    const emBoost = type === 'boss_archon' ? 2.5 : type === 'enforcer' ? 2.05 : 1.85;
-    boostReadabilityMaterials(model, cfg.color, emBoost);
-  }
-  if (type !== 'boss_archon') {
-    if (modelKey === 'wire_cutter') {
-      model.updateMatrixWorld(true);
-      const box = new THREE.Box3().setFromObject(model);
-      const visorY = box.min.y + (box.max.y - box.min.y) * 0.86;
-      addWireCutterVisorAccent(root, cfg.color, visorY * 0.94, 3.5, 0.62);
-    }
-  } else {
-    const glow = createGlowSprite(cfg.color, 8.5, 0.72);
+  if (type === 'boss_archon') {
+    const glow = createGlowSprite(cfg.color, 8.5, 0.55);
     glow.position.y = 2.8;
+    glow.name = 'bossGlow';
     root.add(glow);
   }
   addEnemyDecor(root, type, cfg);
@@ -512,22 +712,22 @@ export function createEnemyMesh(type) {
     movePhase: Math.random() * 6.28,
     mixer: null,
     animAction: null,
-    hitFlash: 0
+    hitFlash: 0,
+    hover: false,
+    model
   };
 
-  if (QUATERNIUS_KEYS.has(modelKey)) {
-    setupQuaterniusAnimation(model, gltf, meta);
-  } else if (modelKey === 'boss' && gltf.animations?.length) {
-    meta.mixer = new THREE.AnimationMixer(model);
-    meta.animClips = indexAnimationClips(gltf);
-    playCharacterClip(meta, gltf.animations[0]);
+  const animated = setupMixerAnimation(model, gltf, meta);
+  if (!animated && HOVER_ROLES.has(modelKey)) {
+    setupHover(meta, model, modelKey === 'turret' ? 0.12 : 0.28);
+  } else if (HOVER_ROLES.has(modelKey) && (modelKey === 'striker' || modelKey === 'sniper' || modelKey === 'link_twin')) {
+    model.position.y += 0.18;
   }
 
   attachCharacterMeta(root, meta);
   return root;
 }
 
-/** Drive GLB mixers from per-character gameplay state. */
 export function tickCharacterAnimations(dt, entries) {
   const list = Array.isArray(entries) ? entries : [];
   for (const entry of list) {
@@ -540,20 +740,22 @@ export function tickCharacterAnimations(dt, entries) {
     const speed = entry.speed ?? 0;
     const hit = !!entry.hit;
     const dying = !!entry.dying;
+    const model = meta.model || mesh.children[0];
 
-    if (QUATERNIUS_KEYS.has(meta.rigKey)) {
-      updateQuaterniusAnimation(meta, dt, { moving, speed, hit, dying });
-      continue;
+    if (meta.mixer) {
+      updateMixerAnimation(meta, dt, { moving, speed, hit, dying });
     }
-    if (!meta.mixer) continue;
-    meta.mixer.update(dt);
+    if (meta.hover && model) {
+      updateHover(meta, model, dt, { moving, speed });
+    }
   }
 }
 
 export function getCharacterTemplateClipCounts() {
   const out = {};
   for (const [key, gltf] of Object.entries(templates)) {
-    out[key] = gltf?.animations?.length ?? 0;
+    const usable = (gltf?.animations || []).filter((clip) => !/poselib/i.test(clip.name));
+    out[key] = usable.length;
   }
   return out;
 }

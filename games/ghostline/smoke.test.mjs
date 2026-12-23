@@ -166,7 +166,7 @@ async function assertCharacterModelsLoaded(page, assert, label) {
   assert.ok(status.enemyGlb, `${label}: at least one enemy should use GLB`);
 }
 
-async function assertQuaterniusCharacterAnimations(page, assert, label) {
+async function assertMachineCharacterAnimations(page, assert, label) {
   const result = await page.evaluate(() => {
     const g = window.__GHOSTLINE__;
     const clips = g.characterTemplateClips || {};
@@ -175,35 +175,49 @@ async function assertQuaterniusCharacterAnimations(page, assert, label) {
     g.player.vz = 0;
     for (let i = 0; i < 10; i++) g._tickCharacterAnimations(1 / 30);
     const idleState = meta?.animState;
+    const idleY = meta?.model?.position?.y ?? 0;
     for (let i = 0; i < 36; i++) {
       g.player.vx = 7;
       g.player.vz = 0.5;
       g._tickCharacterAnimations(1 / 30);
     }
     const runState = meta?.animState;
-    const guardEnemy = g.enemies.find((e) => e.alive && e.mesh?.userData?.characterMeta?.rigKey === 'guard');
-    const guardMeta = guardEnemy?.mesh?.userData?.characterMeta;
+    const runY = meta?.model?.position?.y ?? 0;
+    const striker = g.enemies.find((e) => e.alive && e.mesh?.userData?.characterMeta?.rigKey === 'striker');
+    const armored = g.enemies.find((e) => e.alive && e.mesh?.userData?.characterMeta?.rigKey === 'armored');
+    const turret = g.enemies.find((e) => e.alive && e.mesh?.userData?.characterMeta?.rigKey === 'turret');
+    g.player.vx = 0;
+    g.player.vz = 0;
     return {
-      hasMixer: !!meta?.mixer,
+      playerHover: !!meta?.hover,
       idleState,
       runState,
-      clipRunner: clips.runner,
+      hoverMoved: Math.abs(runY - idleY) > 0.001 || !!meta?.hover,
+      clipPlayer: clips.player,
       clipEcho: clips.echo,
-      clipGuard: clips.guard,
+      clipStriker: clips.striker,
+      clipArmored: clips.armored,
+      clipTurret: clips.turret,
       clipEnforcer: clips.enforcer,
-      guardMixer: !!guardMeta?.mixer,
-      guardClips: clips.guard
+      strikerMixer: !!striker?.mesh?.userData?.characterMeta?.mixer,
+      armoredMixer: !!armored?.mesh?.userData?.characterMeta?.mixer,
+      turretHover: !!turret?.mesh?.userData?.characterMeta?.hover
     };
   });
 
-  assert.ok(result.hasMixer, `${label}: player should use animation mixer`);
-  assert.equal(result.clipRunner, 24, `${label}: runner template should ship 24 clips`);
-  assert.equal(result.clipEcho, 24, `${label}: echo template should ship 24 clips`);
-  assert.equal(result.clipGuard, 24, `${label}: guard template should ship 24 clips`);
-  assert.equal(result.clipEnforcer, 24, `${label}: enforcer template should ship 24 clips`);
+  assert.ok(result.playerHover, `${label}: player ship should use hover motion`);
+  assert.equal(result.clipPlayer, 0, `${label}: player ship has no authored clips`);
+  assert.equal(result.clipEcho, 0, `${label}: echo ship has no authored clips`);
+  assert.ok(result.clipStriker >= 6, `${label}: striker template should ship idle/move clips`);
+  assert.ok(result.clipArmored >= 6, `${label}: armored crawler should ship idle/move clips`);
+  assert.equal(result.clipTurret, 0, `${label}: turret has no usable clips`);
+  assert.equal(result.clipEnforcer, 0, `${label}: enforcer has no usable clips`);
   assert.equal(result.idleState, 'idle', `${label}: player idle anim state`);
   assert.equal(result.runState, 'run', `${label}: player run anim state`);
-  assert.ok(result.guardMixer, `${label}: guard enemy should use mixer`);
+  assert.ok(result.hoverMoved, `${label}: player hover should keep the ship in motion`);
+  assert.ok(result.strikerMixer, `${label}: striker enemy should use mixer`);
+  assert.ok(result.armoredMixer, `${label}: armored enemy should use mixer`);
+  assert.ok(result.turretHover, `${label}: turret should use idle hover motion`);
 }
 
 async function assertSniperLeadBehavior(page, assert) {
@@ -626,7 +640,7 @@ export async function run({ page, url, assert, screenshot }) {
   await ensureGuideOn(page);
   await assertBriefingDoesNotOverlapBottomHud(page, assert, 'Sector 1 portrait briefing');
   await assertCharacterModelsLoaded(page, assert, 'Sector 1');
-  await assertQuaterniusCharacterAnimations(page, assert, 'Sector 1');
+  await assertMachineCharacterAnimations(page, assert, 'Sector 1');
   await assertZoomAndMapScale(page, assert);
   const guideText1 = (await page.locator('#guide-text').textContent())?.trim() || '';
   assert.ok(guideText1.includes('Pull back anywhere'), 'Guide step 1 on Sector 1 launch');

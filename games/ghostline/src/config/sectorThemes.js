@@ -3,7 +3,7 @@ import { COLORS } from './constants.js';
 /** Per-sector palette, floor tint, and procedural set-dressing accents. */
 export const SECTOR_THEMES = {
   skyline_helipad: {
-    floor: 0x101a2e,
+    floor: 0x0c2228,
     accent: COLORS.cyan,
     accent2: COLORS.magenta,
     fog: 0x0a1422,

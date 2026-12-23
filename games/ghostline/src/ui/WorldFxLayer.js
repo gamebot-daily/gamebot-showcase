@@ -39,7 +39,33 @@ export class WorldFxLayer {
     const mesh = enemy.mesh;
     if (!mesh) return out;
     mesh.updateMatrixWorld(true);
-    this._bbox.setFromObject(mesh);
+    this._bbox.makeEmpty();
+    mesh.traverse((o) => {
+      if (!o.isMesh || !o.visible) return;
+      const n = o.name || '';
+      if (
+        n === 'enemyRing' ||
+        n === 'iceBlock' ||
+        n === 'frontShield' ||
+        n === 'muzzleCharge' ||
+        n === 'contactShadow' ||
+        n === 'playerHalo' ||
+        n === 'bossGlow' ||
+        n === 'echoGlow'
+      ) {
+        return;
+      }
+      if (o.isSkinnedMesh) {
+        o.skeleton?.update();
+        o.computeBoundingBox();
+        if (o.boundingBox && !o.boundingBox.isEmpty()) {
+          this._bbox.union(o.boundingBox.clone().applyMatrix4(o.matrixWorld));
+        }
+        return;
+      }
+      this._bbox.expandByObject(o);
+    });
+    if (this._bbox.isEmpty()) this._bbox.setFromObject(mesh);
     if (this._bbox.isEmpty()) return out;
     out.x = (this._bbox.min.x + this._bbox.max.x) * 0.5;
     out.z = (this._bbox.min.z + this._bbox.max.z) * 0.5;

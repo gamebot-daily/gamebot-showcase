@@ -11,28 +11,35 @@ export function getFloorTexture() {
   canvas.height = 512;
   const ctx = canvas.getContext('2d');
 
-  ctx.fillStyle = '#101a2e';
+  ctx.fillStyle = '#0e242b';
   ctx.fillRect(0, 0, 512, 512);
 
+  // Dark teal panel fill, kept dim so machines stay readable
+  ctx.fillStyle = '#143038';
+  for (let x = 4; x < 512; x += 64) {
+    for (let y = 4; y < 512; y += 64) {
+      ctx.fillRect(x, y, 56, 56);
+    }
+  }
+
   // Subtle brushed metal grain
-  for (let i = 0; i < 650; i++) {
-    ctx.fillStyle = `rgba(120, 175, 220, ${0.02 + Math.random() * 0.035})`;
+  for (let i = 0; i < 420; i++) {
+    ctx.fillStyle = `rgba(70, 130, 140, ${0.015 + Math.random() * 0.025})`;
     ctx.fillRect(Math.random() * 512, Math.random() * 512, 24 + Math.random() * 50, 2);
   }
 
-  // Tactical plate seams
-  ctx.strokeStyle = 'rgba(0, 225, 255, 0.16)';
+  // Soft neon panel seams
+  ctx.strokeStyle = 'rgba(0, 210, 230, 0.22)';
   ctx.lineWidth = 2;
   for (let i = 0; i <= 512; i += 64) {
     ctx.beginPath(); ctx.moveTo(i, 0); ctx.lineTo(i, 512); ctx.stroke();
     ctx.beginPath(); ctx.moveTo(0, i); ctx.lineTo(512, i); ctx.stroke();
   }
 
-  // Corner tech bolts
-  ctx.fillStyle = 'rgba(0, 240, 255, 0.25)';
+  ctx.fillStyle = 'rgba(0, 220, 240, 0.16)';
   for (let x = 8; x < 512; x += 64) {
     for (let y = 8; y < 512; y += 64) {
-      ctx.fillRect(x, y, 4, 4);
+      ctx.fillRect(x, y, 3, 3);
     }
   }
 
@@ -331,58 +338,64 @@ export function createWallMesh(wall) {
   const group = new THREE.Group();
   const h = wall.type === 'railing' ? 1.05 : wall.type === 'glass' ? 2.2 : 2.1;
 
-  if (wall.type === 'glass' || wall.type === 'railing') {
-    const mat = new THREE.MeshPhysicalMaterial({
-      color: wall.type === 'railing' ? COLORS.railing : COLORS.glass,
+  const addNeonOutline = (height, opacity = 0.92) => {
+    const edgeMat = new THREE.MeshBasicMaterial({
+      color: COLORS.cyan,
       transparent: true,
-      opacity: wall.type === 'railing' ? 0.5 : 0.36,
-      roughness: 0.1,
-      metalness: 0.2,
-      emissive: COLORS.cyan,
-      emissiveIntensity: 0.25
+      opacity
+    });
+    const glowMat = new THREE.MeshBasicMaterial({
+      color: COLORS.cyan,
+      transparent: true,
+      opacity: 0.18,
+      depthWrite: false
+    });
+    const t = 0.07;
+    const y = height;
+    const hw = wall.w * 0.5;
+    const hd = wall.d * 0.5;
+    const edges = [
+      [wall.w + t, t, t, 0, hd],
+      [wall.w + t, t, t, 0, -hd],
+      [t, t, wall.d + t, hw, 0],
+      [t, t, wall.d + t, -hw, 0]
+    ];
+    for (const [ew, eh, ed, ex, ez] of edges) {
+      const edge = new THREE.Mesh(new THREE.BoxGeometry(ew, eh, ed), edgeMat);
+      edge.position.set(ex, y, ez);
+      group.add(edge);
+      const glow = new THREE.Mesh(new THREE.BoxGeometry(ew + 0.08, eh + 0.04, ed + 0.08), glowMat);
+      glow.position.set(ex, y, ez);
+      group.add(glow);
+    }
+  };
+
+  if (wall.type === 'glass' || wall.type === 'railing') {
+    const mat = new THREE.MeshStandardMaterial({
+      color: 0x0d2a30,
+      roughness: 0.42,
+      metalness: 0.38,
+      emissive: 0x08343c,
+      emissiveIntensity: 0.18,
+      transparent: true,
+      opacity: wall.type === 'railing' ? 0.78 : 0.88
     });
     const pane = new THREE.Mesh(new THREE.BoxGeometry(wall.w, h, wall.d), mat);
     pane.position.y = h * 0.5;
     group.add(pane);
-
-    const rail = new THREE.Mesh(
-      new THREE.BoxGeometry(wall.w + 0.06, 0.12, wall.d + 0.06),
-      new THREE.MeshBasicMaterial({ color: COLORS.cyan })
-    );
-    rail.position.y = h;
-    group.add(rail);
+    addNeonOutline(h + 0.02, 0.95);
   } else {
     const mat = new THREE.MeshStandardMaterial({
-      color: COLORS.wallBase,
-      roughness: 0.45,
-      metalness: 0.65
+      color: 0x10242a,
+      roughness: 0.5,
+      metalness: 0.55
     });
     const body = new THREE.Mesh(new THREE.BoxGeometry(wall.w, h, wall.d), mat);
     body.position.y = h * 0.5;
     body.castShadow = true;
     body.receiveShadow = true;
     group.add(body);
-
-    const perimeter = wall.perimeter === true;
-    const trimColor = perimeter ? 0x006e88 : COLORS.wallTrim;
-    const trimMat = perimeter
-      ? new THREE.MeshStandardMaterial({
-          color: trimColor,
-          emissive: trimColor,
-          emissiveIntensity: 0.22,
-          roughness: 0.55,
-          metalness: 0.4
-        })
-      : new THREE.MeshStandardMaterial({
-          color: COLORS.wallTrim,
-          emissive: COLORS.wallTrim,
-          emissiveIntensity: 0.55,
-          roughness: 0.4,
-          metalness: 0.35
-        });
-    const trim = new THREE.Mesh(new THREE.BoxGeometry(wall.w + 0.06, 0.12, wall.d + 0.06), trimMat);
-    trim.position.y = h + 0.04;
-    group.add(trim);
+    addNeonOutline(h + 0.03, wall.perimeter ? 0.55 : 0.88);
   }
 
   group.position.set(wall.x, 0, wall.z);
