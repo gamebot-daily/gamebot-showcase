@@ -4,11 +4,11 @@
  */
 const LOGIC_W = 844;
 const LOGIC_PLAY_H = 316;
-const HERO_H = 116;
-const HERO_W = 44;
+const HERO_H = 136;
+const HERO_W = 52;
 const FOOT_SINK = 3;
 const HERO_FOOT_SINK = 1;
-// Packed frames share a 330x380 canvas. Idle body is 307px tall inside it.
+// Packed frames share one canvas. Standing height is the idle head-to-feet span.
 const HERO_CANVAS_H = 380;
 const HERO_BODY_H = 307;
 const RUN_CYCLE = ['hero-run-0', 'hero-run-1', 'hero-run-2', 'hero-run-1'];
@@ -63,7 +63,9 @@ const ASSETS = {
 };
 
 const images = {};
+const heroBounds = {};
 let assetsReady = false;
+let heroIdleBodyH = HERO_BODY_H;
 
 function loadImage(key, src) {
   return new Promise((resolve, reject) => {
@@ -77,8 +79,40 @@ function loadImage(key, src) {
   });
 }
 
+function measureSpriteBounds(img) {
+  const c = document.createElement('canvas');
+  c.width = img.width;
+  c.height = img.height;
+  const g = c.getContext('2d');
+  g.drawImage(img, 0, 0);
+  const data = g.getImageData(0, 0, c.width, c.height).data;
+  let top = c.height;
+  let foot = 0;
+  let left = c.width;
+  let right = 0;
+  for (let y = 0; y < c.height; y++) {
+    for (let x = 0; x < c.width; x++) {
+      if (data[(y * c.width + x) * 4 + 3] <= 20) continue;
+      if (y < top) top = y;
+      if (y > foot) foot = y;
+      if (x < left) left = x;
+      if (x > right) right = x;
+    }
+  }
+  return { top, foot, left, right, bodyH: Math.max(1, foot - top + 1) };
+}
+
+function heroDrawScale() {
+  return HERO_H / heroIdleBodyH;
+}
+
 async function loadAssets() {
   await Promise.all(Object.entries(ASSETS).map(([k, v]) => loadImage(k, v)));
+  for (const key of Object.keys(ASSETS)) {
+    if (!key.startsWith('hero-')) continue;
+    heroBounds[key] = measureSpriteBounds(images[key]);
+  }
+  heroIdleBodyH = heroBounds['hero-idle']?.bodyH || HERO_BODY_H;
   assetsReady = true;
 }
 
@@ -660,11 +694,17 @@ function drawHero(p) {
   const key = drawn.key;
   const img = images[key];
   if (!img) return;
-  const h = HERO_H * (HERO_CANVAS_H / HERO_BODY_H);
-  const w = h * (img.width / img.height);
+  const scale = heroDrawScale();
+  const h = img.height * scale;
+  const w = img.width * scale;
+  const bounds = heroBounds[key] || { foot: img.height - 1, top: 0 };
   const bob = p.onGround && p.anim === 'idle' ? Math.sin((p.animT || 0) * 3.4) * 1.3 : 0;
   const x = p.x + p.w / 2 - w / 2;
-  const y = p.y + p.h - h + (p.onGround ? HERO_FOOT_SINK : 0) + bob;
+  // Plant each frame's lowest opaque pixel on the same foot line.
+  const y = p.y + p.h - (bounds.foot + 1) * scale + (p.onGround ? HERO_FOOT_SINK : 0) + bob;
+  p.heroHeadY = y + bounds.top * scale;
+  p.heroFootY = y + (bounds.foot + 1) * scale;
+  p.heroStandH = (bounds.foot - bounds.top + 1) * scale;
   if (state.invuln > 0 && Math.sin(state.invuln * 40) > 0) ctx.globalAlpha = 0.55;
   drawSprite(key, x, y, w, h, p.facing < 0);
   ctx.globalAlpha = 1;
@@ -891,10 +931,10 @@ function heroRegionHash() {
   const p = state.player;
   if (!p || !canvas.width) return 0;
   const scale = canvas.width / LOGIC_W;
-  const x = Math.max(0, Math.floor((p.x + p.w / 2 - 48 - state.cameraX) * scale));
-  const y = Math.max(0, Math.floor((p.y - 8) * scale));
-  const w = Math.min(canvas.width - x, Math.ceil(96 * scale));
-  const h = Math.min(canvas.height - y, Math.ceil((p.h + 16) * scale));
+  const x = Math.max(0, Math.floor((p.x + p.w / 2 - 78 - state.cameraX) * scale));
+  const y = Math.max(0, Math.floor((p.y - 12) * scale));
+  const w = Math.min(canvas.width - x, Math.ceil(156 * scale));
+  const h = Math.min(canvas.height - y, Math.ceil((p.h + 24) * scale));
   if (w <= 0 || h <= 0) return 0;
   const data = ctx.getImageData(x, y, w, h).data;
   let hash = 2166136261;
@@ -925,6 +965,9 @@ window.__GHOSTLINE_RUNNER__ = {
     cameraX: state.cameraX,
     playH: LOGIC_PLAY_H,
     heroH: HERO_H,
+    heroStandH: state.player?.heroStandH || 0,
+    heroHeadY: state.player?.heroHeadY || 0,
+    heroFootY: state.player?.heroFootY || 0,
     assetsReady,
   }),
   harnessFreeze(on = true) {
@@ -955,6 +998,7 @@ window.__GHOSTLINE_RUNNER__ = {
     const drawn = heroDrawFrame(state.player);
     state.player.heroFrame = drawn.key;
     state.player.animFrame = drawn.frame;
+    drawHero(state.player);
     level.recorder.taken = false;
     state.player.hasRecorder = false;
     if (pose === 'lift') {
@@ -965,6 +1009,16 @@ window.__GHOSTLINE_RUNNER__ = {
   },
   setPlayerPos(x, y) {
     snapOnPlatform(x, y + (state.player?.h || HERO_H));
+  },
+  harnessRunFrame(index) {
+    if (!state.player) return;
+    state.player.anim = 'run';
+    state.player.runPhase = index;
+    state.player.onGround = true;
+    const drawn = heroDrawFrame(state.player);
+    state.player.heroFrame = drawn.key;
+    state.player.animFrame = drawn.frame;
+    drawHero(state.player);
   },
 };
 

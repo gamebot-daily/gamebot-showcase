@@ -130,6 +130,43 @@ export async function run({ page, url, assert, screenshot }) {
   });
   await page.waitForTimeout(200);
   await assertAlivePlay(page, assert, 'opening');
+  const stand = await page.evaluate(() => {
+    const st = window.__GHOSTLINE_RUNNER__.getState();
+    return {
+      standH: st.heroStandH,
+      headY: st.heroHeadY,
+      footY: st.heroFootY,
+      feet: st.y + st.h,
+      frame: st.heroFrame,
+    };
+  });
+  assert.ok(stand.standH >= 128, `hero standing height stays large (${stand.standH})`);
+  assert.ok(stand.headY >= 2, `hero head stays on screen (headY=${stand.headY})`);
+  assert.ok(Math.abs(stand.footY - stand.feet) <= 3, `hero feet planted (foot=${stand.footY}, feet=${stand.feet})`);
+  const runFeet = [];
+  for (let i = 0; i < 4; i++) {
+    runFeet.push(
+      await page.evaluate((index) => {
+        window.__GHOSTLINE_RUNNER__.harnessRunFrame(index);
+        const st = window.__GHOSTLINE_RUNNER__.getState();
+        return { key: st.heroFrame, footY: st.heroFootY, standH: st.heroStandH, headY: st.heroHeadY };
+      }, i),
+    );
+  }
+  const footYs = runFeet.map((f) => f.footY);
+  assert.ok(
+    Math.max(...footYs) - Math.min(...footYs) <= 3,
+    `run frames share a foot baseline (${runFeet.map((f) => `${f.key}:${f.footY.toFixed(1)}`).join(', ')})`,
+  );
+  assert.ok(
+    runFeet.every((f) => f.headY >= 2),
+    'run frames stay fully on screen',
+  );
+  await page.evaluate(() => {
+    window.__GHOSTLINE_RUNNER__.harnessPose('opening');
+    window.__GHOSTLINE_RUNNER__.harnessFreeze(true);
+  });
+  await page.waitForTimeout(80);
   await shotStage(page, 'ghostline-runner-opening-844.png');
 
   await page.evaluate(() => window.__GHOSTLINE_RUNNER__.harnessFreeze(false));
