@@ -88,9 +88,28 @@ export async function run({ page, url, assert, screenshot }) {
 
   const x0 = await page.evaluate(() => window.__GHOSTLINE_RUNNER__.getState().x);
   await runPadTouch(page, runPad, 0.82, 'touchstart', 1);
-  await page.waitForTimeout(500);
+  const runSamples = [];
+  for (let i = 0; i < 6; i++) {
+    await page.waitForTimeout(90);
+    runSamples.push(
+      await page.evaluate(() => {
+        const st = window.__GHOSTLINE_RUNNER__.getState();
+        return { frame: st.animFrame, key: st.heroFrame, hash: st.heroHash, anim: st.anim };
+      }),
+    );
+  }
   const x1 = await page.evaluate(() => window.__GHOSTLINE_RUNNER__.getState().x);
   assert.ok(x1 > x0 + 35, 'touch run');
+  const runFrames = new Set(runSamples.map((s) => s.frame));
+  const runKeys = new Set(runSamples.map((s) => s.key));
+  const runHashes = new Set(runSamples.map((s) => s.hash));
+  assert.ok(
+    runSamples.some((s) => s.anim === 'run'),
+    'hero enters run anim while touch-running',
+  );
+  assert.ok(runFrames.size >= 2, `hero sprite animates while running (frames ${[...runFrames]})`);
+  assert.ok(runKeys.size >= 2, `hero run frame key changes (${[...runKeys]})`);
+  assert.ok(runHashes.size >= 2, 'hero region pixels change across successive run frames');
 
   await tapRect(page, await page.locator('#btn-jump').boundingBox());
   await page.waitForTimeout(260);
@@ -115,8 +134,10 @@ export async function run({ page, url, assert, screenshot }) {
 
   await page.evaluate(() => window.__GHOSTLINE_RUNNER__.harnessFreeze(false));
   await tapRect(page, await page.locator('#btn-jump').boundingBox());
-  await page.waitForTimeout(160);
-  await page.evaluate(() => window.__GHOSTLINE_RUNNER__.harnessFreeze(true));
+  await page.waitForFunction(() => {
+    const st = window.__GHOSTLINE_RUNNER__.getState();
+    return st.heroFrame === 'hero-rise' || st.heroFrame === 'hero-takeoff';
+  }, { timeout: 2000 });
   await shotStage(page, 'ghostline-runner-jump-844.png');
   await page.evaluate(() => {
     window.__GHOSTLINE_RUNNER__.harnessPose('opening');
@@ -127,15 +148,33 @@ export async function run({ page, url, assert, screenshot }) {
     window.__GHOSTLINE_RUNNER__.harnessPose('opening');
     window.__GHOSTLINE_RUNNER__.harnessFreeze(false);
   });
-  for (let i = 0; i < 4; i++) {
-    await runPadTouch(page, runPad, 0.78, 'touchstart', 30 + i);
-    await page.waitForTimeout(90);
+  const stripFrames = [];
+  for (let i = 0; i < 5; i++) {
+    await runPadTouch(page, runPad, 0.82, 'touchstart', 30 + i);
+    await page.waitForTimeout(110);
+    const sample = await page.evaluate(() => {
+      const st = window.__GHOSTLINE_RUNNER__.getState();
+      return { frame: st.animFrame, key: st.heroFrame };
+    });
+    stripFrames.push(sample);
     await page.evaluate(() => window.__GHOSTLINE_RUNNER__.harnessFreeze(true));
     await shotStage(page, `ghostline-runner-run-f${i}.png`);
-    await runPadTouch(page, runPad, 0.5, 'touchend', 30 + i);
     await assertAlivePlay(page, assert, `run-f${i}`);
+    await runPadTouch(page, runPad, 0.5, 'touchend', 30 + i);
     await page.evaluate(() => window.__GHOSTLINE_RUNNER__.harnessFreeze(false));
   }
+  await page.evaluate(() => {
+    window.__GHOSTLINE_RUNNER__.harnessPose('opening');
+    window.__GHOSTLINE_RUNNER__.harnessFreeze(false);
+  });
+  await runPadTouch(page, runPad, 0.82, 'touchstart', 40);
+  await page.waitForTimeout(220);
+  await shotStage(page, 'ghostline-runner-run-844.png');
+  await runPadTouch(page, runPad, 0.5, 'touchend', 40);
+  assert.ok(
+    new Set(stripFrames.map((s) => s.key)).size >= 2,
+    `run strip shows changing hero frames (${stripFrames.map((s) => s.key).join(',')})`,
+  );
   await page.evaluate(() => window.__GHOSTLINE_RUNNER__.harnessFreeze(true));
 
   await page.evaluate(() => {

@@ -4,9 +4,14 @@
  */
 const LOGIC_W = 844;
 const LOGIC_PLAY_H = 316;
-const HERO_H = 106;
-const HERO_W = 40;
+const HERO_H = 116;
+const HERO_W = 44;
 const FOOT_SINK = 3;
+const HERO_FOOT_SINK = 1;
+// Packed frames share a 330x380 canvas. Idle body is 307px tall inside it.
+const HERO_CANVAS_H = 380;
+const HERO_BODY_H = 307;
+const RUN_CYCLE = ['hero-run-0', 'hero-run-1', 'hero-run-2', 'hero-run-1'];
 const PLAT_H = 54;
 const FLOOR_Y = 256;
 const ENEMY_H = 96;
@@ -39,8 +44,14 @@ const storyLine = $('#story-line');
 const ASSETS = {
   'city-bg': 'assets/city-bg.jpg',
   'hero-idle': 'assets/sprites/hero-idle.png',
-  'hero-run': 'assets/sprites/hero-run.png',
-  'hero-jump': 'assets/sprites/hero-jump.png',
+  'hero-idle-b': 'assets/sprites/hero-idle-b.png',
+  'hero-run-0': 'assets/sprites/hero-run-0.png',
+  'hero-run-1': 'assets/sprites/hero-run-1.png',
+  'hero-run-2': 'assets/sprites/hero-run-2.png',
+  'hero-takeoff': 'assets/sprites/hero-takeoff.png',
+  'hero-rise': 'assets/sprites/hero-rise.png',
+  'hero-fall': 'assets/sprites/hero-fall.png',
+  'hero-fire': 'assets/sprites/hero-fire.png',
   enemy: 'assets/sprites/enemy.png',
   platform: 'assets/sprites/platform.png',
   saw: 'assets/sprites/saw.png',
@@ -112,7 +123,7 @@ function buildLevel() {
   spikes.push({ x: 2280, y: g - 28, w: 140, h: 36 });
 
   const topY = g - step * 3;
-  const recorder = { x: 3380, y: topY - 52, w: 52, h: 46, taken: false };
+  const recorder = { x: 3380, y: topY - 46, w: 52, h: 46, taken: false };
 
   addPlat(3700, g - step * 2, 260);
   addPlat(4020, g - step, 260);
@@ -162,7 +173,7 @@ function buildLevel() {
     killY: LOGIC_PLAY_H + 80,
     worldW: 7900,
     poses: {
-      opening: { x: 210, platY: g, anim: 'run' },
+      opening: { x: 210, platY: g, anim: 'idle' },
       climb: { x: 2920, platY: g - step * 2, anim: 'idle' },
       recorder: { x: 3288, platY: topY, anim: 'idle' },
       lift: { x: 7088, platY: g, anim: 'idle' },
@@ -202,6 +213,10 @@ function makePlayer() {
     facing: 1,
     anim: 'idle',
     animT: 0,
+    runPhase: 0,
+    airT: 0,
+    heroFrame: 'hero-idle',
+    animFrame: 0,
     hearts: 3,
     hasRecorder: false,
     fireCd: 0,
@@ -349,6 +364,7 @@ function physics(dt) {
     p.vy = JUMP_V;
     p.coyote = 0;
     p.jumpBuf = 0;
+    p.airT = 0;
   }
 
   p.vy += GRAVITY * sdt;
@@ -371,6 +387,7 @@ function physics(dt) {
     if (rectsOverlap(b, { x: spr.x, y: spr.y, w: spr.w, h: spr.h + 10 }) && p.vy >= 0) {
       p.vy = SPRING_V;
       p.onGround = false;
+      p.airT = 0;
     }
   }
 
@@ -381,10 +398,22 @@ function physics(dt) {
 
   p.x = Math.max(0, p.x);
 
-  if (!p.onGround) p.anim = 'jump';
-  else if (Math.abs(p.vx) > 36) p.anim = 'run';
-  else p.anim = 'idle';
+  if (!p.onGround) {
+    p.anim = 'jump';
+    p.airT += sdt;
+  } else if (Math.abs(p.vx) > 36) {
+    p.anim = 'run';
+    p.airT = 0;
+    const speed = Math.min(1, Math.abs(p.vx) / RUN_MAX);
+    p.runPhase += sdt * (8 + 4 * speed);
+  } else {
+    p.anim = 'idle';
+    p.airT = 0;
+  }
   p.animT += sdt;
+  const drawn = heroDrawFrame(p);
+  p.heroFrame = drawn.key;
+  p.animFrame = drawn.frame;
 
   if (p.fireCd > 0) p.fireCd -= sdt;
   if (state.invuln > 0) state.invuln -= sdt;
@@ -422,6 +451,7 @@ function updateEnemies(dt) {
   const ts = (state.slowActive ? 0.32 : 1) * dt;
   for (const e of level.enemies) {
     if (e.alive === false) continue;
+    e.bob = (e.bob || 0) + ts;
     e.x += e.vx * ts;
     if (e.x < e.minX) {
       e.x = e.minX;
@@ -608,30 +638,42 @@ function drawSprite(key, x, y, w, h, flip) {
   ctx.restore();
 }
 
-function heroSpriteKey(anim) {
-  if (anim === 'jump') return 'hero-jump';
-  if (anim === 'run') return 'hero-run';
-  return 'hero-idle';
+function heroDrawFrame(p) {
+  if (p.fireCd > 0.1) return { key: 'hero-fire', frame: 20 };
+  if (!p.onGround) {
+    if (p.vy < -40 && (p.airT || 0) < 0.12) return { key: 'hero-takeoff', frame: 10 };
+    if (p.vy < 0) return { key: 'hero-rise', frame: 11 };
+    return { key: 'hero-fall', frame: 12 };
+  }
+  if (p.anim === 'run' || Math.abs(p.vx) > 36) {
+    const idx = Math.floor(p.runPhase || 0) % RUN_CYCLE.length;
+    return { key: RUN_CYCLE[idx], frame: idx };
+  }
+  const breath = Math.floor((p.animT || 0) / 0.55) % 2;
+  return { key: breath ? 'hero-idle-b' : 'hero-idle', frame: 30 + breath };
 }
 
 function drawHero(p) {
-  const key = heroSpriteKey(p.anim);
+  const drawn = heroDrawFrame(p);
+  p.heroFrame = drawn.key;
+  p.animFrame = drawn.frame;
+  const key = drawn.key;
   const img = images[key];
   if (!img) return;
-  const h = HERO_H;
-  const w = (img.width / img.height) * h;
+  const h = HERO_H * (HERO_CANVAS_H / HERO_BODY_H);
+  const w = h * (img.width / img.height);
+  const bob = p.onGround && p.anim === 'idle' ? Math.sin((p.animT || 0) * 3.4) * 1.3 : 0;
   const x = p.x + p.w / 2 - w / 2;
-  const y = p.y + p.h - h + (p.onGround ? FOOT_SINK : 0);
+  const y = p.y + p.h - h + (p.onGround ? HERO_FOOT_SINK : 0) + bob;
   if (state.invuln > 0 && Math.sin(state.invuln * 40) > 0) ctx.globalAlpha = 0.55;
   drawSprite(key, x, y, w, h, p.facing < 0);
   ctx.globalAlpha = 1;
   if (p.hasRecorder) {
-    drawSprite('recorder-case', p.x + p.w * 0.5 - 14, p.y - 8, 28, 25, false);
-  }
-  if (p.fireCd > 0.14) {
-    ctx.fillStyle = 'rgba(0, 240, 255, 0.9)';
-    const mx = p.facing > 0 ? x + w - 6 : x - 10;
-    ctx.fillRect(mx, y + h * 0.38, 12 * p.facing, 3);
+    const caseW = 26;
+    const caseH = 23;
+    const cx = p.facing > 0 ? p.x + p.w * 0.42 : p.x + p.w * 0.58 - caseW;
+    const cy = p.y + p.h * 0.46;
+    drawSprite('recorder-case', cx, cy, caseW, caseH, p.facing < 0);
   }
 }
 
@@ -663,14 +705,15 @@ function render() {
   for (const saw of level.saws) {
     ctx.save();
     ctx.translate(saw.x, saw.y);
-    ctx.rotate(saw.t * 3.4);
+    ctx.rotate(saw.t * 7.2);
     drawSprite('saw', -saw.r, -saw.r, saw.r * 2, saw.r * 2, false);
     ctx.restore();
   }
 
   if (!level.recorder.taken) {
     const r = level.recorder;
-    drawSprite('recorder-case', r.x, r.y, r.w, r.h, false);
+    // Platform rim sits a few pixels below the walk line; sink the case onto that edge.
+    drawSprite('recorder-case', r.x, r.y + 6, r.w, r.h, false);
   }
 
   for (const c of level.collectibles) {
@@ -688,7 +731,8 @@ function render() {
     const w = img ? (img.width / img.height) * h : e.w;
     const x = e.x + e.w / 2 - w / 2;
     // Source art faces left; flip when moving right.
-    drawSprite('enemy', x, e.y + FOOT_SINK, w, h, e.vx > 0);
+    const bob = Math.sin((e.bob || 0) * 3.6) * 2.2;
+    drawSprite('enemy', x, e.y + FOOT_SINK + bob, w, h, e.vx > 0);
   }
 
   if (p) drawHero(p);
@@ -843,6 +887,24 @@ function bindInput() {
   });
 }
 
+function heroRegionHash() {
+  const p = state.player;
+  if (!p || !canvas.width) return 0;
+  const scale = canvas.width / LOGIC_W;
+  const x = Math.max(0, Math.floor((p.x + p.w / 2 - 48 - state.cameraX) * scale));
+  const y = Math.max(0, Math.floor((p.y - 8) * scale));
+  const w = Math.min(canvas.width - x, Math.ceil(96 * scale));
+  const h = Math.min(canvas.height - y, Math.ceil((p.h + 16) * scale));
+  if (w <= 0 || h <= 0) return 0;
+  const data = ctx.getImageData(x, y, w, h).data;
+  let hash = 2166136261;
+  for (let i = 0; i < data.length; i += 12) {
+    hash ^= data[i] + data[i + 1] * 3 + data[i + 2] * 7;
+    hash = Math.imul(hash, 16777619);
+  }
+  return hash >>> 0;
+}
+
 window.__GHOSTLINE_RUNNER__ = {
   getState: () => ({
     mode: state.mode,
@@ -857,6 +919,9 @@ window.__GHOSTLINE_RUNNER__ = {
     timeLeft: state.timeLeft,
     frozen: state.frozen,
     anim: state.player?.anim,
+    animFrame: state.player?.animFrame,
+    heroFrame: state.player?.heroFrame,
+    heroHash: heroRegionHash(),
     cameraX: state.cameraX,
     playH: LOGIC_PLAY_H,
     heroH: HERO_H,
@@ -882,7 +947,14 @@ window.__GHOSTLINE_RUNNER__ = {
     const cfg = level.poses[pose] || level.poses.opening;
     snapOnPlatform(cfg.x, cfg.platY);
     state.player.anim = cfg.anim;
+    state.player.animT = 0;
+    state.player.runPhase = cfg.anim === 'run' ? 0 : 0;
+    state.player.airT = 0;
+    state.player.fireCd = 0;
     state.player.facing = 1;
+    const drawn = heroDrawFrame(state.player);
+    state.player.heroFrame = drawn.key;
+    state.player.animFrame = drawn.frame;
     level.recorder.taken = false;
     state.player.hasRecorder = false;
     if (pose === 'lift') {
