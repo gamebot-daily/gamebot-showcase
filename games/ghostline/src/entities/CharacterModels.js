@@ -36,19 +36,20 @@ const ENEMY_TYPE_TO_MODEL = {
 };
 
 /** Visual-only extents (collision radii stay in constants / EnemyAI). */
+const SIZE_SCALE = 0.85;
 const TARGET_EXTENT = {
   // Striker is long and narrow; fit the hull so the wings read at the game camera.
-  player: 6.5,
-  echo: 6.5,
-  striker: 3.35,
-  shield: 3.55,
-  sniper: 3.45,
-  link_twin: 3.35,
-  armored: 3.95,
-  enforcer: 4.25,
-  wire_cutter: 3.55,
-  turret: 3.9,
-  boss: 6.7
+  player: 6.5 * SIZE_SCALE,
+  echo: 6.5 * SIZE_SCALE,
+  striker: 3.35 * SIZE_SCALE,
+  shield: 3.55 * SIZE_SCALE,
+  sniper: 3.45 * SIZE_SCALE,
+  link_twin: 3.35 * SIZE_SCALE,
+  armored: 3.95 * SIZE_SCALE,
+  enforcer: 4.25 * SIZE_SCALE,
+  wire_cutter: 3.55 * SIZE_SCALE,
+  turret: 3.9 * SIZE_SCALE,
+  boss: 6.7 * SIZE_SCALE
 };
 
 const YAW_OFFSET = {

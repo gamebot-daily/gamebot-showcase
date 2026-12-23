@@ -558,6 +558,71 @@ export function createPropMesh(prop) {
     warnRing.position.y = 0.06;
     warnRing.name = 'warnRing';
     g.add(warnRing);
+  } else if (prop.type === 'flight_recorder') {
+    const base = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.72, 0.86, 0.28, 12),
+      new THREE.MeshStandardMaterial({ color: 0x1a2230, roughness: 0.42, metalness: 0.78 })
+    );
+    base.position.y = 0.14;
+    g.add(base);
+    const body = new THREE.Mesh(
+      new THREE.BoxGeometry(1.15, 1.05, 0.72),
+      new THREE.MeshStandardMaterial({
+        color: 0x243044,
+        emissive: COLORS.gold,
+        emissiveIntensity: 0.55,
+        metalness: 0.7,
+        roughness: 0.32
+      })
+    );
+    body.position.y = 0.82;
+    body.name = 'recorderBody';
+    g.add(body);
+    const lock = new THREE.Mesh(
+      new THREE.BoxGeometry(0.28, 0.34, 0.12),
+      new THREE.MeshStandardMaterial({
+        color: 0x3a2208,
+        emissive: COLORS.gold,
+        emissiveIntensity: 1.4,
+        metalness: 0.6,
+        roughness: 0.28
+      })
+    );
+    lock.position.set(0, 0.86, 0.4);
+    lock.name = 'recorderLock';
+    g.add(lock);
+    const ring = new THREE.Mesh(
+      new THREE.RingGeometry(1.55, 1.82, 32),
+      new THREE.MeshBasicMaterial({
+        color: COLORS.gold,
+        transparent: true,
+        opacity: 0.72,
+        side: THREE.DoubleSide
+      })
+    );
+    ring.rotation.x = -Math.PI * 0.5;
+    ring.position.y = 0.06;
+    ring.name = 'recorderRing';
+    g.add(ring);
+    const spr = createGlowSprite(COLORS.gold, 2.8, 0.5);
+    spr.position.y = 1.55;
+    g.add(spr);
+  } else if (prop.type === 'data_cache') {
+    const cache = new THREE.Mesh(
+      new THREE.BoxGeometry(1.05, 0.72, 0.78),
+      new THREE.MeshStandardMaterial({
+        color: 0x1a2818,
+        emissive: COLORS.gold,
+        emissiveIntensity: 1.05,
+        metalness: 0.82,
+        roughness: 0.22
+      })
+    );
+    cache.position.y = 0.4;
+    g.add(cache);
+    const spr = createGlowSprite(COLORS.gold, 2.4, 0.48);
+    spr.position.y = 1.15;
+    g.add(spr);
   } else if (prop.type === 'hack_turret') {
     const base = new THREE.Mesh(
       new THREE.CylinderGeometry(0.55, 0.72, 0.42, 10),

@@ -10,7 +10,7 @@ const ARTIFACTS_DIR = join(dirname(fileURLToPath(import.meta.url)), '../../test-
 const GUIDE_STEP1 =
   'Pull back anywhere to aim in slow-mo, release to dash. Release inside the ring to cancel.';
 const GUIDE_STEP2 =
-  'Dash through a red guard to slash them, or loop your wire around enemies to snap-kill them.';
+  'Steal the flight recorder: stand near the locked console. Dashing through it will not take it.';
 
 function attachIssueCollector(page, baseOrigin) {
   const issues = [];
@@ -95,10 +95,16 @@ async function assertBriefingDoesNotOverlapBottomHud(page, assert, label) {
   const result = await page.evaluate(() => {
     const briefing = document.getElementById('briefing-banner');
     const guide = document.getElementById('guide-banner');
+    const objective = document.getElementById('objective-banner');
     if (!briefing || briefing.classList.contains('hidden')) {
       return { ok: false, reason: 'briefing banner not visible' };
     }
     const b = briefing.getBoundingClientRect();
+    if (objective && !objective.classList.contains('hidden')) {
+      const o = objective.getBoundingClientRect();
+      const hitObjective = !(b.bottom <= o.top || b.top >= o.bottom || b.right <= o.left || b.left >= o.right);
+      if (hitObjective) return { ok: false, id: 'objective-banner' };
+    }
     if (guide && !guide.classList.contains('hidden')) {
       const g = guide.getBoundingClientRect();
       const gapPx = g.top - b.bottom;
@@ -645,6 +651,16 @@ export async function run({ page, url, assert, screenshot }) {
   const guideText1 = (await page.locator('#guide-text').textContent())?.trim() || '';
   assert.ok(guideText1.includes('Pull back anywhere'), 'Guide step 1 on Sector 1 launch');
   assert.equal(guideText1, GUIDE_STEP1, 'Guide shows slingshot-only onboarding');
+  await page.locator('#objective-banner').waitFor({ state: 'visible', timeout: 8_000 });
+  const objectiveStart = await page.locator('#objective-text').textContent();
+  assert.equal(objectiveStart?.trim(), 'STEAL THE FLIGHT RECORDER', 'Helipad shows the recorder goal at start');
+  assert.ok(await page.locator('#objective-banner').isVisible(), 'Helipad objective banner should be visible');
+  await screenshot('ghostline-helipad-start-390.png');
+  await page.setViewportSize({ width: 844, height: 390 });
+  await page.waitForTimeout(200);
+  await screenshot('ghostline-helipad-start-landscape-844.png');
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.waitForTimeout(150);
 
   await touchShortTap(page);
   await assertRunnerUnchanged(page, assert, beforeShortTap, 'mobile short tap');
@@ -703,7 +719,7 @@ export async function run({ page, url, assert, screenshot }) {
   await page.waitForTimeout(400);
   const guideText2 = (await page.locator('#guide-text').textContent())?.trim() || '';
   assert.ok(
-    guideText2.includes('Dash through a red guard'),
+    guideText2.includes('flight recorder'),
     `Guide updates after first slingshot dash (got: ${guideText2.slice(0, 60)}…)`,
   );
   assert.equal(guideText2, GUIDE_STEP2);
@@ -776,6 +792,18 @@ export async function run({ page, url, assert, screenshot }) {
   });
   assert.ok(hazardCounts.barrels >= 2, 'Sector 1 should spawn plasma_barrel props');
   assert.ok(hazardCounts.turrets >= 1, 'Sector 1 should spawn hack_turret props');
+  const helipadProps = await page.evaluate(() => {
+    const g = window.__GHOSTLINE__;
+    return {
+      recorder: g.props.some((p) => p.type === 'flight_recorder' && !p.destroyed),
+      cache: g.props.some((p) => p.type === 'data_cache' && !p.destroyed),
+      cryo: g.props.some((p) => p.type === 'cryo_canister' && !p.destroyed),
+      alarm: g.props.some((p) => p.type === 'alarm' && !p.destroyed),
+    };
+  });
+  assert.ok(helipadProps.recorder, 'Helipad should spawn a locked flight-recorder console');
+  assert.ok(helipadProps.cache, 'Helipad should spawn an optional data cache');
+  assert.ok(helipadProps.cryo && helipadProps.alarm, 'Helipad setup props should stay in place');
 
   await page.evaluate(() => {
     const g = window.__GHOSTLINE__;
@@ -824,7 +852,7 @@ export async function run({ page, url, assert, screenshot }) {
   });
   await tapHudActions(page);
 
-  await page.evaluate(() => {
+  const killDoesNotClear = await page.evaluate(() => {
     const g = window.__GHOSTLINE__;
     for (const e of g.enemies) {
       e.alive = false;
@@ -832,6 +860,145 @@ export async function run({ page, url, assert, screenshot }) {
       e.mesh.visible = false;
     }
     g._checkSectorClear();
+    return {
+      mode: g.mode,
+      extractUnlocked: g.extractUnlocked,
+      recorderStolen: g.recorderStolen,
+    };
+  });
+  assert.equal(killDoesNotClear.mode, 'playing', 'Helipad must not end when the last enemy dies');
+  assert.ok(!killDoesNotClear.extractUnlocked, 'Helipad extraction stays locked until the recorder is stolen');
+  assert.ok(!killDoesNotClear.recorderStolen, 'Killing every guard must not steal the recorder');
+  await page.evaluate(() => {
+    const g = window.__GHOSTLINE__;
+    for (const e of g.enemies) {
+      e.alive = true;
+      e.dying = false;
+      e.falling = false;
+      e.rebootTimer = 0;
+      e.hp = e.maxHp;
+      e.mesh.visible = true;
+      e.mesh.position.set(e.x, 0, e.z);
+    }
+  });
+
+  const dashDoesNotSteal = await page.evaluate(() => {
+    const g = window.__GHOSTLINE__;
+    const consoleProp = g.props.find((p) => p.type === 'flight_recorder' && !p.destroyed);
+    if (!consoleProp) return { ok: false, reason: 'missing flight recorder console' };
+    g.player.x = consoleProp.x;
+    g.player.z = consoleProp.z;
+    g.player.dashTime = 0.28;
+    g.playerMesh.position.set(g.player.x, 0, g.player.z);
+    for (let i = 0; i < 20; i++) g._updateHelipadHeist(0.05);
+    return {
+      ok: !g.recorderStolen && g.recorderHold === 0 && !consoleProp.destroyed,
+      stolen: g.recorderStolen,
+      hold: g.recorderHold,
+    };
+  });
+  assert.ok(dashDoesNotSteal.ok, `Dashing onto the console must not steal the recorder (${dashDoesNotSteal.reason || `stolen=${dashDoesNotSteal.stolen}`})`);
+
+  await page.evaluate(() => {
+    document.getElementById('briefing-banner')?.classList.add('hidden');
+    const g = window.__GHOSTLINE__;
+    const consoleProp = g.props.find((p) => p.type === 'flight_recorder' && !p.destroyed);
+    g.player.x = consoleProp.x;
+    g.player.z = consoleProp.z;
+    g.player.vx = 0;
+    g.player.vz = 0;
+    g.player.dashTime = 0;
+    g.playerMesh.position.set(g.player.x, 0, g.player.z);
+    for (let i = 0; i < 28; i++) g._updateHelipadHeist(0.05);
+    g.hud.update({
+      sector: g.sector,
+      player: g.player,
+      walls: g.walls,
+      laserGates: g.laserGates,
+      props: g.props,
+      enemies: g.enemies,
+      wireSegments: g.wireSystem.segments,
+      echo: g.echoSystem.active,
+      echoCharge: g.echoSystem.charge,
+      echoCanDeploy: g.echoSystem.canDeploy(),
+      echoCanSwap: g.echoSystem.canSwap(),
+      echoHasHistory: g.echoSystem.history.length > 0,
+      extract: g.sector.extract,
+      extractUnlocked: g.extractUnlocked,
+      recorderStolen: g.recorderStolen,
+      recorderHold: g.recorderHold,
+      recorderHoldMax: 3.4,
+      helipadHeist: true,
+      isLoud: g.isLoud,
+      alarmActive: g.alarmActive,
+      alarmTimer: g.alarmTimer,
+      alarmMax: 3.8,
+      credits: g.runState.credits,
+      score: g.sectorScore,
+      combo: g.combo,
+      empCooldown: g.empCooldown,
+      parryWindow: g.parryWindow,
+      parryCooldown: g.parryCooldown,
+      manualWeb: g.wireSystem.manualMode,
+      pendingPolys: g.wireSystem.pendingPolygons.length,
+    }, g.sceneMgr.camera);
+  });
+  await page.waitForTimeout(120);
+  const holdState = await page.evaluate(() => {
+    const g = window.__GHOSTLINE__;
+    return {
+      stolen: g.recorderStolen,
+      hold: g.recorderHold,
+      fill: document.getElementById('hold-progress-fill')?.style.width || '',
+      wrapHidden: document.getElementById('hold-progress-wrap')?.classList.contains('hidden'),
+    };
+  });
+  assert.ok(!holdState.stolen && holdState.hold > 0.8, `Console hold should show progress (hold=${holdState.hold})`);
+  assert.ok(!holdState.wrapHidden, 'Hold progress should be visible while stealing');
+  await screenshot('ghostline-helipad-hold-390.png');
+
+  await page.evaluate(() => {
+    const g = window.__GHOSTLINE__;
+    for (let i = 0; i < 50; i++) g._updateHelipadHeist(0.05);
+  });
+  const stolenState = await page.evaluate(() => {
+    const g = window.__GHOSTLINE__;
+    return {
+      stolen: g.recorderStolen,
+      extractUnlocked: g.extractUnlocked,
+      hunt: g.helipadHunt,
+      carrying: !!g.carryRecorderMesh?.visible,
+      objective: document.getElementById('objective-text')?.textContent || '',
+    };
+  });
+  assert.ok(stolenState.stolen && stolenState.extractUnlocked, 'Finishing the hold should steal the recorder and unlock extraction');
+  assert.ok(stolenState.hunt, 'Remaining guards should hunt after the recorder is stolen');
+  assert.ok(stolenState.carrying, 'Player should carry the recorder after the hold');
+
+  await page.evaluate(() => {
+    const g = window.__GHOSTLINE__;
+    g.player.x = 8.8;
+    g.player.z = 3.4;
+    g.player.vx = 0;
+    g.player.vz = 0;
+    g.player.dashTime = 0;
+    g.playerMesh.position.set(g.player.x, 0, g.player.z);
+    g.hud._updateHelipadObjective({
+      helipadHeist: true,
+      recorderStolen: true,
+      recorderHold: 3.4,
+      recorderHoldMax: 3.4,
+    });
+  });
+  await page.waitForTimeout(120);
+  await screenshot('ghostline-helipad-extract-390.png');
+
+  await page.evaluate(() => {
+    const g = window.__GHOSTLINE__;
+    g.player.x = g.sector.extract.x;
+    g.player.z = g.sector.extract.z;
+    g.playerMesh.position.set(g.player.x, 0, g.player.z);
+    g._completeSector();
   });
   await page.locator('#overlay-backdrop').waitFor({ state: 'visible', timeout: 10_000 });
   assert.ok(await page.locator('#replay-overlay').isHidden(), 'sector clear must not auto-play replay overlay');

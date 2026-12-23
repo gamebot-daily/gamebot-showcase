@@ -17,7 +17,7 @@ export const SECTORS = [
     openEdges: ['east'],
     spawn: { x: -12.6, z: 0 },
     extract: { x: 12.6, z: 0 },
-    briefing: "GHOST PHASE ACTIVE — Drag to slingshot, cross your Plasma Wire to VECTOR SNAP, or knock hostiles off the eastern glass ledge.",
+    briefing: "STEAL THE FLIGHT RECORDER — Stay near the locked console to take it, then reach extraction. Guards are optional. Cryo, the amber turret, the alarm, barrels, and the east ledge can set up the hold.",
     walls: [
       { x: -3.4, z: -5.7, w: 4.6, d: 1.7, type: 'wall' },
       { x: -3.4, z: 5.8, w: 4.6, d: 1.7, type: 'wall' },
@@ -31,7 +31,9 @@ export const SECTORS = [
       { type: 'plasma_barrel', x: 7.5, z: -4.4 },
       { type: 'plasma_barrel', x: 10.9, z: 3.7 },
       { type: 'plasma_barrel', x: 3.5, z: 6.9 },
-      { type: 'hack_turret', x: 5.2, z: -1.7 }
+      { type: 'hack_turret', x: 5.2, z: -1.7 },
+      { type: 'flight_recorder', x: 8.4, z: 0.4 },
+      { type: 'data_cache', x: 16.1, z: 9.2 }
     ],
     enemies: [
       { type: 'turret', x: 1.2, z: -2.9 },

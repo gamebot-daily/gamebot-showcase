@@ -603,6 +603,50 @@ html, body, #game-root {
   overflow: hidden;
 }
 
+#objective-banner {
+  width: min(340px, 92vw);
+  pointer-events: none;
+  text-align: center;
+  background: rgba(6, 12, 24, 0.9);
+  border: 1px solid rgba(255, 190, 46, 0.7);
+  border-radius: 4px;
+  padding: 6px 12px 7px;
+  backdrop-filter: blur(8px);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.35);
+}
+
+#objective-text {
+  font-family: var(--mono);
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  color: #ffe08a;
+}
+
+#hold-progress-wrap {
+  margin-top: 5px;
+}
+
+#hold-progress-label {
+  font-size: 10px;
+  letter-spacing: 0.12em;
+  color: var(--text);
+  margin-bottom: 3px;
+}
+
+.hold-track {
+  height: 8px;
+  border-radius: 99px;
+  background: rgba(255, 255, 255, 0.12);
+  overflow: hidden;
+}
+
+#hold-progress-fill {
+  height: 100%;
+  width: 0%;
+  background: linear-gradient(90deg, #ffbe2e, #2bff88);
+}
+
 /* Offscreen Chevrons */
 #edge-indicators {
   position: fixed;
@@ -1141,7 +1185,29 @@ html, body, #game-root {
   }
 }
 
+@media (max-width: 500px) {
+  #objective-banner {
+    width: min(300px, 88vw);
+    padding: 5px 10px 6px;
+  }
+
+  #objective-text {
+    font-size: 11px;
+  }
+}
+
 @media (orientation: landscape) and (max-height: 500px) {
+  #objective-banner {
+    width: min(420px, 62vw);
+    padding: 4px 10px 5px;
+  }
+
+  #objective-text {
+    font-size: 11px;
+    letter-spacing: 0.04em;
+    white-space: nowrap;
+  }
+
   .hud-briefing-anchor:not(.briefing-landscape-side) {
     width: min(360px, 42vw);
   }
