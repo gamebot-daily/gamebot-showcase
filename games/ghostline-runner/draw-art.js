@@ -18,9 +18,16 @@ const HERO_FRAME_FILES = {
   'run-1': 'assets/hero-run-1.png',
   'run-2': 'assets/hero-run-2.png',
   'run-3': 'assets/hero-run-3.png',
+  'run-4': 'assets/hero-run-4.png',
+  'run-5': 'assets/hero-run-5.png',
+  'run-6': 'assets/hero-run-6.png',
+  'run-7': 'assets/hero-run-7.png',
+  crouch: 'assets/hero-crouch.png',
   jump: 'assets/hero-jump.png',
   fall: 'assets/hero-fall.png',
+  land: 'assets/hero-land.png',
   fire: 'assets/hero-fire.png',
+  'fire-recoil': 'assets/hero-fire-recoil.png',
 };
 
 export function loadArtAssets() {
@@ -218,7 +225,7 @@ export function drawCourier(ctx, footY, facing, opts = {}) {
 
   let bob = 0;
   let rot = 0;
-  if (anim === 'idle' && heroFrame === 'idle-b') bob = 1;
+  if (anim === 'idle' && heroFrame === 'idle-b') bob = 0;
   if (firePose > 0 && heroFrame !== 'fire') rot += 0.04 * firePose;
 
   const filter = ghost

@@ -3,7 +3,7 @@
  */
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { mkdir } from 'node:fs/promises';
+import { mkdir, writeFile } from 'node:fs/promises';
 
 const ARTIFACTS = join(dirname(fileURLToPath(import.meta.url)), '../../test-artifacts');
 
@@ -77,6 +77,27 @@ async function shotStage(page, name) {
   await page.locator('#stage').screenshot({
     path: join(ARTIFACTS, name),
     animations: 'disabled',
+  });
+}
+
+async function cropCourier(page) {
+  return page.evaluate(() => {
+    const st = window.__GHOSTLINE_RUNNER__.getState();
+    const canvas = document.getElementById('game');
+    const ctx = canvas.getContext('2d');
+    const scaleX = canvas.width / 844;
+    const scaleY = canvas.height / 316;
+    const cx = st.x + 26 - st.cameraX;
+    const footY = st.y + st.h;
+    const x0 = Math.max(0, Math.round((cx - 70) * scaleX));
+    const y0 = Math.max(0, Math.round((footY - 130) * scaleY));
+    const w = Math.min(canvas.width - x0, Math.round(150 * scaleX));
+    const h = Math.min(canvas.height - y0, Math.round(140 * scaleY));
+    const crop = document.createElement('canvas');
+    crop.width = w;
+    crop.height = h;
+    crop.getContext('2d').drawImage(canvas, x0, y0, w, h, 0, 0, w, h);
+    return { frame: st.heroFrame, url: crop.toDataURL('image/png') };
   });
 }
 
@@ -521,6 +542,210 @@ export async function run({ page, url, assert }) {
   }
   assert.ok(changedPairs >= 3, `drawn hero legs changed across run frames (${changedPairs} pairs)`);
 
+  // Dense real-touch run: eeb4764 only had run-0..3, and consecutive arm regions
+  // of those shuffling frames differed by 0.0. Thresholds sit above that.
+  await page.evaluate(() => {
+    window.__GHOSTLINE_RUNNER__.harnessStart();
+    window.__GHOSTLINE_RUNNER__.harnessClearEnemies();
+    window.__GHOSTLINE_RUNNER__.harnessStand(140, 256);
+  });
+  const dense = [];
+  const gameplayCrops = [];
+  await touchStart(cdp, [runRight]);
+  for (let i = 0; i < 28; i++) {
+    await page.waitForTimeout(45);
+    const sample = await page.evaluate(() => {
+      const st = window.__GHOSTLINE_RUNNER__.getState();
+      return { frame: st.heroFrame, x: st.x, onGround: st.onGround };
+    });
+    dense.push(sample);
+    if (i % 4 === 0) {
+      await shotStage(page, `ghostline-runner-dense-run-${i}.png`);
+      gameplayCrops.push(await cropCourier(page));
+    }
+  }
+  await touchEnd(cdp, [runRight]);
+  const runKeys = [...new Set(dense.map((s) => s.frame).filter((k) => /^run-\d$/.test(k)))];
+  assert.ok(runKeys.length >= 6, `run cycle used at least 6 frames (${runKeys.join(',')})`);
+  assert.ok(dense[dense.length - 1].x > dense[0].x + 40, 'dense run hold moved the courier');
+
+  const frameDiffs = await page.evaluate(async (keys) => {
+    const load = (src) =>
+      new Promise((resolve, reject) => {
+        const img = new Image();
+        img.onload = () => resolve(img);
+        img.onerror = () => reject(new Error(src));
+        img.src = src;
+      });
+    const sprites = {};
+    for (let i = 0; i < 8; i++) sprites[`run-${i}`] = await load(`assets/hero-run-${i}.png`);
+    void keys;
+    const region = (img, y0, y1) => {
+      const canvas = document.createElement('canvas');
+      canvas.width = img.width;
+      canvas.height = img.height;
+      const ctx = canvas.getContext('2d');
+      ctx.drawImage(img, 0, 0);
+      const { data, width, height } = ctx.getImageData(0, 0, canvas.width, canvas.height);
+      const ya = Math.floor(height * y0);
+      const yb = Math.floor(height * y1);
+      return { data, width, height, ya, yb };
+    };
+    const meanDiff = (a, b, y0, y1) => {
+      const ra = region(a, y0, y1);
+      const rb = region(b, y0, y1);
+      const w = Math.min(ra.width, rb.width);
+      let diff = 0;
+      let n = 0;
+      for (let y = ra.ya; y < ra.yb; y++) {
+        for (let x = 0; x < w; x++) {
+          const oa = (y * ra.width + x) * 4;
+          const ob = (y * rb.width + x) * 4;
+          const opaque = ra.data[oa + 3] > 20 || rb.data[ob + 3] > 20;
+          if (!opaque) continue;
+          diff += Math.abs(ra.data[oa] - rb.data[ob]);
+          diff += Math.abs(ra.data[oa + 1] - rb.data[ob + 1]);
+          diff += Math.abs(ra.data[oa + 2] - rb.data[ob + 2]);
+          diff += Math.abs(ra.data[oa + 3] - rb.data[ob + 3]);
+          n += 4;
+        }
+      }
+      return n ? diff / n : 0;
+    };
+    const pairs = [];
+    for (let i = 0; i < 8; i++) {
+      const a = `run-${i}`;
+      const b = `run-${(i + 1) % 8}`;
+      pairs.push({
+        a,
+        b,
+        leg: meanDiff(sprites[a], sprites[b], 0.55, 1),
+        arm: meanDiff(sprites[a], sprites[b], 0.28, 0.55),
+      });
+    }
+    const silhouette = (img) => {
+      const canvas = document.createElement('canvas');
+      canvas.width = 340;
+      canvas.height = 210;
+      const ctx = canvas.getContext('2d');
+      ctx.drawImage(img, Math.floor((340 - img.width) / 2), 210 - img.height);
+      const data = ctx.getImageData(0, 0, 340, 210).data;
+      const mask = [];
+      for (let i = 3; i < data.length; i += 4) mask.push(data[i] > 20 ? 1 : 0);
+      return mask;
+    };
+    const idle = await load('assets/hero-idle.png');
+    const idleB = await load('assets/hero-idle-b.png');
+    const jump = await load('assets/hero-jump.png');
+    const fall = await load('assets/hero-fall.png');
+    const idleMask = silhouette(idle);
+    const differ = (mask) => {
+      let n = 0;
+      for (let i = 0; i < idleMask.length; i++) if (idleMask[i] !== mask[i]) n++;
+      return n;
+    };
+    return {
+      pairs,
+      jumpSilhouette: differ(silhouette(jump)),
+      fallSilhouette: differ(silhouette(fall)),
+      idleBreath: differ(silhouette(idleB)),
+    };
+  }, runKeys);
+  // eeb4764 shuffle, measured on opaque pixels: leg diffs peaked at 30.14 and arm diffs were 0.0.
+  // These floors sit above that shuffle. Jump/fall silhouette floors sit above the
+  // old frames too (jump 3242, fall 1923 against idle).
+  const weakLegs = frameDiffs.pairs.filter((p) => p.leg <= 40);
+  const weakArms = frameDiffs.pairs.filter((p) => p.arm <= 20);
+  assert.equal(
+    weakArms.length,
+    0,
+    `consecutive run arms differ above the eeb4764 shuffle (${frameDiffs.pairs.map((p) => p.arm.toFixed(1)).join(',')})`,
+  );
+  assert.equal(
+    weakLegs.length,
+    0,
+    `consecutive run legs differ (${frameDiffs.pairs.map((p) => p.leg.toFixed(1)).join(',')})`,
+  );
+  assert.ok(frameDiffs.jumpSilhouette > 4000, `jump silhouette differs from idle (${frameDiffs.jumpSilhouette})`);
+  assert.ok(frameDiffs.fallSilhouette > 4000, `fall silhouette differs from idle (${frameDiffs.fallSilhouette})`);
+  // eeb4764 idle-b silhouette differed from idle by 278 px.
+  assert.ok(frameDiffs.idleBreath > 600, `idle breath changes the silhouette (${frameDiffs.idleBreath})`);
+
+  await page.evaluate(() => {
+    window.__GHOSTLINE_RUNNER__.harnessStart();
+    window.__GHOSTLINE_RUNNER__.harnessClearEnemies();
+    window.__GHOSTLINE_RUNNER__.harnessStand(160, 256);
+  });
+  const idleSil = await page.evaluate(() => window.__GHOSTLINE_RUNNER__.getState().heroFrame);
+  const jumpBox = await page.locator('#btn-jump').boundingBox();
+  const jumpPt = { ...centerOf(jumpBox), id: 11 };
+  await touchStart(cdp, [jumpPt]);
+  await touchEnd(cdp, [jumpPt]);
+  await page.waitForFunction(() => {
+    const f = window.__GHOSTLINE_RUNNER__.getState().heroFrame;
+    return f === 'crouch' || f === 'jump';
+  }, { timeout: 1500 });
+  const riseFrame = await page.evaluate(() => window.__GHOSTLINE_RUNNER__.getState().heroFrame);
+  await shotStage(page, 'ghostline-runner-jump-rise-844.png');
+  gameplayCrops.push(await cropCourier(page));
+  await page.waitForFunction(() => window.__GHOSTLINE_RUNNER__.getState().heroFrame === 'fall', { timeout: 2000 });
+  await shotStage(page, 'ghostline-runner-jump-fall-844.png');
+  gameplayCrops.push(await cropCourier(page));
+  const fallFrame = await page.evaluate(() => window.__GHOSTLINE_RUNNER__.getState().heroFrame);
+  assert.ok(riseFrame === 'crouch' || riseFrame === 'jump', `jump rise frame (${riseFrame}, idle was ${idleSil})`);
+  assert.equal(fallFrame, 'fall', 'jump fall frame');
+  await page.waitForFunction(() => window.__GHOSTLINE_RUNNER__.getState().onGround, { timeout: 2000 });
+
+  const sheetUrl = await page.evaluate(async () => {
+    const names = [
+      'idle', 'idle-b', 'run-0', 'run-1', 'run-2', 'run-3', 'run-4', 'run-5', 'run-6', 'run-7',
+      'crouch', 'jump', 'fall', 'land', 'fire', 'fire-recoil',
+    ];
+    const imgs = [];
+    for (const name of names) {
+      const img = new Image();
+      img.src = `assets/hero-${name}.png`;
+      await img.decode();
+      imgs.push(img);
+    }
+    const cellW = 340;
+    const cellH = 210;
+    const scale = 2;
+    const canvas = document.createElement('canvas');
+    canvas.width = names.length * cellW * scale;
+    canvas.height = cellH * scale;
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = '#ff00ff';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.imageSmoothingEnabled = false;
+    imgs.forEach((img, i) => {
+      const dx = i * cellW * scale + Math.floor((cellW - img.width) * scale / 2);
+      ctx.drawImage(img, dx, 0, img.width * scale, img.height * scale);
+    });
+    return canvas.toDataURL('image/png');
+  });
+  await writeFile(join(ARTIFACTS, 'ghostline-runner-frame-sheet.png'), Buffer.from(sheetUrl.split(',')[1], 'base64'));
+
+  const runStripUrl = await page.evaluate(async () => {
+    const scale = 3;
+    const canvas = document.createElement('canvas');
+    canvas.width = 8 * 340 * scale;
+    canvas.height = 210 * scale;
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = '#ff00ff';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.imageSmoothingEnabled = false;
+    for (let i = 0; i < 8; i++) {
+      const img = new Image();
+      img.src = `assets/hero-run-${i}.png`;
+      await img.decode();
+      const dx = i * 340 * scale + Math.floor((340 - img.width) * scale / 2);
+      ctx.drawImage(img, dx, 0, img.width * scale, img.height * scale);
+    }
+    return canvas.toDataURL('image/png');
+  });
+  await writeFile(join(ARTIFACTS, 'ghostline-runner-run-cycle.png'), Buffer.from(runStripUrl.split(',')[1], 'base64'));
+
   await page.evaluate(() => {
     window.__GHOSTLINE_RUNNER__.harnessStart();
     window.__GHOSTLINE_RUNNER__.harnessClearEnemies();
@@ -611,6 +836,12 @@ export async function run({ page, url, assert }) {
   assert.ok(armDiff / (armN / 4) > 12, `firing pose differs from idle in the arm area (${(armDiff / (armN / 4)).toFixed(1)})`);
   assert.ok(fireArm.shotX > fireArm.heroX + 40, `shot leaves from the extended hand (${fireArm.shotX} vs hero ${fireArm.heroX})`);
   await shotStage(page, 'ghostline-runner-fire-844.png');
+  gameplayCrops.push(await cropCourier(page));
+  await page.evaluate(() => window.__GHOSTLINE_RUNNER__.harnessFreeze(false));
+  await page.waitForFunction(() => window.__GHOSTLINE_RUNNER__.getState().heroFrame === 'fire-recoil', { timeout: 1500 });
+  await page.evaluate(() => window.__GHOSTLINE_RUNNER__.harnessFreeze(true));
+  await shotStage(page, 'ghostline-runner-fire-recoil-844.png');
+  gameplayCrops.push(await cropCourier(page));
   await page.evaluate(() => window.__GHOSTLINE_RUNNER__.harnessFreeze(false));
   await fireCdp.detach();
 
@@ -628,7 +859,7 @@ export async function run({ page, url, assert }) {
   await page.waitForFunction(() => window.__GHOSTLINE_RUNNER__.getState().slowActive, { timeout: 2000 });
   await page.waitForTimeout(40);
   const hung0 = await page.evaluate(() => window.__GHOSTLINE_RUNNER__.getState().bulletPositions[0]);
-  await page.waitForTimeout(260);
+  await page.waitForTimeout(300);
   const hung1 = await page.evaluate(() => window.__GHOSTLINE_RUNNER__.getState().bulletPositions[0]);
   assert.ok(hung0 && hung1, 'in-flight shot still present while slow is held');
   assert.ok(hung1.hanging || Math.abs(hung1.vx) < 30, 'in-flight shot hangs while slow is held');
@@ -674,4 +905,30 @@ export async function run({ page, url, assert }) {
   const copy = await page.evaluate(() => document.body.innerText);
   assert.ok(/JUMP/.test(copy) && /FIRE/.test(copy) && /SLOW/.test(copy) && /REC/.test(copy), 'control labels');
   assert.ok(!/dash/i.test(copy), 'no dash copy');
+
+  const gameplayUrl = await page.evaluate(async (crops) => {
+    const imgs = [];
+    for (const crop of crops) {
+      const img = new Image();
+      img.src = crop.url;
+      await img.decode();
+      imgs.push(img);
+    }
+    const cellW = 150;
+    const cellH = 140;
+    const canvas = document.createElement('canvas');
+    canvas.width = imgs.length * cellW;
+    canvas.height = cellH + 16;
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = '#0b1220';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.fillStyle = '#d7e6ff';
+    ctx.font = '11px sans-serif';
+    imgs.forEach((img, i) => {
+      ctx.drawImage(img, i * cellW, 0, cellW, cellH);
+      ctx.fillText(crops[i].frame, i * cellW + 4, cellH + 12);
+    });
+    return canvas.toDataURL('image/png');
+  }, gameplayCrops);
+  await writeFile(join(ARTIFACTS, 'ghostline-runner-gameplay-strip.png'), Buffer.from(gameplayUrl.split(',')[1], 'base64'));
 }

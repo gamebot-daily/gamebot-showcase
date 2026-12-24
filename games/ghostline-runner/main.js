@@ -182,6 +182,8 @@ function makePlayer() {
     hasRecorder: false,
     fireCd: 0,
     firePose: 0,
+    crouchT: 0,
+    landT: 0,
     runIntent: 0,
     coyote: 0,
     jumpBuf: 0,
@@ -457,6 +459,8 @@ function physics(dt) {
     p.coyote = 0;
     p.jumpBuf = 0;
     p.airT = 0;
+    p.crouchT = 0.08;
+    p.landT = 0;
   }
 
   p.vy += GRAVITY * sdt;
@@ -471,6 +475,7 @@ function physics(dt) {
       p.vy = 0;
       p.onGround = true;
       p.coyote = 0.12;
+      if (!wasGround && p.airT > 0.08) p.landT = 0.1;
     }
   }
 
@@ -495,13 +500,17 @@ function physics(dt) {
 
   p.x = Math.max(0, p.x);
 
+  if (p.crouchT > 0) p.crouchT -= sdt;
+  if (p.landT > 0) p.landT -= sdt;
   if (!p.onGround) {
     p.anim = p.vy < 0 ? 'jump' : 'fall';
     p.airT += sdt;
   } else if (Math.abs(p.vx) > 30) {
     p.anim = 'run';
     p.airT = 0;
-    p.runPhase += sdt * 9;
+    // Eight frames per stride. Phase follows ground speed so the boots keep pace.
+    const stridePx = 156;
+    p.runPhase += (Math.abs(p.vx) * sdt * 8) / stridePx;
   } else {
     p.anim = 'idle';
     p.airT = 0;
@@ -719,14 +728,17 @@ function fireBullet() {
 }
 
 function applyHeroFrame(p) {
-  if (p.firePose > 0) p.heroFrame = 'fire';
+  if (p.firePose > 0.18) p.heroFrame = 'fire';
+  else if (p.firePose > 0) p.heroFrame = 'fire-recoil';
+  else if (p.landT > 0 && p.onGround) p.heroFrame = 'land';
+  else if (p.crouchT > 0) p.heroFrame = 'crouch';
   else if (p.anim === 'jump') p.heroFrame = 'jump';
   else if (p.anim === 'fall') p.heroFrame = 'fall';
   else if (p.anim === 'run') {
-    p.heroFrame = `run-${Math.floor(p.runPhase) % 4}`;
-    p.animFrame = Math.floor(p.runPhase) % 4;
+    p.heroFrame = `run-${Math.floor(p.runPhase) % 8}`;
+    p.animFrame = Math.floor(p.runPhase) % 8;
   } else {
-    p.heroFrame = Math.floor(p.animT * 1.6) % 2 === 0 ? 'idle' : 'idle-b';
+    p.heroFrame = Math.floor(p.animT * 1.8) % 2 === 0 ? 'idle' : 'idle-b';
     p.animFrame = 0;
   }
   p.heroFootY = p.y + p.h;
