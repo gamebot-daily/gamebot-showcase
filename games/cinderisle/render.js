@@ -233,13 +233,13 @@ export function createRenderer(canvas) {
 
   function drawCoastCliffs(sim, layout, rot, coast) {
     const segs = sim.SEGMENTS;
-    for (let i = 0; i < segs; i += 2) {
+    for (let i = 0; i < segs; i += 6) {
       const idx = i;
       const a = (idx / segs) * TAU;
       const r = sim.state.coast[idx];
       const top = worldToScreen(Math.cos(a) * r, Math.sin(a) * r, layout, rot, 0.08);
-      const drop = 14 + (idx % 5) * 2;
-      const faceW = (layout.scaleX ?? layout.scale) * 5.5;
+      const drop = 10 + (idx % 4);
+      const faceW = (layout.scaleX ?? layout.scale) * 4.2;
       const lit = idx % 2 === 0;
       ctx.fillStyle = lit ? '#6b655c' : '#4a4540';
       ctx.beginPath();
