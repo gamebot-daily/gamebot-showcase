@@ -1,10 +1,25 @@
 /**
  * GHOSTLINE — Level 1 (vector canvas, flat cartoon style)
  */
+import {
+  drawSkyBackdrop,
+  drawCityscape,
+  drawPlatformChunk,
+  drawCourier,
+  drawGuardRobot,
+  drawFloorSwitch,
+  drawBarGate,
+  drawRecorderProp,
+  drawLiftDoor,
+  drawBullet,
+  drawRewindOverlay,
+  drawGhostDots,
+} from './draw-art.js';
+
 const LOGIC_W = 844;
 const LOGIC_PLAY_H = 316;
-const HERO_H = 105;
-const HERO_W = 48;
+const HERO_H = 108;
+const HERO_W = 52;
 const PLAT_H = 54;
 const FLOOR_Y = 256;
 const GROUND_LINE = FLOOR_Y;
@@ -59,10 +74,10 @@ function buildLevel() {
   const enemies = [
     {
       id: 'g1',
-      x: 720,
-      y: g - 72,
-      w: 52,
-      h: 72,
+      x: 718,
+      y: g - 68,
+      w: 54,
+      h: 68,
       minX: 680,
       maxX: 860,
       vx: 55,
@@ -72,20 +87,18 @@ function buildLevel() {
   ];
 
   const floorSwitch = {
-    x: 1760,
-    y: g - 8,
-    w: 44,
-    h: 20,
+    x: 1746,
+    w: 50,
     pressed: false,
   };
 
   const gate = {
-    x: 1935,
-    y: g - 118,
-    w: 22,
-    h: 118,
-    baseY: g - 118,
-    openY: g - 200,
+    x: 1974,
+    y: g - 86,
+    w: 32,
+    h: 86,
+    baseY: g - 86,
+    openY: g - 172,
     open: false,
   };
 
@@ -141,6 +154,8 @@ const state = {
   history: [],
   historyAcc: 0,
   testGateForced: false,
+  cameraOverride: null,
+  rewindTrailScreen: null,
 };
 
 function makePlayer() {
@@ -234,8 +249,8 @@ function resetLevelEntities() {
   level.enemies.forEach((e) => {
     e.alive = true;
     e.hp = 2;
-    e.x = 720;
-    e.y = FLOOR_Y - 72;
+    e.x = 718;
+    e.y = FLOOR_Y - 68;
   });
 }
 
@@ -356,14 +371,10 @@ function snapOnPlatform(x, platY) {
 
 function switchPressedBy(entity) {
   const sw = level.floorSwitch;
+  const platY = FLOOR_Y;
   const feet = entity.y + entity.h;
   const cx = entity.x + entity.w / 2;
-  return (
-    feet >= sw.y - 4 &&
-    feet <= sw.y + sw.h + 8 &&
-    cx >= sw.x - 8 &&
-    cx <= sw.x + sw.w + 8
-  );
+  return feet >= platY - 6 && feet <= platY + 10 && cx >= sw.x - 6 && cx <= sw.x + sw.w + 6;
 }
 
 function updateSwitchAndGate() {
@@ -386,7 +397,11 @@ function physics(dt) {
     p.vy = 0;
     p.onGround = true;
     p.anim = 'idle';
-    state.rewindTrail.push({ x: p.x + p.w / 2, y: p.y + p.h * 0.5 });
+    state.rewindTrail.push({
+      x: p.x + p.w / 2,
+      y: p.y + p.h * 0.45,
+      footY: p.y + p.h,
+    });
     if (state.rewindTrail.length > 24) state.rewindTrail.shift();
     if (u >= 1) {
       state.rewinding = false;
@@ -689,362 +704,92 @@ function applyHeroFrame(p) {
   p.heroStandH = p.h;
 }
 
-// ——— Drawing (vector, flat cartoon) ———
-
-function drawSky(camX) {
-  const grd = ctx.createLinearGradient(0, 0, 0, LOGIC_PLAY_H);
-  grd.addColorStop(0, '#1a2a44');
-  grd.addColorStop(1, '#243552');
-  ctx.fillStyle = grd;
-  ctx.fillRect(0, 0, LOGIC_W, LOGIC_PLAY_H);
-
-  ctx.fillStyle = 'rgba(180, 200, 220, 0.25)';
-  const moonX = LOGIC_W - 80 + camX * 0.02;
-  ctx.beginPath();
-  ctx.arc(moonX, 52, 36, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.fillStyle = 'rgba(140, 160, 180, 0.2)';
-  ctx.beginPath();
-  ctx.arc(moonX - 10, 46, 8, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.beginPath();
-  ctx.arc(moonX + 12, 58, 5, 0, Math.PI * 2);
-  ctx.fill();
-
-  for (let i = 0; i < 4; i++) {
-    const cx = ((i * 220 - camX * 0.08) % (LOGIC_W + 200)) - 100;
-    ctx.fillStyle = 'rgba(100, 130, 170, 0.35)';
-    ctx.beginPath();
-    ctx.ellipse(cx, 70 + (i % 2) * 12, 48, 14, 0, 0, Math.PI * 2);
-    ctx.fill();
-  }
-}
-
-function drawCityscape(camX) {
-  const bases = [40, 120, 200, 320, 450, 580, 680, 760];
-  const heights = [90, 130, 100, 150, 110, 140, 95, 120];
-  ctx.fillStyle = '#152238';
-  for (let i = 0; i < bases.length; i++) {
-    const bx = bases[i] - (camX * 0.15) % 900;
-    const h = heights[i];
-    ctx.fillRect(bx, GROUND_LINE - h, 55 + (i % 3) * 20, h);
-  }
-  ctx.fillStyle = '#1c2d48';
-  for (let i = 0; i < 6; i++) {
-    const bx = 80 + i * 130 - (camX * 0.22) % 780;
-    const h = 70 + (i % 4) * 25;
-    ctx.fillRect(bx, GROUND_LINE - h - 20, 40, h);
-  }
-}
-
-function drawPlatform(plat) {
-  const y = plat.y;
-  ctx.fillStyle = '#2d3436';
-  ctx.fillRect(plat.x, y, plat.w, plat.h);
-  ctx.fillStyle = '#3d4548';
-  ctx.fillRect(plat.x, y, plat.w, 8);
-  ctx.strokeStyle = '#00d2ff';
-  ctx.lineWidth = 3;
-  ctx.shadowColor = '#00d2ff';
-  ctx.shadowBlur = 8;
-  ctx.beginPath();
-  ctx.moveTo(plat.x, y);
-  ctx.lineTo(plat.x + plat.w, y);
-  ctx.stroke();
-  ctx.shadowBlur = 0;
-  ctx.lineWidth = 2;
-  ctx.beginPath();
-  ctx.moveTo(plat.x, y);
-  ctx.lineTo(plat.x, y + plat.h);
-  ctx.moveTo(plat.x + plat.w, y);
-  ctx.lineTo(plat.x + plat.w, y + plat.h);
-  ctx.stroke();
-}
-
-function drawSwitch(sw) {
-  const depressed = sw.pressed ? 6 : 0;
-  ctx.fillStyle = '#4a5568';
-  ctx.beginPath();
-  ctx.ellipse(sw.x + sw.w / 2, sw.y + sw.h / 2 + depressed, sw.w / 2, 10, 0, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.fillStyle = sw.pressed ? '#00d2ff' : '#6b7280';
-  ctx.beginPath();
-  ctx.ellipse(sw.x + sw.w / 2, sw.y - depressed, sw.w / 2 - 4, 12, 0, 0, Math.PI * 2);
-  ctx.fill();
-}
-
-function drawGate(gate) {
-  const liftAmt = gate.open ? gate.openY - gate.baseY : 0;
-  const y = gate.baseY + liftAmt;
-  ctx.fillStyle = '#374151';
-  ctx.fillRect(gate.x, y, gate.w, gate.h + liftAmt * -0.3);
-  ctx.strokeStyle = '#00d2ff';
-  ctx.lineWidth = 3;
-  for (let i = 0; i < 3; i++) {
-    const bx = gate.x + 4 + i * 6;
-    ctx.strokeRect(bx, y + 8, 4, gate.h - 16);
-  }
-}
-
-function drawLift(lift) {
-  const { x, y, w, h } = lift;
-  ctx.fillStyle = '#2d3436';
-  ctx.fillRect(x, y, w, h);
-  ctx.strokeStyle = '#00d2ff';
-  ctx.lineWidth = 4;
-  ctx.shadowColor = '#00d2ff';
-  ctx.shadowBlur = 12;
-  ctx.strokeRect(x + 6, y + 6, w - 12, h - 12);
-  ctx.shadowBlur = 0;
-  const grd = ctx.createLinearGradient(x, y + h, x, y);
-  grd.addColorStop(0, 'rgba(0,210,255,0.5)');
-  grd.addColorStop(1, 'transparent');
-  ctx.fillStyle = grd;
-  ctx.fillRect(x + 10, y + 20, w - 20, h - 30);
-}
-
-function drawRecorder(r) {
-  if (r.taken) return;
-  ctx.fillStyle = '#ff7f50';
-  ctx.shadowColor = '#ff7f50';
-  ctx.shadowBlur = 10;
-  ctx.fillRect(r.x, r.y, r.w, r.h);
-  ctx.shadowBlur = 0;
-  ctx.strokeStyle = '#ffb08a';
-  ctx.lineWidth = 2;
-  ctx.strokeRect(r.x + 4, r.y + 6, r.w - 8, r.h - 12);
-  ctx.fillStyle = '#ffcc99';
-  ctx.fillRect(r.x + r.w / 2 - 6, r.y - 4, 12, 6);
-}
-
-function drawCourier(ent, opts = {}) {
-  const { x, y, w, h, facing, anim, runPhase, firePose, ghost } = opts;
-  const flip = facing < 0;
+function drawCharacterWorld(entity, opts = {}) {
+  const cx = entity.x + entity.w / 2;
+  const footY = entity.y + entity.h;
   ctx.save();
-  if (ghost) {
-    ctx.globalAlpha = 0.45;
-  }
-  const cx = x + w / 2;
-  const footY = y + h;
   ctx.translate(cx, 0);
-  if (flip) ctx.scale(-1, 1);
-
-  const bodyW = w * 0.85;
-  const bodyH = h * 0.55;
-  const bodyY = footY - bodyH - 18;
-
-  ctx.fillStyle = ghost ? '#00d2ff' : '#3d4548';
-  ctx.strokeStyle = ghost ? '#aaf6ff' : '#1a1f24';
-  ctx.lineWidth = 2;
-  roundRect(-bodyW / 2, bodyY, bodyW, bodyH, 6);
-  ctx.fill();
-  ctx.stroke();
-
-  const legOff = anim === 'run' ? Math.sin((runPhase || 0) * Math.PI) * 8 : 0;
-  ctx.fillStyle = ghost ? '#00b8d4' : '#2d3436';
-  ctx.fillRect(-bodyW / 2 + 4, footY - 22, 12, 22 + (legOff > 0 ? legOff * 0.3 : 0));
-  ctx.fillRect(bodyW / 2 - 16, footY - 22, 12, 22 + (legOff < 0 ? -legOff * 0.3 : 0));
-
-  const helmY = bodyY - 28;
-  ctx.fillStyle = ghost ? '#00d2ff' : '#454f58';
-  ctx.beginPath();
-  ctx.roundRect(-w * 0.38, helmY, w * 0.76, 30, 8);
-  ctx.fill();
-  ctx.stroke();
-
-  ctx.fillStyle = '#00d2ff';
-  ctx.shadowColor = '#00d2ff';
-  ctx.shadowBlur = ghost ? 14 : 8;
-  ctx.fillRect(-w * 0.28, helmY + 10, w * 0.56, 8);
-  ctx.shadowBlur = 0;
-
-  if (firePose > 0) {
-    ctx.strokeStyle = '#5a6570';
-    ctx.lineWidth = 5;
-    ctx.lineCap = 'round';
-    ctx.beginPath();
-    ctx.moveTo(bodyW / 2 - 4, bodyY + 14);
-    ctx.lineTo(bodyW / 2 + 22, bodyY + 8);
-    ctx.stroke();
-    ctx.beginPath();
-    ctx.moveTo(-bodyW / 2 + 4, bodyY + 14);
-    ctx.lineTo(-bodyW / 2 - 18, bodyY + 10);
-    ctx.stroke();
-  }
-
-  ctx.fillStyle = ghost ? 'rgba(0,210,255,0.6)' : '#00d2ff';
-  ctx.fillRect(-bodyW / 2 + 8, bodyY + 10, 8, 8);
-  ctx.fillRect(bodyW / 2 - 16, bodyY + 8, 8, 8);
-
-  if (opts.hasRecorder) {
-    ctx.fillStyle = '#ff7f50';
-    ctx.shadowColor = '#ff7f50';
-    ctx.shadowBlur = 8;
-    ctx.fillRect(bodyW / 2 + 2, bodyY + 18, 22, 16);
-    ctx.shadowBlur = 0;
-  }
-
+  drawCourier(ctx, footY, opts.facing ?? entity.facing ?? 1, {
+    anim: opts.anim ?? entity.anim ?? 'idle',
+    runPhase: entity.runPhase ?? 0,
+    firePose: opts.firePose ?? entity.firePose ?? 0,
+    hasRecorder: opts.hasRecorder ?? entity.hasRecorder ?? false,
+    ghost: opts.ghost ?? false,
+  });
   ctx.restore();
 }
 
-function roundRect(x, y, w, h, r) {
-  ctx.beginPath();
-  ctx.moveTo(x + r, y);
-  ctx.arcTo(x + w, y, x + w, y + h, r);
-  ctx.arcTo(x + w, y + h, x, y + h, r);
-  ctx.arcTo(x, y + h, x, y, r);
-  ctx.arcTo(x, y, x + w, y, r);
-  ctx.closePath();
+function buildRewindTrailScreen(camX) {
+  if (state.rewindTrailScreen?.length) return state.rewindTrailScreen;
+  if (state.rewindTrail.length < 2) return null;
+  return state.rewindTrail.map((pt) => ({
+    sx: pt.x - camX,
+    sy: pt.y,
+    footY: pt.footY ?? pt.y + HERO_H * 0.5,
+  }));
 }
 
-if (!ctx.roundRect) {
-  CanvasRenderingContext2D.prototype.roundRect = function (x, y, w, h, r) {
-    roundRect(x, y, w, h, r);
-  };
-}
-
-function drawGuard(e) {
-  if (!e.alive) return;
-  const { x, y, w, h } = e;
-  ctx.fillStyle = '#3d4548';
-  ctx.strokeStyle = '#1a1f24';
-  ctx.lineWidth = 2;
-  roundRect(x + 4, y + 12, w - 8, h - 20, 6);
-  ctx.fill();
-  ctx.stroke();
-  ctx.fillStyle = '#2d3436';
-  ctx.fillRect(x + 10, y + h - 18, 14, 18);
-  ctx.fillRect(x + w - 24, y + h - 18, 14, 18);
-  ctx.fillStyle = '#ff2233';
-  ctx.shadowColor = '#ff2233';
-  ctx.shadowBlur = 12;
-  ctx.beginPath();
-  ctx.arc(x + w / 2, y + h * 0.38, 14, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.shadowBlur = 0;
-}
-
-function drawBullets() {
-  for (const b of state.bullets) {
-    ctx.fillStyle = '#00d2ff';
-    ctx.shadowColor = '#00d2ff';
-    ctx.shadowBlur = b.hanging ? 14 : 6;
-    ctx.beginPath();
-  ctx.ellipse(b.x, b.y, 14, 7, 0, 0, Math.PI * 2);
-    ctx.fill();
-  }
-  ctx.shadowBlur = 0;
-}
-
-function drawRewindFx() {
-  if (!state.rewinding && state.rewindTrail.length < 2) return;
-  ctx.strokeStyle = 'rgba(255, 140, 50, 0.85)';
-  ctx.lineWidth = 4;
-  ctx.lineCap = 'round';
-  ctx.beginPath();
-  for (let i = 0; i < state.rewindTrail.length; i++) {
-    const pt = state.rewindTrail[i];
-    const wx = pt.x - state.cameraX;
-    if (i === 0) ctx.moveTo(wx, pt.y);
-    else ctx.lineTo(wx, pt.y);
-  }
-  ctx.stroke();
-  for (let i = 0; i < state.rewindTrail.length; i += 3) {
-    const pt = state.rewindTrail[i];
-    ctx.globalAlpha = 0.35;
-    drawCourier(0, {
-      x: pt.x - state.cameraX - HERO_W / 2,
-      y: pt.y - HERO_H / 2,
-      w: HERO_W,
-      h: HERO_H,
-      facing: 1,
-      anim: 'idle',
-      ghost: false,
-    });
-    ctx.fillStyle = 'rgba(255, 140, 50, 0.4)';
-    ctx.globalAlpha = 0.5;
-  }
-  ctx.globalAlpha = 1;
-  if (state.rewinding) {
-    ctx.fillStyle = '#ff8c32';
-    ctx.fillRect(LOGIC_W / 2 - 18, 12, 36, 36);
-    ctx.fillStyle = '#fff';
-    ctx.font = 'bold 18px sans-serif';
-    ctx.fillText('⏪', LOGIC_W / 2 - 10, 36);
-  }
-}
-
-function drawGhostTrail() {
+function collectGhostDotSamples(camX) {
   const g = state.ghost;
-  if (!g?.active) return;
-  ctx.fillStyle = 'rgba(0, 210, 255, 0.35)';
-  for (let i = 0; i < 8; i++) {
+  if (!g?.active || !g.tape?.length) return [];
+  const out = [];
+  for (let i = 0; i < 10; i++) {
     const t = Math.max(0, g.t - i * 0.08);
     const s = sampleTape(g.tape, t);
     if (!s) continue;
-    ctx.beginPath();
-    ctx.arc(s.x + s.w / 2 - state.cameraX, s.y + s.h / 2, 4, 0, Math.PI * 2);
-    ctx.fill();
+    out.push({ sx: s.x + s.w / 2 - camX, sy: s.y + s.h * 0.55 });
   }
+  return out;
 }
 
 function render() {
   const p = state.player;
   const maxCam = Math.max(0, level.worldW - LOGIC_W);
-  const camX =
-    state.mode === 'play' || state.mode === 'win' || state.mode === 'dead'
-      ? Math.min(maxCam, Math.max(0, (p?.x || 0) - LOGIC_W * 0.26))
-      : 0;
+  let camX = 0;
+  if (state.cameraOverride != null) {
+    camX = state.cameraOverride;
+  } else if (state.mode === 'play' || state.mode === 'win' || state.mode === 'dead') {
+    camX = Math.min(maxCam, Math.max(0, (p?.x || 0) - LOGIC_W * 0.26));
+  }
   state.cameraX = camX;
 
   ctx.save();
   ctx.clearRect(0, 0, LOGIC_W, LOGIC_PLAY_H);
-  drawSky(camX);
-  drawCityscape(camX);
+  drawSkyBackdrop(ctx, LOGIC_W, LOGIC_PLAY_H, GROUND_LINE, camX);
+  drawCityscape(ctx, GROUND_LINE, camX);
 
   ctx.save();
   ctx.translate(-camX, 0);
 
-  for (const plat of level.plats) drawPlatform(plat);
-  drawSwitch(level.floorSwitch);
-  drawGate(level.gate);
-  drawRecorder(level.recorder);
-  drawLift(level.lift);
+  for (const plat of level.plats) drawPlatformChunk(ctx, plat);
+  drawBarGate(ctx, level.gate, FLOOR_Y);
+  drawFloorSwitch(ctx, level.floorSwitch, FLOOR_Y);
+  drawRecorderProp(ctx, level.recorder);
+  drawLiftDoor(ctx, level.lift, FLOOR_Y);
 
-  for (const e of level.enemies) drawGuard(e);
+  for (const e of level.enemies) {
+    if (e.alive) drawGuardRobot(ctx, e.x, e.y, e.w, e.h);
+  }
 
-  drawGhostTrail();
+  drawGhostDots(ctx, collectGhostDotSamples(camX));
+
   if (state.ghost?.active) {
-    drawCourier(0, {
-      x: state.ghost.x,
-      y: state.ghost.y,
-      w: state.ghost.w,
-      h: state.ghost.h,
-      facing: state.ghost.facing,
-      anim: state.ghost.anim,
-      runPhase: state.ghost.runPhase,
-      ghost: true,
-    });
+    drawCharacterWorld(state.ghost, { ghost: true });
   }
 
   if (p) {
-    drawCourier(0, {
-      x: p.x,
-      y: p.y,
-      w: p.w,
-      h: p.h,
-      facing: p.facing,
-      anim: p.anim,
-      runPhase: p.runPhase,
+    drawCharacterWorld(p, {
       firePose: p.firePose,
       hasRecorder: p.hasRecorder,
     });
   }
 
-  drawBullets();
-  drawRewindFx();
+  for (const b of state.bullets) drawBullet(ctx, b);
 
   ctx.restore();
+
+  const trailScreen = buildRewindTrailScreen(camX);
+  drawRewindOverlay(ctx, LOGIC_W, trailScreen, state.rewinding);
 
   if (state.hitFlash > 0) {
     state.hitFlash -= 0.016;
@@ -1058,6 +803,7 @@ function render() {
 
   ctx.restore();
 }
+
 
 let last = 0;
 function loop(t) {
@@ -1263,6 +1009,8 @@ window.__GHOSTLINE_RUNNER__ = {
     state.rewindsLeft = REWIND_USES;
     state.history = [];
     state.testGateForced = false;
+    state.cameraOverride = null;
+    state.rewindTrailScreen = null;
     overlay.hidden = true;
     hud.hidden = false;
     controls.hidden = false;
@@ -1285,6 +1033,10 @@ window.__GHOSTLINE_RUNNER__ = {
     state.mode = 'play';
     state.frozen = true;
     state.rewinding = false;
+    state.rewindTrail = [];
+    state.rewindTrailScreen = null;
+    state.cameraOverride = null;
+    state.player.firePose = 0;
     overlay.hidden = true;
     hud.hidden = false;
     controls.hidden = false;
@@ -1319,16 +1071,19 @@ window.__GHOSTLINE_RUNNER__ = {
     }
 
     if (cfg.ghostDemo) {
-      snapOnPlatform(2100, FLOOR_Y);
+      state.cameraOverride = 1585;
+      snapOnPlatform(2060, FLOOR_Y);
       state.player.facing = 1;
       state.player.anim = 'run';
+      state.player.runPhase = 0.5;
       level.floorSwitch.pressed = true;
       level.gate.open = true;
+      const sw = level.floorSwitch;
       state.ghost = {
         active: true,
         t: 0,
         duration: 1,
-        x: level.floorSwitch.x - 20,
+        x: sw.x + sw.w / 2 - HERO_W / 2,
         y: FLOOR_Y - HERO_H,
         w: HERO_W,
         h: HERO_H,
@@ -1341,21 +1096,19 @@ window.__GHOSTLINE_RUNNER__ = {
       return;
     }
 
-    state.frozen = true;
-
     if (cfg.rewindDemo) {
-      snapOnPlatform(600, FLOOR_Y);
+      state.cameraOverride = 0;
+      snapOnPlatform(228, FLOOR_Y);
       state.rewinding = true;
-      state.rewindT = 0.4;
-      state.rewindFrom = { x: 650, y: FLOOR_Y + 40, vx: 0, vy: 0 };
-      state.rewindTo = { x: 580, y: FLOOR_Y - HERO_H, vx: 0, vy: 0 };
-      state.rewindTrail = [
-        { x: 640, y: FLOOR_Y - 20 },
-        { x: 620, y: FLOOR_Y - 50 },
-        { x: 600, y: FLOOR_Y - 70 },
+      state.rewindTrailScreen = [
+        { sx: 278, sy: 228, footY: FLOOR_Y + 6 },
+        { sx: 318, sy: 248, footY: FLOOR_Y + 26 },
+        { sx: 358, sy: 268, footY: FLOOR_Y + 44 },
+        { sx: 322, sy: 252, footY: FLOOR_Y + 30 },
+        { sx: 268, sy: 222, footY: FLOOR_Y - 4 },
+        { sx: 252, sy: 212, footY: FLOOR_Y - HERO_H },
       ];
-      state.player.x = 620;
-      state.player.y = FLOOR_Y - 50;
+      objectiveEl.textContent = 'Rewinding';
       return;
     }
 
@@ -1421,9 +1174,10 @@ window.__GHOSTLINE_RUNNER__ = {
   harnessGhostOnSwitch() {
     level.floorSwitch.pressed = true;
     level.gate.open = true;
+    const sw = level.floorSwitch;
     state.ghost = {
       active: true,
-      x: level.floorSwitch.x - 14,
+      x: sw.x + sw.w / 2 - HERO_W / 2,
       y: FLOOR_Y - HERO_H,
       w: HERO_W,
       h: HERO_H,

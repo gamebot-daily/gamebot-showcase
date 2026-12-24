@@ -175,7 +175,10 @@ export async function run({ page, url, assert }) {
   assert.ok(gateSt.gateOpen, 'gate open while switch held');
   assert.ok(gateSt.switchPressed, 'floor switch pressed');
   assert.ok(gateSt.ghostActive, 'ghost active on switch');
-  await page.evaluate(() => window.__GHOSTLINE_RUNNER__.harnessFreeze(true));
+  await page.evaluate(() => {
+    window.__GHOSTLINE_RUNNER__.harnessPose('ghost');
+    window.__GHOSTLINE_RUNNER__.harnessFreeze(true);
+  });
   await shotStage(page, 'ghostline-runner-ghost-gate-844.png');
   await page.evaluate(() => window.__GHOSTLINE_RUNNER__.harnessFreeze(false));
 
