@@ -1,10 +1,39 @@
-/** Flat-cartoon drawing helpers for GHOSTLINE (mockup-aligned vector art). */
+/** GHOSTLINE Level 1 — mockup-cut sprites + flat rooftop backdrop. */
 const OUTLINE = '#12181f';
-const METAL_DK = '#3a4550';
-const METAL_MD = '#4d5a66';
-const METAL_LT = '#5f6d7a';
 const CYAN = '#00d2ff';
 const CYAN_GLOW = 'rgba(0, 210, 255, 0.65)';
+
+export const HERO_DRAW_H = 108;
+
+let art = null;
+
+export function setArtAssets(assets) {
+  art = assets;
+}
+
+export function loadArtAssets() {
+  const files = {
+    hero: 'assets/hero.png',
+    guard: 'assets/guard.png',
+    recorder: 'assets/recorder.png',
+    lift: 'assets/lift.png',
+    shots: ['assets/mockup/shot-0.png', 'assets/mockup/shot-1.png', 'assets/mockup/shot-2.png'],
+  };
+  const loadOne = (src) =>
+    new Promise((resolve, reject) => {
+      const img = new Image();
+      img.onload = () => resolve(img);
+      img.onerror = () => reject(new Error(`Failed to load ${src}`));
+      img.src = src;
+    });
+  return Promise.all([
+    loadOne(files.hero),
+    loadOne(files.guard),
+    loadOne(files.recorder),
+    loadOne(files.lift),
+    Promise.all(files.shots.map(loadOne)),
+  ]).then(([hero, guard, recorder, lift, shots]) => ({ hero, guard, recorder, lift, shots }));
+}
 
 export function pathRoundRect(ctx, x, y, w, h, r) {
   ctx.beginPath();
@@ -128,6 +157,18 @@ export function drawPlatformChunk(ctx, plat) {
   ctx.stroke();
 }
 
+function drawImageTinted(ctx, img, dx, dy, dw, dh, { alpha = 1, filter = 'none', shadow } = {}) {
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  if (shadow) {
+    ctx.shadowColor = shadow.color;
+    ctx.shadowBlur = shadow.blur;
+  }
+  if (filter !== 'none') ctx.filter = filter;
+  ctx.drawImage(img, dx, dy, dw, dh);
+  ctx.restore();
+}
+
 /** @param footY world Y of boot soles */
 export function drawCourier(ctx, footY, facing, opts = {}) {
   const {
@@ -136,143 +177,63 @@ export function drawCourier(ctx, footY, facing, opts = {}) {
     hasRecorder = false,
     anim = 'idle',
     runPhase = 0,
+    rewindTint = false,
   } = opts;
-  ctx.save();
-  if (ghost) {
-    ctx.globalAlpha = 0.52;
-    ctx.shadowColor = CYAN;
-    ctx.shadowBlur = 16;
-  }
+
+  if (!art?.hero) return;
+
   const dir = facing < 0 ? -1 : 1;
+  const scale = HERO_DRAW_H / art.hero.height;
+  const w = art.hero.width * scale;
+  const h = HERO_DRAW_H;
+
+  let bob = 0;
+  let rot = 0;
+  if (anim === 'run') {
+    bob = Math.sin(runPhase * Math.PI * 2) * 3;
+    rot = Math.sin(runPhase * Math.PI * 2) * 0.06;
+  } else if (anim === 'jump') rot = -0.12;
+  else if (anim === 'fall') rot = 0.14;
+  if (firePose > 0) rot += 0.08 * firePose;
+
+  const filter = ghost
+    ? 'brightness(1.15) sepia(1) hue-rotate(145deg) saturate(5)'
+    : rewindTint
+      ? 'sepia(1) saturate(4) hue-rotate(-18deg) brightness(1.1)'
+      : 'none';
+
+  ctx.save();
   ctx.scale(dir, 1);
+  ctx.translate(0, bob);
+  ctx.rotate(rot);
+  const dx = -w / 2;
+  const dy = footY - h;
+  drawImageTinted(ctx, art.hero, dx, dy, w, h, {
+    alpha: ghost ? 0.55 : rewindTint ? 0.42 : 1,
+    filter,
+    shadow: ghost ? { color: CYAN_GLOW, blur: 14 } : undefined,
+  });
 
-  const legSwing = anim === 'run' ? Math.sin(runPhase * Math.PI) * 7 : 0;
-  const bootH = 14;
-  const legH = 28;
-
-  const drawBoot = (bx) => {
-    ctx.fillStyle = ghost ? '#009bb8' : METAL_DK;
-    ctx.strokeStyle = OUTLINE;
-    ctx.lineWidth = 1.5;
-    pathRoundRect(ctx, bx, footY - bootH, 15, bootH, 3);
-    ctx.fill();
-    ctx.stroke();
-    ctx.fillStyle = ghost ? '#00c4e8' : METAL_LT;
-    ctx.fillRect(bx + 2, footY - bootH + 2, 11, 4);
-  };
-
-  drawBoot(-18 - legSwing * 0.2);
-  drawBoot(2 + legSwing * 0.2);
-
-  ctx.fillStyle = ghost ? '#00a8c4' : METAL_DK;
-  ctx.fillRect(-14, footY - bootH - legH + legSwing, 10, legH);
-  ctx.fillRect(2, footY - bootH - legH - legSwing, 10, legH);
-
-  const torsoY = footY - bootH - legH - 42;
-  const torsoW = 34;
-  const torsoH = 40;
-  ctx.fillStyle = ghost ? '#00b8d4' : METAL_MD;
-  ctx.strokeStyle = OUTLINE;
-  ctx.lineWidth = 1.5;
-  pathRoundRect(ctx, -torsoW / 2, torsoY, torsoW, torsoH, 5);
-  ctx.fill();
-  ctx.stroke();
-  ctx.fillStyle = ghost ? '#33daf5' : METAL_LT;
-  ctx.fillRect(-torsoW / 2 + 4, torsoY + 6, 10, 8);
-  ctx.fillRect(torsoW / 2 - 14, torsoY + 6, 10, 8);
-
-  const shoulderY = torsoY + 2;
-  ctx.fillStyle = ghost ? '#00a0bc' : METAL_DK;
-  pathRoundRect(ctx, -torsoW / 2 - 5, shoulderY, 12, 14, 3);
-  pathRoundRect(ctx, torsoW / 2 - 7, shoulderY, 12, 14, 3);
-  ctx.fill();
-
-  const armExtend = firePose > 0 ? 1 : 0;
-  ctx.strokeStyle = ghost ? '#00d2ff' : METAL_DK;
-  ctx.lineWidth = 6;
-  ctx.lineCap = 'round';
-  ctx.beginPath();
-  ctx.moveTo(-torsoW / 2 + 2, torsoY + 16);
-  ctx.lineTo(-torsoW / 2 - 10 - armExtend * 8, torsoY + 20 + armExtend * 4);
-  ctx.stroke();
-  ctx.beginPath();
-  ctx.moveTo(torsoW / 2 - 2, torsoY + 16);
-  ctx.lineTo(torsoW / 2 + 10 + armExtend * 14, torsoY + 18 + armExtend * 2);
-  ctx.stroke();
-
-  const helmY = torsoY - 30;
-  ctx.fillStyle = ghost ? '#00c4e8' : METAL_MD;
-  pathRoundRect(ctx, -16, helmY, 32, 28, 10);
-  ctx.fill();
-  ctx.strokeStyle = OUTLINE;
-  ctx.lineWidth = 1.5;
-  ctx.stroke();
-  ctx.fillStyle = CYAN;
-  ctx.shadowColor = CYAN_GLOW;
-  ctx.shadowBlur = ghost ? 12 : 8;
-  pathRoundRect(ctx, -12, helmY + 11, 24, 7, 3);
-  ctx.fill();
-  ctx.shadowBlur = ghost ? 16 : 0;
-
-  if (hasRecorder && !ghost) {
-    ctx.fillStyle = '#ff7f50';
-    ctx.strokeStyle = '#e85a30';
-    ctx.lineWidth = 1.5;
-    ctx.shadowColor = 'rgba(255, 127, 80, 0.8)';
-    ctx.shadowBlur = 8;
-    pathRoundRect(ctx, 14, torsoY + 20, 22, 16, 3);
-    ctx.fill();
-    ctx.stroke();
-    ctx.shadowBlur = 0;
-    ctx.fillStyle = '#ffb08a';
-    ctx.fillRect(22, torsoY + 16, 8, 5);
+  if (hasRecorder && !ghost && art.recorder) {
+    const rw = 34;
+    const rh = (art.recorder.height / art.recorder.width) * rw;
+    const rx = dx + w * 0.52;
+    const ry = dy + h * 0.38;
+    ctx.filter = 'none';
+    ctx.drawImage(art.recorder, rx, ry, rw, rh);
   }
-
   ctx.restore();
 }
 
 export function drawGuardRobot(ctx, x, y, w, h) {
+  if (!art?.guard) return;
   const footY = y + h;
-  ctx.save();
-  ctx.strokeStyle = OUTLINE;
-  ctx.lineWidth = 1.5;
-  ctx.fillStyle = METAL_MD;
-  pathRoundRect(ctx, x + 8, footY - 16, 14, 16, 4);
-  pathRoundRect(ctx, x + w - 22, footY - 16, 14, 16, 4);
-  ctx.fill();
-  ctx.stroke();
-
-  const bodyY = footY - 52;
-  ctx.fillStyle = METAL_MD;
-  pathRoundRect(ctx, x + 6, bodyY, w - 12, 38, 8);
-  ctx.fill();
-  ctx.stroke();
-
-  ctx.fillStyle = METAL_DK;
-  ctx.beginPath();
-  ctx.arc(x + w / 2, bodyY - 14, 18, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.stroke();
-
-  ctx.fillStyle = '#ff1a2e';
-  ctx.shadowColor = 'rgba(255, 40, 60, 0.9)';
-  ctx.shadowBlur = 14;
-  ctx.beginPath();
-  ctx.arc(x + w / 2, bodyY - 14, 11, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.shadowBlur = 0;
-
-  ctx.strokeStyle = METAL_DK;
-  ctx.lineWidth = 5;
-  ctx.lineCap = 'round';
-  ctx.beginPath();
-  ctx.moveTo(x + 10, bodyY + 12);
-  ctx.lineTo(x - 2, bodyY + 18);
-  ctx.moveTo(x + w - 10, bodyY + 12);
-  ctx.lineTo(x + w + 4, bodyY + 18);
-  ctx.stroke();
-
-  ctx.restore();
+  const scale = h / art.guard.height;
+  const gw = art.guard.width * scale;
+  const gh = h;
+  const gx = x + (w - gw) / 2;
+  const gy = footY - gh;
+  ctx.drawImage(art.guard, gx, gy, gw, gh);
 }
 
 export function drawFloorSwitch(ctx, sw, platY) {
@@ -334,57 +295,44 @@ export function drawBarGate(ctx, gate, platY) {
 }
 
 export function drawRecorderProp(ctx, r) {
-  if (r.taken) return;
+  if (r.taken || !art?.recorder) return;
   ctx.save();
-  ctx.fillStyle = '#ff7f50';
-  ctx.strokeStyle = '#c94e28';
-  ctx.lineWidth = 1.5;
   ctx.shadowColor = 'rgba(255, 127, 80, 0.75)';
   ctx.shadowBlur = 10;
-  pathRoundRect(ctx, r.x, r.y + 4, r.w, r.h - 4, 4);
-  ctx.fill();
-  ctx.stroke();
-  ctx.shadowBlur = 0;
-  ctx.fillStyle = '#ffb08a';
-  pathRoundRect(ctx, r.x + 6, r.y, r.w - 12, 8, 2);
-  ctx.fill();
-  ctx.strokeStyle = '#ff9a6a';
-  ctx.beginPath();
-  ctx.moveTo(r.x + 8, r.y + 14);
-  ctx.lineTo(r.x + r.w - 8, r.y + 14);
-  ctx.stroke();
+  ctx.drawImage(art.recorder, r.x, r.y, r.w, r.h);
   ctx.restore();
 }
 
 export function drawLiftDoor(ctx, lift, platY) {
-  const { x, y, w, h } = lift;
+  if (!art?.lift) return;
+  ctx.drawImage(art.lift, lift.x, lift.y, lift.w, lift.h);
   ctx.fillStyle = '#2d3436';
-  ctx.strokeStyle = OUTLINE;
-  ctx.lineWidth = 2;
-  pathRoundRect(ctx, x, y, w, h, 4);
-  ctx.fill();
-  ctx.stroke();
-  ctx.fillRect(x + 4, platY, w - 8, 5);
-  ctx.strokeStyle = CYAN;
-  ctx.lineWidth = 3;
-  ctx.shadowColor = CYAN_GLOW;
-  ctx.shadowBlur = 10;
-  ctx.strokeRect(x + 8, y + 8, w - 16, h - 14);
-  ctx.shadowBlur = 0;
-  ctx.strokeRect(x + 12, y + 12, w - 24, h - 22);
-  const grd = ctx.createLinearGradient(x, y + h, x, y + 20);
-  grd.addColorStop(0, 'rgba(0, 210, 255, 0.55)');
-  grd.addColorStop(1, 'rgba(0, 210, 255, 0.05)');
-  ctx.fillStyle = grd;
-  ctx.fillRect(x + 14, y + 24, w - 28, h - 36);
+  ctx.fillRect(lift.x + 4, platY, lift.w - 8, 5);
 }
 
+let bulletVariant = 0;
+
 export function drawBullet(ctx, b) {
+  const shots = art?.shots;
+  if (b.hanging && shots?.length) {
+    const idx = (b.variant ?? 0) % shots.length;
+    const img = shots[idx];
+    const scale = 52 / img.width;
+    const dw = img.width * scale;
+    const dh = img.height * scale;
+    ctx.save();
+    ctx.shadowColor = CYAN_GLOW;
+    ctx.shadowBlur = 14;
+    ctx.drawImage(img, b.x - dw / 2, b.y - dh / 2, dw, dh);
+    ctx.shadowBlur = 0;
+    ctx.restore();
+    return;
+  }
   ctx.fillStyle = CYAN;
   ctx.shadowColor = CYAN_GLOW;
   ctx.shadowBlur = b.hanging ? 12 : 5;
   ctx.beginPath();
-  ctx.ellipse(b.x, b.y, 16, 8, 0, 0, Math.PI * 2);
+  ctx.ellipse(b.x, b.y, 14, 7, 0, 0, Math.PI * 2);
   ctx.fill();
   ctx.shadowBlur = 0;
 }
@@ -405,16 +353,11 @@ export function drawRewindOverlay(ctx, logicW, trail, rewinding) {
     }
     ctx.stroke();
     ctx.shadowBlur = 0;
-    for (let i = 0; i < trail.length; i += 2) {
+    for (let i = 1; i < trail.length - 1; i++) {
       const pt = trail[i];
-      const a = 0.28 + (i / trail.length) * 0.4;
       ctx.save();
       ctx.translate(pt.sx, 0);
-      ctx.globalAlpha = a;
-      ctx.filter = 'sepia(1) saturate(4) hue-rotate(-25deg)';
-      drawCourier(ctx, pt.footY, 1, { anim: 'fall' });
-      ctx.filter = 'none';
-      ctx.globalAlpha = 1;
+      drawCourier(ctx, pt.footY, 1, { anim: pt.air ? 'fall' : 'idle', rewindTint: true });
       ctx.restore();
     }
   }
@@ -442,4 +385,10 @@ export function drawGhostDots(ctx, samples) {
     ctx.arc(s.sx, s.sy, 3, 0, Math.PI * 2);
     ctx.fill();
   }
+}
+
+export function nextBulletVariant() {
+  const v = bulletVariant % 3;
+  bulletVariant += 1;
+  return v;
 }

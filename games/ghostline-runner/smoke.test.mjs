@@ -149,9 +149,6 @@ export async function run({ page, url, assert }) {
   let hanging = await page.evaluate(() => window.__GHOSTLINE_RUNNER__.getState().hangingBullets);
   assert.ok(hanging >= 2, `slow-mo hanging shots (${hanging})`);
   const hangX = await page.evaluate(() => window.__GHOSTLINE_RUNNER__.getState().bulletPositions[0]?.x);
-  await page.evaluate(() => window.__GHOSTLINE_RUNNER__.harnessFreeze(true));
-  await shotStage(page, 'ghostline-runner-slowmo-844.png');
-  await page.evaluate(() => window.__GHOSTLINE_RUNNER__.harnessFreeze(false));
   await slowBtn.dispatchEvent('mouseup');
   await page.waitForTimeout(200);
   const afterRelease = await page.evaluate(() => window.__GHOSTLINE_RUNNER__.getState());
@@ -160,6 +157,12 @@ export async function run({ page, url, assert }) {
     afterRelease.bulletPositions.some((b) => b.x > hangX + 30) || afterRelease.bullets < hanging,
     'shots moved after slow release',
   );
+  await page.evaluate(() => {
+    window.__GHOSTLINE_RUNNER__.harnessPose('slowmo');
+    window.__GHOSTLINE_RUNNER__.harnessFreeze(true);
+  });
+  await shotStage(page, 'ghostline-runner-slowmo-844.png');
+  await page.evaluate(() => window.__GHOSTLINE_RUNNER__.harnessFreeze(false));
   await runPadTouch(page, runPad, 0.5, 'touchend', 50);
 
   await page.evaluate(() => window.__GHOSTLINE_RUNNER__.harnessStart());

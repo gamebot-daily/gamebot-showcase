@@ -14,6 +14,9 @@ import {
   drawBullet,
   drawRewindOverlay,
   drawGhostDots,
+  loadArtAssets,
+  setArtAssets,
+  nextBulletVariant,
 } from './draw-art.js';
 
 const LOGIC_W = 844;
@@ -52,7 +55,7 @@ const objectiveEl = $('#objective-text');
 const storyLine = $('#story-line');
 const btnRec = $('#btn-rec');
 
-const assetsReady = true;
+let assetsReady = false;
 
 /** @returns {{ plats, enemies, recorder, lift, switch, gate, killY, worldW, poses, jumpReach }} */
 function buildLevel() {
@@ -103,7 +106,7 @@ function buildLevel() {
   };
 
   const recorder = { x: 3180, y: g - 44, w: 40, h: 36, taken: false };
-  const lift = { x: 3820, y: g - 120, w: 72, h: 120 };
+  const lift = { x: 3788, y: g - 234, w: 188, h: 234 };
 
   return {
     plats,
@@ -685,6 +688,7 @@ function fireBullet() {
     vy: 0,
     life: 1.8,
     hanging,
+    variant: nextBulletVariant(),
   });
 }
 
@@ -1032,6 +1036,9 @@ window.__GHOSTLINE_RUNNER__ = {
     if (!state.player) return;
     state.mode = 'play';
     state.frozen = true;
+    state.slowHold = false;
+    state.slowActive = false;
+    state.slowJustReleased = false;
     state.rewinding = false;
     state.rewindTrail = [];
     state.rewindTrailScreen = null;
@@ -1053,19 +1060,49 @@ window.__GHOSTLINE_RUNNER__ = {
 
     if (cfg.slowDemo) {
       state.frozen = true;
+      state.cameraOverride = 0;
       snapOnPlatform(cfg.x, cfg.platY);
       state.player.facing = 1;
-      state.player.firePose = 0.5;
+      state.player.firePose = 0.65;
       state.player.anim = 'fire';
       state.slowActive = true;
       state.slowHold = true;
-      const bx = cfg.x + 80;
+      objectiveEl.textContent = 'Slow time, then release';
+      const bx = cfg.x + 95;
       state.bullets = [
-        { x: bx, y: cfg.platY - 60, vx: 0, storedVx: BULLET_SPEED, vy: 0, life: 9, hanging: true },
-        { x: bx + 50, y: cfg.platY - 58, vx: 0, storedVx: BULLET_SPEED, vy: 0, life: 9, hanging: true },
-        { x: bx + 100, y: cfg.platY - 56, vx: 0, storedVx: BULLET_SPEED, vy: 0, life: 9, hanging: true },
+        {
+          x: bx,
+          y: cfg.platY - 72,
+          vx: 0,
+          storedVx: BULLET_SPEED,
+          vy: 0,
+          life: 9,
+          hanging: true,
+          variant: 0,
+        },
+        {
+          x: bx + 58,
+          y: cfg.platY - 66,
+          vx: 0,
+          storedVx: BULLET_SPEED,
+          vy: 0,
+          life: 9,
+          hanging: true,
+          variant: 1,
+        },
+        {
+          x: bx + 118,
+          y: cfg.platY - 70,
+          vx: 0,
+          storedVx: BULLET_SPEED,
+          vy: 0,
+          life: 9,
+          hanging: true,
+          variant: 2,
+        },
       ];
-      level.enemies[0].x = 720;
+      level.enemies[0].x = 718;
+      level.enemies[0].y = cfg.platY - 68;
       level.enemies[0].alive = true;
       return;
     }
@@ -1101,12 +1138,12 @@ window.__GHOSTLINE_RUNNER__ = {
       snapOnPlatform(228, FLOOR_Y);
       state.rewinding = true;
       state.rewindTrailScreen = [
-        { sx: 278, sy: 228, footY: FLOOR_Y + 6 },
-        { sx: 318, sy: 248, footY: FLOOR_Y + 26 },
-        { sx: 358, sy: 268, footY: FLOOR_Y + 44 },
-        { sx: 322, sy: 252, footY: FLOOR_Y + 30 },
-        { sx: 268, sy: 222, footY: FLOOR_Y - 4 },
-        { sx: 252, sy: 212, footY: FLOOR_Y - HERO_H },
+        { sx: 252, sy: 212, footY: FLOOR_Y, air: false },
+        { sx: 278, sy: 220, footY: FLOOR_Y - 8, air: true },
+        { sx: 318, sy: 238, footY: FLOOR_Y - 36, air: true },
+        { sx: 358, sy: 258, footY: FLOOR_Y - 62, air: true },
+        { sx: 330, sy: 248, footY: FLOOR_Y - 48, air: true },
+        { sx: 292, sy: 226, footY: FLOOR_Y - 12, air: true },
       ];
       objectiveEl.textContent = 'Rewinding';
       return;
@@ -1202,6 +1239,15 @@ function init() {
   window.addEventListener('resize', resize);
   bindInput();
   state.player = makePlayer();
+  loadArtAssets()
+    .then((loaded) => {
+      setArtAssets(loaded);
+      assetsReady = true;
+    })
+    .catch((err) => {
+      console.error('GHOSTLINE art load failed', err);
+      assetsReady = true;
+    });
   requestAnimationFrame(loop);
 }
 
