@@ -204,6 +204,106 @@ export async function run({ page, url, assert }) {
     `lift frame missing a half (left ${liftSprite.frameLeft}, right ${liftSprite.frameRight})`,
   );
 
+  const courierIntegrity = await page.evaluate(async () => {
+    const names = [
+      'idle', 'idle-b', 'run-0', 'run-1', 'run-2', 'run-3', 'run-4', 'run-5', 'run-6', 'run-7',
+      'crouch', 'jump', 'fall', 'land', 'fire', 'fire-recoil',
+    ];
+    const brokenNames = ['jump', 'fall', 'run-2', 'run-6', 'crouch', 'land'];
+    const load = (src) =>
+      new Promise((resolve, reject) => {
+        const img = new Image();
+        img.onload = () => resolve(img);
+        img.onerror = () => reject(new Error(src));
+        img.src = src;
+      });
+    const analyze = (img) => {
+      const canvas = document.createElement('canvas');
+      canvas.width = img.width;
+      canvas.height = img.height;
+      const ctx = canvas.getContext('2d');
+      ctx.drawImage(img, 0, 0);
+      const { data, width, height } = ctx.getImageData(0, 0, canvas.width, canvas.height);
+      const opaque = (x, y) =>
+        x >= 0 && y >= 0 && x < width && y < height && data[(y * width + x) * 4 + 3] > 20;
+      const seen = new Uint8Array(width * height);
+      const components = [];
+      for (let y = 0; y < height; y++) {
+        for (let x = 0; x < width; x++) {
+          const i = y * width + x;
+          if (seen[i] || !opaque(x, y)) continue;
+          let count = 0;
+          const stack = [i];
+          seen[i] = 1;
+          while (stack.length) {
+            const cur = stack.pop();
+            count++;
+            const cx = cur % width;
+            const cy = (cur / width) | 0;
+            for (const [nx, ny] of [
+              [cx - 1, cy],
+              [cx + 1, cy],
+              [cx, cy - 1],
+              [cx, cy + 1],
+            ]) {
+              if (nx < 0 || ny < 0 || nx >= width || ny >= height) continue;
+              const ni = ny * width + nx;
+              if (seen[ni] || !opaque(nx, ny)) continue;
+              seen[ni] = 1;
+              stack.push(ni);
+            }
+          }
+          components.push(count);
+        }
+      }
+      components.sort((a, b) => b - a);
+      const significant = components.filter((n) => n > 20);
+      let spikes = 0;
+      for (let y = 0; y < height; y++) {
+        for (let x = 0; x < width; x++) {
+          if (!opaque(x, y)) continue;
+          const border =
+            !opaque(x - 1, y) || !opaque(x + 1, y) || !opaque(x, y - 1) || !opaque(x, y + 1);
+          if (!border) continue;
+          let neighbors = 0;
+          for (let dy = -3; dy <= 3; dy++) {
+            for (let dx = -3; dx <= 3; dx++) {
+              if (opaque(x + dx, y + dy)) neighbors++;
+            }
+          }
+          if (neighbors <= 12) spikes++;
+        }
+      }
+      return {
+        components: components.length,
+        significant: significant.length,
+        main: components[0] || 0,
+        spikes,
+      };
+    };
+    const frames = {};
+    for (const name of names) frames[name] = analyze(await load(`assets/hero-${name}.png`));
+    const broken = {};
+    for (const name of brokenNames) broken[name] = analyze(await load(`fixtures/c43/hero-${name}.png`));
+    return { frames, broken };
+  });
+  for (const [name, info] of Object.entries(courierIntegrity.frames)) {
+    assert.equal(
+      info.significant,
+      1,
+      `courier ${name} has one significant opaque component (${info.significant} of ${info.components})`,
+    );
+    assert.equal(info.spikes, 0, `courier ${name} outline spikes (${info.spikes})`);
+    assert.ok(info.main > 1000, `courier ${name} opaque body (${info.main})`);
+  }
+  for (const [name, info] of Object.entries(courierIntegrity.broken)) {
+    const failed = info.significant !== 1 || info.spikes > 0;
+    assert.ok(
+      failed,
+      `43c19b3 ${name} fails the fragment or spike check (significant ${info.significant}, spikes ${info.spikes})`,
+    );
+  }
+
   await tapRect(page, await page.locator('#btn-play').boundingBox());
   await page.waitForTimeout(350);
   await page.locator('#controls').waitFor({ state: 'visible', timeout: 6000 });
@@ -551,6 +651,7 @@ export async function run({ page, url, assert }) {
   });
   const dense = [];
   const gameplayCrops = [];
+  let runShot = false;
   await touchStart(cdp, [runRight]);
   for (let i = 0; i < 28; i++) {
     await page.waitForTimeout(45);
@@ -563,11 +664,16 @@ export async function run({ page, url, assert }) {
       await shotStage(page, `ghostline-runner-dense-run-${i}.png`);
       gameplayCrops.push(await cropCourier(page));
     }
+    if (!runShot && /^run-\d$/.test(sample.frame)) {
+      await shotStage(page, 'ghostline-runner-run-844.png');
+      runShot = true;
+    }
   }
   await touchEnd(cdp, [runRight]);
   const runKeys = [...new Set(dense.map((s) => s.frame).filter((k) => /^run-\d$/.test(k)))];
   assert.ok(runKeys.length >= 6, `run cycle used at least 6 frames (${runKeys.join(',')})`);
   assert.ok(dense[dense.length - 1].x > dense[0].x + 40, 'dense run hold moved the courier');
+  assert.ok(runShot, 'captured an in-game run frame');
 
   const frameDiffs = await page.evaluate(async (keys) => {
     const load = (src) =>
@@ -694,6 +800,13 @@ export async function run({ page, url, assert }) {
   const fallFrame = await page.evaluate(() => window.__GHOSTLINE_RUNNER__.getState().heroFrame);
   assert.ok(riseFrame === 'crouch' || riseFrame === 'jump', `jump rise frame (${riseFrame}, idle was ${idleSil})`);
   assert.equal(fallFrame, 'fall', 'jump fall frame');
+  await page.waitForFunction(() => window.__GHOSTLINE_RUNNER__.getState().heroFrame === 'land', { timeout: 2000 });
+  await page.evaluate(() => window.__GHOSTLINE_RUNNER__.harnessFreeze(true));
+  const landFrame = await page.evaluate(() => window.__GHOSTLINE_RUNNER__.getState().heroFrame);
+  assert.equal(landFrame, 'land', 'jump land frame');
+  await shotStage(page, 'ghostline-runner-jump-land-844.png');
+  gameplayCrops.push(await cropCourier(page));
+  await page.evaluate(() => window.__GHOSTLINE_RUNNER__.harnessFreeze(false));
   await page.waitForFunction(() => window.__GHOSTLINE_RUNNER__.getState().onGround, { timeout: 2000 });
 
   const sheetUrl = await page.evaluate(async () => {
@@ -710,7 +823,7 @@ export async function run({ page, url, assert }) {
     }
     const cellW = 340;
     const cellH = 210;
-    const scale = 2;
+    const scale = 3;
     const canvas = document.createElement('canvas');
     canvas.width = names.length * cellW * scale;
     canvas.height = cellH * scale;
