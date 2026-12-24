@@ -17,6 +17,7 @@ import {
   loadArtAssets,
   setArtAssets,
   nextBulletVariant,
+  getRewindAfterimages,
 } from './draw-art.js';
 
 const LOGIC_W = 844;
@@ -324,7 +325,12 @@ function startRewind(reason) {
   };
   const target = state.history[Math.max(0, state.history.length - Math.floor(50))] || state.history[0];
   state.rewindTo = { ...target };
-  state.rewindTrail = [{ x: state.player.x, y: state.player.y }];
+  state.rewindTrail = [{
+    x: state.player.x + state.player.w / 2,
+    y: state.player.y + state.player.h * 0.45,
+    footY: state.player.y + state.player.h,
+    heroFrame: state.player.heroFrame || 'idle',
+  }];
   state.invuln = REWIND_DURATION + 0.3;
   state.player.vx = 0;
   state.player.vy = 0;
@@ -406,7 +412,7 @@ function physics(dt) {
       footY: p.y + p.h,
       heroFrame: p.heroFrame || 'idle',
     });
-    if (state.rewindTrail.length > 24) state.rewindTrail.shift();
+    if (state.rewindTrail.length > 120) state.rewindTrail.shift();
     if (u >= 1) {
       state.rewinding = false;
       p.x = state.rewindTo.x;
@@ -695,11 +701,14 @@ function fireBullet() {
   const p = state.player;
   if (!p || p.fireCd > 0 || state.mode !== 'play' || state.rewinding) return;
   p.fireCd = 0.32;
-  p.firePose = 0.22;
+  p.firePose = 0.42;
   const hanging = state.slowActive || state.slowHold;
+  // Extended firing hand on hero-fire.png, measured from the sprite center.
+  const handReach = 51;
+  const handY = p.y + p.h - 71;
   state.bullets.push({
-    x: p.x + (p.facing > 0 ? p.w - 4 : -8),
-    y: p.y + p.h * 0.42,
+    x: p.x + p.w / 2 + p.facing * handReach,
+    y: handY,
     vx: hanging ? 0 : BULLET_SPEED * p.facing,
     storedVx: BULLET_SPEED * p.facing,
     vy: 0,
@@ -747,6 +756,8 @@ function buildRewindTrailScreen(camX) {
   return state.rewindTrail.map((pt) => ({
     sx: pt.x - camX,
     sy: pt.y,
+    wx: pt.x,
+    wy: pt.footY ?? pt.y,
     footY: pt.footY ?? pt.y + HERO_H * 0.5,
     heroFrame: pt.heroFrame || 'idle',
   }));
@@ -1020,6 +1031,8 @@ window.__GHOSTLINE_RUNNER__ = {
     ghostActive: !!state.ghost?.active,
     rewinding: state.rewinding,
     rewindsLeft: state.rewindsLeft,
+    rewindAfterimages: getRewindAfterimages(),
+    firePose: state.player?.firePose ?? 0,
     plats: level.plats.map((plat) => ({ x: plat.x, y: plat.y, w: plat.w })),
     gaps: level.plats.slice(0, -1).map((plat, i) => {
       const next = level.plats[i + 1];

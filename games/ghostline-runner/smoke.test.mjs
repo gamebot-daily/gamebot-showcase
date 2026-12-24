@@ -310,27 +310,33 @@ export async function run({ page, url, assert }) {
 
   await page.evaluate(() => window.__GHOSTLINE_RUNNER__.harnessStart());
   const rewBefore = await page.evaluate(() => window.__GHOSTLINE_RUNNER__.getState().rewindsLeft);
-  await page.evaluate(() => {
-    window.__GHOSTLINE_RUNNER__.harnessStand(350, 256);
-    for (let i = 0; i < 30; i++) {
-      window.__GHOSTLINE_RUNNER__.getState();
-    }
-  });
-  await page.waitForTimeout(200);
-  await page.evaluate(() => window.__GHOSTLINE_RUNNER__.harnessTriggerFall());
-  await page.waitForTimeout(400);
-  const rewSt = await page.evaluate(() => window.__GHOSTLINE_RUNNER__.getState());
-  assert.ok(rewSt.rewindsLeft < rewBefore || rewSt.rewinding, 'rewind triggered on fall');
-  for (let i = 0; i < 40 && rewSt.rewinding; i++) {
-    await page.waitForTimeout(50);
-  }
+  const rewindCdp = await touchSession(page);
+  const rewindRun = { x: runPad.x + runPad.width * 0.85, y: runPad.y + runPad.height / 2, id: 7 };
+  await touchStart(rewindCdp, [rewindRun]);
+  await page.waitForFunction(() => window.__GHOSTLINE_RUNNER__.getState().rewinding, null, { timeout: 8000 });
+  await touchEnd(rewindCdp, [rewindRun]);
+  await page.waitForFunction(() => {
+    const st = window.__GHOSTLINE_RUNNER__.getState();
+    return st.rewinding && (st.rewindAfterimages?.length || 0) >= 3;
+  }, null, { timeout: 2000 });
   await page.evaluate(() => window.__GHOSTLINE_RUNNER__.harnessFreeze(true));
-  await page.evaluate(() => {
-    window.__GHOSTLINE_RUNNER__.harnessPose('rewind');
-    window.__GHOSTLINE_RUNNER__.harnessFreeze(true);
-  });
+  await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+  const liveRewind = await page.evaluate(() => window.__GHOSTLINE_RUNNER__.getState());
+  assert.ok(liveRewind.rewindsLeft < rewBefore || liveRewind.rewinding, 'rewind triggered during real touch play');
+  assert.ok(liveRewind.rewinding, 'rewind screenshot is captured during the live rewind');
+  const copies = liveRewind.rewindAfterimages || [];
+  assert.ok(copies.length >= 3 && copies.length <= 4, `live rewind draws 3 or 4 afterimages (${copies.length})`);
+  for (let i = 1; i < copies.length; i++) {
+    const ax = copies[i].wx ?? copies[i].sx;
+    const bx = copies[i - 1].wx ?? copies[i - 1].sx;
+    const ay = copies[i].wy ?? copies[i].footY ?? copies[i].sy;
+    const by = copies[i - 1].wy ?? copies[i - 1].footY ?? copies[i - 1].sy;
+    const dist = Math.hypot(ax - bx, ay - by);
+    assert.ok(dist >= 35, `live rewind afterimages stay apart (${dist.toFixed(1)} px)`);
+  }
   await shotStage(page, 'ghostline-runner-rewind-844.png');
   await page.evaluate(() => window.__GHOSTLINE_RUNNER__.harnessFreeze(false));
+  await rewindCdp.detach();
 
   await page.evaluate(() => {
     window.__GHOSTLINE_RUNNER__.harnessPose('opening');
@@ -546,6 +552,67 @@ export async function run({ page, url, assert }) {
   assert.ok(fastDx > 20, `run pad moved the hero (${fastDx})`);
   assert.ok(slowDx < fastDx * 0.55, `world slows under a held slow touch (${slowDx} vs ${fastDx})`);
   assert.ok(t0 - slowState.timeLeft < 0.2, `slow touch drains the timer slowly (${t0 - slowState.timeLeft})`);
+
+  await page.evaluate(() => {
+    window.__GHOSTLINE_RUNNER__.harnessStart();
+    window.__GHOSTLINE_RUNNER__.harnessClearEnemies();
+    window.__GHOSTLINE_RUNNER__.harnessStand(160, 256);
+  });
+  await page.waitForTimeout(80);
+  const idleArm = await page.evaluate(() => {
+    const st = window.__GHOSTLINE_RUNNER__.getState();
+    const canvas = document.getElementById('game');
+    const ctx = canvas.getContext('2d');
+    const scaleX = canvas.width / 844;
+    const scaleY = canvas.height / 316;
+    const footY = st.y + st.h;
+    const cx = st.x + st.h * 0 + 26 - st.cameraX;
+    const x0 = Math.round((cx + 8) * scaleX);
+    const y0 = Math.round((footY - 92) * scaleY);
+    const w = Math.round(62 * scaleX);
+    const h = Math.round(48 * scaleY);
+    return Array.from(ctx.getImageData(x0, y0, w, h).data);
+  });
+  const fireShotBox = await page.locator('#btn-fire').boundingBox();
+  const fireCdp = await touchSession(page);
+  const fireTouch = { ...centerOf(fireShotBox), id: 8 };
+  await touchStart(fireCdp, [fireTouch]);
+  await touchEnd(fireCdp, [fireTouch]);
+  await page.waitForFunction(() => window.__GHOSTLINE_RUNNER__.getState().heroFrame === 'fire', null, { timeout: 1500 });
+  await page.evaluate(() => window.__GHOSTLINE_RUNNER__.harnessFreeze(true));
+  const fireArm = await page.evaluate(() => {
+    const st = window.__GHOSTLINE_RUNNER__.getState();
+    const canvas = document.getElementById('game');
+    const ctx = canvas.getContext('2d');
+    const scaleX = canvas.width / 844;
+    const scaleY = canvas.height / 316;
+    const footY = st.y + st.h;
+    const cx = st.x + 26 - st.cameraX;
+    const x0 = Math.round((cx + 8) * scaleX);
+    const y0 = Math.round((footY - 92) * scaleY);
+    const w = Math.round(62 * scaleX);
+    const h = Math.round(48 * scaleY);
+    const shot = window.__GHOSTLINE_RUNNER__.getState().bulletPositions[0];
+    return {
+      frame: st.heroFrame,
+      pixels: Array.from(ctx.getImageData(x0, y0, w, h).data),
+      shotX: shot?.x,
+      heroX: st.x,
+    };
+  });
+  assert.equal(fireArm.frame, 'fire', 'real FIRE touch draws the firing frame');
+  let armDiff = 0;
+  const armN = Math.min(idleArm.length, fireArm.pixels.length);
+  for (let i = 0; i < armN; i += 4) {
+    armDiff += Math.abs(idleArm[i] - fireArm.pixels[i]);
+    armDiff += Math.abs(idleArm[i + 1] - fireArm.pixels[i + 1]);
+    armDiff += Math.abs(idleArm[i + 2] - fireArm.pixels[i + 2]);
+  }
+  assert.ok(armDiff / (armN / 4) > 12, `firing pose differs from idle in the arm area (${(armDiff / (armN / 4)).toFixed(1)})`);
+  assert.ok(fireArm.shotX > fireArm.heroX + 40, `shot leaves from the extended hand (${fireArm.shotX} vs hero ${fireArm.heroX})`);
+  await shotStage(page, 'ghostline-runner-fire-844.png');
+  await page.evaluate(() => window.__GHOSTLINE_RUNNER__.harnessFreeze(false));
+  await fireCdp.detach();
 
   await page.evaluate(() => {
     window.__GHOSTLINE_RUNNER__.harnessStart();

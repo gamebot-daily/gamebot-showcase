@@ -379,7 +379,50 @@ export function drawBullet(ctx, b) {
   ctx.shadowBlur = 0;
 }
 
+const REWIND_AFTERIMAGE_GAP = 40;
+const REWIND_AFTERIMAGE_MAX = 4;
+let rewindAfterimages = [];
+
+export function getRewindAfterimages() {
+  return rewindAfterimages;
+}
+
+function trailDist(a, b) {
+  if (a.wx != null && b.wx != null) {
+    const ay = a.wy ?? a.footY ?? a.sy;
+    const by = b.wy ?? b.footY ?? b.sy;
+    return Math.hypot(a.wx - b.wx, ay - by);
+  }
+  const ay = a.footY ?? a.sy;
+  const by = b.footY ?? b.sy;
+  return Math.hypot(a.sx - b.sx, ay - by);
+}
+
+/** 3–4 afterimages spaced along the rewind path, never one copy per frame. */
+export function pickRewindAfterimages(trail) {
+  if (!trail || trail.length < 3) return [];
+  const live = trail[trail.length - 1];
+  const spaced = [];
+  let anchor = trail[0];
+  for (let i = 1; i < trail.length - 1; i++) {
+    const pt = trail[i];
+    if (trailDist(pt, anchor) < REWIND_AFTERIMAGE_GAP) continue;
+    if (trailDist(pt, live) < REWIND_AFTERIMAGE_GAP) continue;
+    spaced.push(pt);
+    anchor = pt;
+  }
+  if (spaced.length <= REWIND_AFTERIMAGE_MAX) return spaced;
+  const picked = [];
+  for (let i = 0; i < REWIND_AFTERIMAGE_MAX; i++) {
+    const idx = Math.round((i * (spaced.length - 1)) / (REWIND_AFTERIMAGE_MAX - 1));
+    const pt = spaced[idx];
+    if (!picked.length || trailDist(pt, picked[picked.length - 1]) >= REWIND_AFTERIMAGE_GAP) picked.push(pt);
+  }
+  return picked;
+}
+
 export function drawRewindOverlay(ctx, logicW, trail, rewinding) {
+  rewindAfterimages = [];
   if ((!trail || trail.length < 2) && !rewinding) return;
   if (trail?.length >= 2) {
     ctx.strokeStyle = 'rgba(255, 120, 40, 0.9)';
@@ -395,8 +438,15 @@ export function drawRewindOverlay(ctx, logicW, trail, rewinding) {
     }
     ctx.stroke();
     ctx.shadowBlur = 0;
-    for (let i = 1; i < trail.length - 1; i += 1) {
-      const pt = trail[i];
+    const copies = pickRewindAfterimages(trail);
+    rewindAfterimages = copies.map((pt) => ({
+      sx: pt.sx,
+      sy: pt.sy,
+      footY: pt.footY,
+      wx: pt.wx,
+      wy: pt.wy,
+    }));
+    for (const pt of copies) {
       ctx.save();
       ctx.translate(pt.sx, 0);
       drawCourier(ctx, pt.footY, 1, {
