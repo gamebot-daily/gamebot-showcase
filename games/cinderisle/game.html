@@ -1,0 +1,179 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#061a2e">
+<meta name="cinderisle-version" content="cinderisle-v1">
+<title>CINDERISLE</title>
+<link rel="icon" href="data:,">
+<style>
+:root {
+  --sea-deep: #061a2e;
+  --hud-bg: rgba(8, 14, 22, 0.78);
+  --amber: #ffc04d;
+  --glass: rgba(18, 28, 40, 0.55);
+}
+* { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+html, body {
+  width: 100%; height: 100%; overflow: hidden; background: var(--sea-deep);
+  font-family: "Segoe UI", system-ui, sans-serif; color: #eef4ff;
+  touch-action: none; user-select: none;
+}
+canvas#view {
+  position: fixed; inset: 0; width: 100%; height: 100%; display: block;
+  touch-action: none; z-index: 0;
+}
+#hudBar {
+  position: fixed; z-index: 8;
+  left: max(12px, env(safe-area-inset-left));
+  right: max(12px, env(safe-area-inset-right));
+  top: calc(8px + env(safe-area-inset-top));
+  height: 44px; max-height: 44px;
+  display: flex; align-items: center; gap: 6px;
+  padding: 0 10px;
+  background: var(--hud-bg);
+  border-radius: 12px;
+  border: 1px solid rgba(255,255,255,0.08);
+  pointer-events: auto;
+  flex-wrap: nowrap; overflow: hidden;
+}
+#hudTitle { font-size: 11px; font-weight: 800; letter-spacing: 0.14em; flex: 1; white-space: nowrap; }
+#hudTimer { font-size: 15px; font-weight: 700; font-variant-numeric: tabular-nums; text-align: center; min-width: 52px; white-space: nowrap; }
+#hudLand { font-size: 12px; font-weight: 600; white-space: nowrap; margin-right: 4px; }
+.hud-btn {
+  width: 44px; height: 44px; min-width: 44px;
+  border: 1px solid rgba(255,255,255,0.12); border-radius: 10px;
+  background: rgba(30,40,55,0.65); color: #fff;
+  display: flex; align-items: center; justify-content: center; cursor: pointer;
+}
+.hud-btn svg { width: 22px; height: 22px; fill: currentColor; }
+
+#pressureMeter {
+  position: fixed; z-index: 8;
+  right: max(12px, env(safe-area-inset-right));
+  top: 50%; transform: translateY(-50%);
+  width: 24px;
+  display: flex; flex-direction: column; align-items: center;
+  pointer-events: none;
+}
+.meter-tube {
+  width: 22px; height: min(260px, 42vh);
+  border-radius: 11px;
+  border: 1px solid rgba(255,255,255,0.2);
+  background: linear-gradient(180deg, rgba(255,255,255,0.08), rgba(0,0,0,0.25));
+  position: relative; overflow: hidden;
+  box-shadow: inset 0 0 12px rgba(0,0,0,0.4);
+}
+.meter-fill {
+  position: absolute; left: 2px; right: 2px; bottom: 2px;
+  border-radius: 8px;
+  background: linear-gradient(180deg, #ffcc44, #ff6a18);
+  box-shadow: 0 0 10px rgba(255,120,40,0.6);
+  height: 0%;
+  transition: height 0.05s linear;
+}
+.meter-ticks {
+  position: absolute; left: 26px; top: 0; bottom: 0; width: 40px;
+  font-size: 11px; font-weight: 600; color: rgba(255,220,180,0.9);
+}
+.meter-ticks span { position: absolute; left: 0; white-space: nowrap; }
+.meter-ticks .max { top: 2%; }
+.meter-ticks .crack { top: 33%; }
+.meter-label {
+  margin-top: 6px; font-size: 9px; letter-spacing: 0.12em; font-weight: 700;
+  color: rgba(255,255,255,0.65);
+}
+
+#btnRotate {
+  position: fixed; z-index: 8;
+  left: max(14px, env(safe-area-inset-left));
+  bottom: calc(16px + env(safe-area-inset-bottom));
+  width: 48px; height: 48px; min-width: 48px; min-height: 48px;
+  border-radius: 50%;
+  border: 1px solid rgba(255,255,255,0.15);
+  background: var(--glass);
+  color: #fff;
+  display: flex; align-items: center; justify-content: center;
+  pointer-events: auto;
+}
+#btnRotate svg { width: 26px; height: 26px; fill: none; stroke: currentColor; stroke-width: 2; }
+
+#hintPill {
+  position: fixed; z-index: 7;
+  left: 50%; transform: translateX(-50%);
+  bottom: calc(16px + env(safe-area-inset-bottom));
+  max-width: min(92vw, 320px);
+  padding: 10px 16px;
+  max-height: 40px;
+  font-size: 11px; line-height: 1.25;
+  text-align: center;
+  background: var(--glass);
+  border-radius: 20px;
+  border: 1px solid rgba(255,255,255,0.1);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  pointer-events: none;
+}
+#hintPill[hidden] { display: none !important; }
+
+#endOverlay {
+  position: fixed; inset: 0; z-index: 12;
+  display: flex; align-items: center; justify-content: center;
+  background: rgba(4, 8, 14, 0.82); padding: 16px;
+}
+#endOverlay[hidden] { display: none !important; }
+.end-card {
+  width: min(340px, 92vw);
+  background: linear-gradient(165deg, #1a2a3a, #0a121c);
+  border: 1px solid rgba(255, 160, 60, 0.25);
+  border-radius: 16px; padding: 24px 20px; text-align: center;
+}
+.end-card h2 { font-size: 1.4rem; color: var(--amber); margin-bottom: 8px; }
+.end-card p { font-size: 0.95rem; color: #a8bdd4; margin: 6px 0; }
+.end-card .best { font-size: 0.85rem; color: #7ddee8; margin-top: 8px; }
+.btn-play {
+  display: block; width: 100%; min-height: 52px; margin-top: 16px;
+  border: 1px solid rgba(255, 160, 60, 0.4); border-radius: 12px;
+  background: linear-gradient(180deg, #8a4a18, #4a2810);
+  color: #fff; font-size: 1.05rem; font-weight: 700; letter-spacing: 0.06em;
+}
+</style>
+</head>
+<body>
+<canvas id="view" aria-label="Cinderisle island"></canvas>
+
+<header id="hudBar">
+  <div id="hudTitle">CINDERISLE</div>
+  <div id="hudTimer">5:00</div>
+  <div id="hudLand">Land 100%</div>
+  <button type="button" class="hud-btn" id="btnMute" aria-label="Mute" aria-pressed="false">
+    <svg viewBox="0 0 24 24"><path d="M3 10v4h4l5 5V5L7 10H3zm13.5 2a4.5 4.5 0 00-2.5-4v8a4.5 4.5 0 002.5-4z"/></svg>
+  </button>
+</header>
+
+<div id="pressureMeter" aria-hidden="true">
+  <div class="meter-tube"><div class="meter-fill" id="meterFill"></div></div>
+  <div class="meter-ticks"><span class="max">MAX</span><span class="crack">CRACK</span></div>
+  <div class="meter-label">PRESSURE</div>
+</div>
+
+<button type="button" id="btnRotate" aria-label="Rotate view 90 degrees">
+  <svg viewBox="0 0 24 24"><path d="M4 4v6h6"/><path d="M20 20v-6h-6"/><path d="M5 19A9 9 0 0019 5l2 2"/><path d="M5 5l2 2"/></svg>
+</button>
+
+<p id="hintPill">Drag to aim. Hold. Release to erupt.</p>
+
+<div id="endOverlay" hidden>
+  <div class="end-card">
+    <h2 id="endTitle">Run over</h2>
+    <p id="endStats"></p>
+    <p class="best" id="endBest" hidden></p>
+    <button type="button" class="btn-play" id="btnPlayAgain">Play again</button>
+  </div>
+</div>
+
+<script type="module" src="main.js?v=cinderisle-v1"></script>
+</body>
+</html>
