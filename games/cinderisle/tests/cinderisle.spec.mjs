@@ -146,7 +146,7 @@ async function layoutOverlapCheck(page, label) {
       hudMeter: overlap(hud, meter),
       hudRotate: overlap(hud, rot),
       hintRotate: !hintHidden && overlap(hint, rot),
-      islandRight: window.CINDERISLE.layout().islandRight,
+      islandRight: window.CINDERISLE.islandScreenSpan().right,
       meterLeft: meter ? meter.left : 9999,
     };
   });
@@ -167,7 +167,12 @@ async function main() {
 
   const browser = await chromium.launch({
     headless: true,
-    args: ['--use-gl=angle', '--use-angle=swiftshader'],
+    args: [
+      '--use-gl=angle',
+      '--use-angle=swiftshader',
+      '--enable-webgl',
+      '--ignore-gpu-blocklist',
+    ],
   });
 
   const context = await browser.newContext({
@@ -189,7 +194,8 @@ async function main() {
   });
 
   await page.goto(GAME_URL(PORT), { waitUntil: 'domcontentloaded' });
-  await page.waitForTimeout(600);
+  await page.waitForFunction(() => window.CINDERISLE && window.CINDERISLE.state, null, { timeout: 15000 });
+  await page.waitForTimeout(800);
 
   assert(consoleErrors.length === 0, `console errors: ${consoleErrors.join('; ')}`);
   assert(pageErrors.length === 0, `page errors: ${pageErrors.join('; ')}`);
@@ -200,10 +206,12 @@ async function main() {
 
   const islandSize = await page.evaluate(() => {
     const l = window.CINDERISLE.layout();
-    return { w: l.islandSpanW, h: l.islandSpanH, playW: l.playW, playH: l.playH };
+    const span = window.CINDERISLE.islandScreenSpan();
+    return { w: span.w, h: span.h, vw: l.w, vh: l.h, right: span.right, meterLeft: window.CINDERISLE.getUiRects().meter.left };
   });
-  assert(islandSize.w >= islandSize.playW * 0.58, `island width ${islandSize.w} vs play ${islandSize.playW}`);
-  assert(islandSize.h >= islandSize.playH * 0.45, `island height ${islandSize.h} vs play ${islandSize.playH}`);
+  assert(islandSize.w >= islandSize.vw * 0.58, `island width ${islandSize.w} vs viewport ${islandSize.vw}`);
+  assert(islandSize.h >= islandSize.vh * 0.22, `island height ${islandSize.h} vs viewport ${islandSize.vh}`);
+  assert(islandSize.right < islandSize.meterLeft - 2, `island overlaps meter ${islandSize.right} vs ${islandSize.meterLeft}`);
   await labelInViewportCheck(page, '390x844-labels');
   console.log('✓ Island scale + meter labels in viewport (390x844)');
 
@@ -318,9 +326,10 @@ async function main() {
     return s;
   });
   await page.evaluate(() => {
-    window.CINDERISLE.sim.eruptFromCrater(0, 88);
+    window.CINDERISLE.sim.resetRun();
+    window.CINDERISLE.sim.eruptFromCrater(0.2, 88);
   });
-  await page.waitForTimeout(300);
+  await page.waitForTimeout(700);
   const landAfter = await page.evaluate(() => window.CINDERISLE.state().landPct);
   const landTilesAfter = await page.evaluate(() => {
     const c = window.CINDERISLE.sim.state.coast;
@@ -400,14 +409,18 @@ async function main() {
   console.log('✓ Win/lose session rules (timer)');
 
   await page.setViewportSize({ width: 360, height: 740 });
-  await page.waitForTimeout(300);
+  await page.goto(GAME_URL(PORT), { waitUntil: 'domcontentloaded' });
+  await page.waitForFunction(() => window.CINDERISLE && window.CINDERISLE.state, null, { timeout: 15000 });
+  await page.waitForTimeout(500);
   await layoutOverlapCheck(page, '360x740');
   await labelInViewportCheck(page, '360x740-labels');
   await page.screenshot({ path: `${ARTIFACTS}/play-360x740.png` });
   console.log('✓ Layout 360x740');
 
   await page.setViewportSize({ width: 844, height: 390 });
-  await page.waitForTimeout(300);
+  await page.goto(GAME_URL(PORT), { waitUntil: 'domcontentloaded' });
+  await page.waitForFunction(() => window.CINDERISLE && window.CINDERISLE.state, null, { timeout: 15000 });
+  await page.waitForTimeout(500);
   await layoutOverlapCheck(page, '844x390');
   await labelInViewportCheck(page, '844x390-labels');
   await page.screenshot({ path: `${ARTIFACTS}/play-844x390.png` });
@@ -451,27 +464,31 @@ async function main() {
   await page.screenshot({ path: stripFrames[5] });
 
   const { spawnSync } = await import('node:child_process');
-  const montage = spawnSync(
-    'montage',
+  const strip = spawnSync(
+    'ffmpeg',
     [
-      '-tile',
-      '3x2',
-      '-geometry',
-      '390x844+0+0',
+      '-y',
+      '-i',
       stripFrames[0],
+      '-i',
       stripFrames[1],
+      '-i',
       stripFrames[2],
+      '-i',
       stripFrames[3],
+      '-i',
       stripFrames[4],
+      '-i',
       stripFrames[5],
+      '-filter_complex',
+      '[0][1][2]hstack=3[top];[3][4][5]hstack=3[bot];[top][bot]vstack=2',
       `${ARTIFACTS}/touch-60s-strip.png`,
     ],
-    { stdio: 'ignore' }
+    { encoding: 'utf8' }
   );
-  if (montage.status !== 0) {
-    const { readFile, writeFile } = await import('node:fs/promises');
-    await writeFile(`${ARTIFACTS}/touch-60s-strip.png`, await readFile(stripFrames[2]));
-  }
+  assert(strip.status === 0, `contact strip ffmpeg failed: ${strip.stderr || strip.stdout}`);
+  const stripStat = await import('node:fs/promises').then((fs) => fs.stat(`${ARTIFACTS}/touch-60s-strip.png`));
+  assert(stripStat.size > 200000, `contact strip too small (${stripStat.size}); expected 6-frame sheet`);
   console.log('✓ Touch capture strip');
 
   console.log('\nAll CINDERISLE V1 checks passed.');

@@ -9,6 +9,9 @@
 <meta name="cinderisle-version" content="cinderisle-v1">
 <title>CINDERISLE</title>
 <link rel="icon" href="data:,">
+<script type="importmap">
+{ "imports": { "three": "./vendor/three.module.min.js?v=cinderisle-v1" } }
+</script>
 <style>
 :root {
   --sea-deep: #061a2e;
@@ -126,6 +129,16 @@ canvas#view {
 }
 #hintPill[hidden] { display: none !important; }
 
+#crackBadge {
+  position: fixed; z-index: 9;
+  width: 44px; height: 44px; min-width: 44px; min-height: 44px;
+  margin: 0; padding: 0; border: 0; background: transparent;
+  pointer-events: auto;
+  transform: translate(-50%, -50%);
+}
+#crackBadge[hidden] { display: none !important; }
+#crackBadge svg { width: 44px; height: 44px; display: block; filter: drop-shadow(0 2px 4px rgba(0,0,0,0.45)); }
+
 #endOverlay {
   position: fixed; inset: 0; z-index: 12;
   display: flex; align-items: center; justify-content: center;
@@ -175,6 +188,14 @@ canvas#view {
     <polyline points="15,3 15,7 11,7"/>
     <path d="M20 12a8 8 0 0 1-13.8 5.7"/>
     <polyline points="9,21 9,17 13,17"/>
+  </svg>
+</button>
+
+<button type="button" id="crackBadge" hidden aria-label="Bleed warning crack">
+  <svg viewBox="0 0 44 44" aria-hidden="true">
+    <path d="M22 4 L40 34 Q22 40 4 34 Z" fill="#ff7a18" stroke="#ffd08a" stroke-width="1.5"/>
+    <path d="M14 20 L22 13 L30 20" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M14 27 L22 20 L30 27" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
   </svg>
 </button>
 

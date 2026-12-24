@@ -9,8 +9,8 @@ Pitch: You are the volcano of a small island. The sea keeps eating the coast. Yo
 
 ## 1. Engine and controls
 
-- Engine: 2D web, plain HTML5 Canvas (2.5D angled isometric/diorama projection on 2D Canvas; no 3D physics engine, no raw WebGL collision math). Adults, mobile touch first.
-- View: **elevated 3/4 angled diorama** (~45-50 degree tilt) with **90-degree snap rotation** via a bottom-left circular rotate button (4 views: 0, 90, 180, 270 degrees, smoothly animated or crisp snap). Why: gives real silhouettes for the sculpted volcano cone, terraced slopes, coastal cliffs, and cottages while keeping one-thumb drag-to-aim clean and unobstructed.
+- Engine: stylized **Three.js 3D miniature diorama** (vendored locally, no CDN) over the existing **2D grid simulation** (pressure, cracks, bleed, burst, lava flow, ridges, basalt new land, sea erosion, village burial, timer, win/lose). Adults, mobile touch first. No 3D physics engine.
+- View: **elevated 3/4 angled diorama** (~45-50 degree camera elevation, fov ~38) with **90-degree camera orbit** via a bottom-left circular rotate button (4 views: 0, 90, 180, 270 degrees, smoothly animated). The island and volcano stay upright; the camera orbits. Touch/pointer is raycast onto the island plane so aiming stays accurate from every angle. Why: gives real silhouettes for the sculpted volcano cone, terraced slopes, coastal cliffs, and cottages while keeping one-thumb drag-to-aim clean and unobstructed.
 - Viewports: target 390x844 portrait. Also must work at 360x740. Landscape 844x390: the island sits centered and fully visible, HUD stays on top, pressure meter on the right edge, rotate button bottom-left. Portrait is the main layout.
 - Minimum tap size: 44x44 CSS px for every tappable thing, including cracks, mute button, and rotate button.
 

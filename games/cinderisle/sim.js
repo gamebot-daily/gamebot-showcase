@@ -51,8 +51,7 @@ export function createSim() {
     let sum = 0;
     for (let i = 0; i < SEGMENTS; i++) sum += state.coast[i];
     const avg = sum / SEGMENTS;
-    const fromCoast = (avg / BASE_RADIUS) * 100;
-    state.landPct = Math.max(0, Math.min(100, Math.min(state.landPct, fromCoast)));
+    state.landPct = Math.max(0, (avg / BASE_RADIUS) * 100);
   }
 
   function coastAt(angle) {
@@ -115,21 +114,18 @@ export function createSim() {
       state.coast[i] = Math.min(BASE_RADIUS * 1.35, state.coast[i] + amount * falloff);
       if (thin) state.coastThin[i] = Math.min(3, state.coastThin[i] + 1);
     }
-    state.landPct = Math.min(100, state.landPct + (thin ? 2.2 : 3.2));
+    computeLandPct();
   }
 
   function erodeCoast(dt) {
-    const pctStepPerSec = 0.25 / 3;
     const thinActive = state.coastThin.some((v) => v > 0);
-    const landRate = thinActive ? pctStepPerSec * 2 : pctStepPerSec;
-    state.landPct = Math.max(35, state.landPct - landRate * dt);
-    const target = (state.landPct / 100) * BASE_RADIUS;
+    const floorR = BASE_RADIUS * 0.35;
     for (let i = 0; i < SEGMENTS; i++) {
-      const shrink = state.coastThin[i] > 0 ? 0.35 * dt : 0.18 * dt;
-      state.coast[i] = Math.max(target * 0.92, state.coast[i] - shrink);
-      if (state.coast[i] > target) state.coast[i] = target;
-      if (state.coastThin[i] > 0 && state.coast[i] <= target + 1) state.coastThin[i]--;
+      const shrink = (state.coastThin[i] > 0 ? 0.42 : 0.2) * dt * (thinActive && state.coastThin[i] > 0 ? 1.15 : 1);
+      state.coast[i] = Math.max(floorR, state.coast[i] - shrink);
+      if (state.coastThin[i] > 0 && state.coast[i] <= BASE_RADIUS + 0.5) state.coastThin[i]--;
     }
+    computeLandPct();
   }
 
   function ridgeBlocks(angle) {

@@ -18,6 +18,7 @@ const els = {
   endStats: document.getElementById('endStats'),
   endBest: document.getElementById('endBest'),
   btnPlayAgain: document.getElementById('btnPlayAgain'),
+  crackBadge: document.getElementById('crackBadge'),
 };
 
 let muted = false;
@@ -104,28 +105,32 @@ function updateHud() {
     els.endOverlay.hidden = false;
     els.endTitle.textContent = st.result === 'win' ? 'The island endured' : 'The sea took it';
     const saved = st.villages.filter((v) => !v.buried).length;
-    els.endStats.textContent = `Land ${st.landPct}% · Villages saved ${saved}/2`;
+    els.endStats.textContent = `Land ${Math.round(st.landPct)}% · Villages saved ${saved}/2`;
     sim.saveBest();
     const best = sim.loadBest();
     if (best) {
       els.endBest.hidden = false;
-      els.endBest.textContent = `Best Land ${best.land}% · ${best.villages} village(s)`;
+      els.endBest.textContent = `Best Land ${Math.round(best.land)}% · ${best.villages} village(s)`;
     }
   } else {
     els.endOverlay.hidden = true;
   }
 }
 
-function screenToWorldAngle(sx, sy, lay = null) {
-  const L = lay || layout();
-  const rotDeg = L.rotation ?? sim.state.rotation;
-  const crater = renderer.worldToScreen(0, renderer.CALDERA_Y ?? -56, L, rotDeg, 0.55);
-  const dx = sx - crater.x;
-  const dy = sy - crater.y;
-  let ang = Math.atan2(dy, dx);
-  const rot = (rotDeg * Math.PI) / 180;
-  ang += rot;
-  return ang;
+function screenToWorldAngle(sx, sy) {
+  return renderer.screenToAimAngle(sx, sy);
+}
+
+function placeCrackBadge(hit) {
+  if (!hit || !sim.state.crack || sim.state.screen !== 'play') {
+    els.crackBadge.hidden = true;
+    return;
+  }
+  els.crackBadge.hidden = false;
+  const x = Math.max(30, Math.min(window.innerWidth - 30, hit.screenX));
+  const y = Math.max(70, Math.min(window.innerHeight - 80, hit.screenY - 36));
+  els.crackBadge.style.left = `${x}px`;
+  els.crackBadge.style.top = `${y}px`;
 }
 
 function hitRotate(px, py) {
@@ -145,6 +150,11 @@ function hitPlay(px, py, lay) {
 }
 
 function onCrack(px, py) {
+  if (!sim.state.crack) return false;
+  const badge = els.crackBadge.getBoundingClientRect();
+  if (!els.crackBadge.hidden && px >= badge.left && px <= badge.right && py >= badge.top && py <= badge.bottom) {
+    return true;
+  }
   if (!crackHit) return false;
   const d = Math.hypot(px - crackHit.screenX, py - crackHit.screenY);
   return d <= Math.max(22, crackHit.tapRadius);
@@ -225,6 +235,7 @@ function frame(now) {
   sim.tick(dt, lay);
   const info = renderer.render(sim, lay, now / 1000);
   crackHit = info.crackHit;
+  placeCrackBadge(crackHit);
   updateHud();
   requestAnimationFrame(frame);
 }
@@ -241,6 +252,26 @@ els.btnMute.addEventListener('click', () => {
 
 els.btnPlayAgain.addEventListener('click', () => {
   sim.resetRun();
+  updateHud();
+});
+
+els.crackBadge.addEventListener('pointerdown', (e) => {
+  e.stopPropagation();
+  if (sim.state.crack) {
+    sim.state.crack.highlight = true;
+    pointer.id = e.pointerId;
+    pointer.x0 = pointer.x = e.clientX;
+    pointer.y0 = pointer.y = e.clientY;
+    pointer.t0 = performance.now();
+    pointer.onCrack = true;
+  }
+});
+els.crackBadge.addEventListener('pointerup', (e) => {
+  e.stopPropagation();
+  if (pointer.onCrack && sim.state.crack) sim.tapCrack();
+  pointer.id = null;
+  pointer.onCrack = false;
+  if (sim.state.crack) sim.state.crack.highlight = false;
   updateHud();
 });
 
@@ -301,12 +332,22 @@ window.CINDERISLE = {
   rectsOverlap,
   getDebug: () => sim.exportDebug(),
   screenToWorldAngle,
-  sampleCalderaContrast: () => renderer.sampleCalderaContrast(layout(), sim.state.rotation),
+  sampleCalderaContrast: () => {
+    const lay = layout();
+    renderer.render(sim, lay, performance.now() / 1000);
+    return renderer.sampleCalderaContrast();
+  },
   sampleAimLinePixels: () => {
     if (!sim.state.aiming) sim.startAim(0.75);
     const lay = layout();
     renderer.render(sim, lay, performance.now() / 1000);
     return renderer.sampleAimLinePixels(lay, lay.rotation, sim);
+  },
+  debugCam: () => renderer.debugCam?.(),
+  islandScreenSpan: () => {
+    const lay = layout();
+    renderer.render(sim, lay, performance.now() / 1000);
+    return renderer.islandScreenSpan(sim);
   },
   getCrackHit: () => crackHit,
   triggerRotate: () => sim.rotateView(),
