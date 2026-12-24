@@ -34,17 +34,20 @@ function layout() {
   const h = window.innerHeight;
   const hudH = 44;
   const hudTop = safeTop() + 8;
-  const meterW = 70;
+  const meterReserve = 56;
   const bottomPad = 72;
   const playTop = hudTop + hudH + 8;
   const playBottom = h - bottomPad;
   const playH = Math.max(120, playBottom - playTop);
   const playLeft = 12;
-  const playRight = w - meterW - 12;
+  const playRight = w - meterReserve;
   const playW = Math.max(100, playRight - playLeft);
-  const cx = playLeft + playW * 0.5;
-  const cy = playTop + playH * 0.52;
-  const scale = Math.min(playW, playH * 0.85) / (sim.BASE_RADIUS * 2.35);
+  const cx = playLeft + playW * 0.46;
+  const cy = playTop + playH * 0.54;
+  const tilt = 0.46;
+  const scaleX = (playW * 0.64) / (sim.BASE_RADIUS * 2.0);
+  const scaleY = (playH * 0.52) / (sim.BASE_RADIUS * 2.0);
+  const scale = scaleX;
   return {
     w,
     h,
@@ -58,8 +61,13 @@ function layout() {
     cx,
     cy,
     scale,
+    scaleX,
+    scaleY,
+    tilt,
     rotation: sim.state.rotation,
-    islandRight: cx + sim.BASE_RADIUS * scale * 0.85,
+    islandRight: cx + sim.BASE_RADIUS * scaleX * 0.98,
+    islandSpanW: sim.BASE_RADIUS * 2 * scaleX * 0.98,
+    islandSpanH: sim.BASE_RADIUS * 2 * scaleY * 0.98,
   };
 }
 
@@ -111,7 +119,7 @@ function updateHud() {
 function screenToWorldAngle(sx, sy, lay = null) {
   const L = lay || layout();
   const rotDeg = L.rotation ?? sim.state.rotation;
-  const crater = renderer.worldToScreen(0, -42, L, rotDeg);
+  const crater = renderer.worldToScreen(0, renderer.CALDERA_Y ?? -56, L, rotDeg, 0.55);
   const dx = sx - crater.x;
   const dy = sy - crater.y;
   let ang = Math.atan2(dy, dx);
@@ -266,15 +274,40 @@ function rectsOverlap(a, b) {
   return !(a.right < b.left || a.left > b.right || a.bottom < b.top || a.top > b.bottom);
 }
 
+function getLabelRects() {
+  const sels = [
+    '#hudTitle',
+    '#hudTimer',
+    '#hudLand',
+    '#btnMute',
+    '.meter-ticks .max',
+    '.meter-ticks .crack',
+    '.meter-label',
+  ];
+  return sels.map((sel) => {
+    const el = document.querySelector(sel);
+    if (!el) return { sel, missing: true };
+    const r = el.getBoundingClientRect();
+    return { sel, left: r.left, right: r.right, top: r.top, bottom: r.bottom, w: r.width, h: r.height };
+  });
+}
+
 window.CINDERISLE = {
   version: VER,
   state: () => sim.publicState(),
   layout,
   getUiRects,
+  getLabelRects,
   rectsOverlap,
   getDebug: () => sim.exportDebug(),
   screenToWorldAngle,
   sampleCalderaContrast: () => renderer.sampleCalderaContrast(layout(), sim.state.rotation),
+  sampleAimLinePixels: () => {
+    if (!sim.state.aiming) sim.startAim(0.75);
+    const lay = layout();
+    renderer.render(sim, lay, performance.now() / 1000);
+    return renderer.sampleAimLinePixels(lay, lay.rotation, sim);
+  },
   getCrackHit: () => crackHit,
   triggerRotate: () => sim.rotateView(),
   sim,

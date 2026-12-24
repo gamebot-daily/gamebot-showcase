@@ -59,18 +59,70 @@ function overlapsAny(rect, others) {
   return false;
 }
 
+async function pointerCanvas(page, type, x, y) {
+  await page.evaluate(
+    ({ type, x, y }) => {
+      const c = document.querySelector('canvas#view');
+      const down = type === 'pointerdown';
+      c.dispatchEvent(
+        new PointerEvent(type, {
+          bubbles: true,
+          cancelable: true,
+          clientX: x,
+          clientY: y,
+          pointerId: 1,
+          pointerType: 'touch',
+          isPrimary: true,
+          buttons: down ? 1 : 0,
+          button: 0,
+        })
+      );
+    },
+    { type, x, y }
+  );
+}
+
 async function touchCanvas(page, x, y, action = 'tap') {
-  if (action === 'down') {
-    await page.dispatchEvent('canvas#view', 'pointerdown', { clientX: x, clientY: y, pointerId: 1, buttons: 1 });
-  } else if (action === 'move') {
-    await page.dispatchEvent('canvas#view', 'pointermove', { clientX: x, clientY: y, pointerId: 1, buttons: 1 });
-  } else if (action === 'up') {
-    await page.dispatchEvent('canvas#view', 'pointerup', { clientX: x, clientY: y, pointerId: 1, buttons: 0 });
-  } else {
-    await page.dispatchEvent('canvas#view', 'pointerdown', { clientX: x, clientY: y, pointerId: 1, buttons: 1 });
+  if (action === 'down') await pointerCanvas(page, 'pointerdown', x, y);
+  else if (action === 'move') await pointerCanvas(page, 'pointermove', x, y);
+  else if (action === 'up') await pointerCanvas(page, 'pointerup', x, y);
+  else {
+    await pointerCanvas(page, 'pointerdown', x, y);
     await page.waitForTimeout(40);
-    await page.dispatchEvent('canvas#view', 'pointerup', { clientX: x, clientY: y, pointerId: 1, buttons: 0 });
+    await pointerCanvas(page, 'pointerup', x, y);
   }
+}
+
+async function waitFrames(page, n = 2) {
+  await page.evaluate(
+    (n) =>
+      new Promise((r) => {
+        let c = 0;
+        const step = () => {
+          c++;
+          if (c >= n) r();
+          else requestAnimationFrame(step);
+        };
+        requestAnimationFrame(step);
+      }),
+    n
+  );
+}
+
+async function labelInViewportCheck(page, label) {
+  const data = await page.evaluate(() => {
+    const vw = window.innerWidth;
+    const minM = 8;
+    const maxM = 8;
+    const rects = window.CINDERISLE.getLabelRects();
+    const bad = rects.filter(
+      (r) =>
+        !r.missing &&
+        (r.left < minM - 0.5 || r.right > vw - maxM + 0.5 || r.width < 1)
+    );
+    return { vw, bad, rects };
+  });
+  assert(data.bad.length === 0, `${label}: labels clip ${JSON.stringify(data.bad)}`);
 }
 
 async function layoutOverlapCheck(page, label) {
@@ -146,6 +198,15 @@ async function main() {
 
   await page.screenshot({ path: `${ARTIFACTS}/play-initial-390x844.png` });
 
+  const islandSize = await page.evaluate(() => {
+    const l = window.CINDERISLE.layout();
+    return { w: l.islandSpanW, h: l.islandSpanH, playW: l.playW, playH: l.playH };
+  });
+  assert(islandSize.w >= islandSize.playW * 0.58, `island width ${islandSize.w} vs play ${islandSize.playW}`);
+  assert(islandSize.h >= islandSize.playH * 0.45, `island height ${islandSize.h} vs play ${islandSize.playH}`);
+  await labelInViewportCheck(page, '390x844-labels');
+  console.log('✓ Island scale + meter labels in viewport (390x844)');
+
   const contrast = await page.evaluate(() => window.CINDERISLE.sampleCalderaContrast());
   assert(contrast.contrast > 80, `caldera contrast ${contrast.contrast}`);
   console.log('✓ Caldera contrast vs cone');
@@ -168,10 +229,15 @@ async function main() {
     return { x: l.cx, y: l.cy + 40 };
   });
 
-  await touchCanvas(page, playCenter.x, playCenter.y - 80, 'down');
-  await page.waitForTimeout(350);
+  await touchCanvas(page, playCenter.x, playCenter.y + 60, 'down');
+  await touchCanvas(page, playCenter.x + 15, playCenter.y + 80, 'move');
+  await page.waitForTimeout(200);
+  await page.evaluate(() => window.CINDERISLE.getDebug().setPressure(58));
+  await waitFrames(page, 3);
   let st = await page.evaluate(() => window.CINDERISLE.state());
   assert(st.aiming, 'aiming after touch down');
+  const aimPx = await page.evaluate(() => window.CINDERISLE.sampleAimLinePixels());
+  assert(aimPx >= 4, `aim line pixels ${aimPx}`);
   await page.screenshot({ path: `${ARTIFACTS}/play-aiming-390x844.png` });
   await touchCanvas(page, playCenter.x + 30, playCenter.y + 100, 'up');
   await page.waitForTimeout(200);
@@ -180,6 +246,7 @@ async function main() {
   console.log('✓ Aim, hold, erupt');
 
   await layoutOverlapCheck(page, '390x844');
+  await labelInViewportCheck(page, '390x844-labels-2');
   console.log('✓ Layout non-overlap 390x844');
 
   const rot0 = await page.evaluate(() => window.CINDERISLE.state().rotation);
@@ -198,18 +265,19 @@ async function main() {
   console.log('✓ 90° rotation + rotated aiming');
 
   await page.evaluate(() => {
+    window.CINDERISLE.sim.resetRun();
     const d = window.CINDERISLE.getDebug();
     d.setPressure(66);
     d.forceCrack();
   });
-  await page.waitForTimeout(200);
+  await waitFrames(page, 3);
   st = await page.evaluate(() => window.CINDERISLE.state());
   assert(st.crack, 'crack at 65+');
   const crackBox = await page.evaluate(() => {
     const h = window.CINDERISLE.getCrackHit();
-    return h ? { w: h.tapRadius * 2, h: h.tapRadius * 2 } : null;
+    return h ? { w: h.tapRadius * 2, h: h.tapRadius * 2, x: h.screenX, y: h.screenY } : null;
   });
-  assert(crackBox && crackBox.w >= 44, 'crack tap area');
+  assert(crackBox && crackBox.w >= 44, `crack tap area ${JSON.stringify(crackBox)}`);
   await page.screenshot({ path: `${ARTIFACTS}/play-crack-warning-390x844.png` });
 
   const pressBefore = await page.evaluate(() => window.CINDERISLE.state().pressure);
@@ -334,12 +402,14 @@ async function main() {
   await page.setViewportSize({ width: 360, height: 740 });
   await page.waitForTimeout(300);
   await layoutOverlapCheck(page, '360x740');
+  await labelInViewportCheck(page, '360x740-labels');
   await page.screenshot({ path: `${ARTIFACTS}/play-360x740.png` });
   console.log('✓ Layout 360x740');
 
   await page.setViewportSize({ width: 844, height: 390 });
   await page.waitForTimeout(300);
   await layoutOverlapCheck(page, '844x390');
+  await labelInViewportCheck(page, '844x390-labels');
   await page.screenshot({ path: `${ARTIFACTS}/play-844x390.png` });
   console.log('✓ Layout 844x390');
 

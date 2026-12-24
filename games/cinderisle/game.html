@@ -53,14 +53,19 @@ canvas#view {
 
 #pressureMeter {
   position: fixed; z-index: 8;
-  right: max(12px, env(safe-area-inset-right));
+  right: max(8px, env(safe-area-inset-right));
   top: 50%; transform: translateY(-50%);
-  width: 24px;
-  display: flex; flex-direction: column; align-items: center;
+  width: 48px;
+  max-width: calc(100vw - 16px);
+  display: flex; flex-direction: column; align-items: flex-end;
   pointer-events: none;
 }
+.meter-row {
+  display: flex; flex-direction: row; align-items: stretch; gap: 3px;
+  width: 100%; justify-content: flex-end;
+}
 .meter-tube {
-  width: 22px; height: min(260px, 42vh);
+  width: 22px; height: min(260px, 42vh); flex-shrink: 0;
   border-radius: 11px;
   border: 1px solid rgba(255,255,255,0.2);
   background: linear-gradient(180deg, rgba(255,255,255,0.08), rgba(0,0,0,0.25));
@@ -76,15 +81,18 @@ canvas#view {
   transition: height 0.05s linear;
 }
 .meter-ticks {
-  position: absolute; left: 26px; top: 0; bottom: 0; width: 40px;
-  font-size: 11px; font-weight: 600; color: rgba(255,220,180,0.9);
+  position: relative; width: 26px; height: min(260px, 42vh); flex-shrink: 0;
+  font-size: 8px; font-weight: 600; color: rgba(255,220,180,0.95);
+  text-align: right;
 }
-.meter-ticks span { position: absolute; left: 0; white-space: nowrap; }
+.meter-ticks span { position: absolute; right: 0; left: auto; white-space: nowrap; }
 .meter-ticks .max { top: 2%; }
 .meter-ticks .crack { top: 33%; }
 .meter-label {
-  margin-top: 6px; font-size: 9px; letter-spacing: 0.12em; font-weight: 700;
-  color: rgba(255,255,255,0.65);
+  margin-top: 4px;
+  font-size: 7px; letter-spacing: 0.06em; font-weight: 700;
+  color: rgba(255,255,255,0.65); white-space: nowrap; text-align: right;
+  width: 100%; max-width: 48px;
 }
 
 #btnRotate {
@@ -154,13 +162,20 @@ canvas#view {
 </header>
 
 <div id="pressureMeter" aria-hidden="true">
-  <div class="meter-tube"><div class="meter-fill" id="meterFill"></div></div>
-  <div class="meter-ticks"><span class="max">MAX</span><span class="crack">CRACK</span></div>
+  <div class="meter-row">
+    <div class="meter-ticks"><span class="max">MAX</span><span class="crack">CRACK</span></div>
+    <div class="meter-tube"><div class="meter-fill" id="meterFill"></div></div>
+  </div>
   <div class="meter-label">PRESSURE</div>
 </div>
 
 <button type="button" id="btnRotate" aria-label="Rotate view 90 degrees">
-  <svg viewBox="0 0 24 24"><path d="M4 4v6h6"/><path d="M20 20v-6h-6"/><path d="M5 19A9 9 0 0019 5l2 2"/><path d="M5 5l2 2"/></svg>
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+    <path d="M4 12a8 8 0 0 1 13.8-5.7"/>
+    <polyline points="15,3 15,7 11,7"/>
+    <path d="M20 12a8 8 0 0 1-13.8 5.7"/>
+    <polyline points="9,21 9,17 13,17"/>
+  </svg>
 </button>
 
 <p id="hintPill">Drag to aim. Hold. Release to erupt.</p>
