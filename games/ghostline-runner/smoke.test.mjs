@@ -60,6 +60,100 @@ export async function run({ page, url, assert }) {
   await page.waitForFunction(() => window.__GHOSTLINE_RUNNER__.getState().assetsReady, { timeout: 15_000 });
   await page.waitForTimeout(200);
 
+  const liftSprite = await page.evaluate(async () => {
+    const img = new Image();
+    img.src = 'assets/lift.png';
+    await img.decode();
+    const canvas = document.createElement('canvas');
+    canvas.width = img.width;
+    canvas.height = img.height;
+    const ctx = canvas.getContext('2d');
+    ctx.drawImage(img, 0, 0);
+    const { data, width, height } = ctx.getImageData(0, 0, canvas.width, canvas.height);
+    const opaque = (x, y) => data[(y * width + x) * 4 + 3] > 32;
+    const seen = new Uint8Array(width * height);
+    const components = [];
+    for (let y = 0; y < height; y++) {
+      for (let x = 0; x < width; x++) {
+        const i = y * width + x;
+        if (seen[i] || !opaque(x, y)) continue;
+        let count = 0;
+        const stack = [i];
+        seen[i] = 1;
+        while (stack.length) {
+          const cur = stack.pop();
+          count++;
+          const cx = cur % width;
+          const cy = (cur / width) | 0;
+          for (const [nx, ny] of [
+            [cx - 1, cy],
+            [cx + 1, cy],
+            [cx, cy - 1],
+            [cx, cy + 1],
+          ]) {
+            if (nx < 0 || ny < 0 || nx >= width || ny >= height) continue;
+            const ni = ny * width + nx;
+            if (seen[ni] || !opaque(nx, ny)) continue;
+            seen[ni] = 1;
+            stack.push(ni);
+          }
+        }
+        components.push(count);
+      }
+    }
+    components.sort((a, b) => b - a);
+    const main = components[0] || 0;
+    const stray = components.slice(1).reduce((s, n) => s + n, 0);
+    let minX = width;
+    let maxX = 0;
+    for (let y = 0; y < height; y++) {
+      for (let x = 0; x < width; x++) {
+        if (!opaque(x, y)) continue;
+        if (x < minX) minX = x;
+        if (x > maxX) maxX = x;
+      }
+    }
+    const mid = (minX + maxX) / 2;
+    let left = 0;
+    let right = 0;
+    let frameLeft = 0;
+    let frameRight = 0;
+    for (let y = 0; y < height; y++) {
+      for (let x = minX; x <= maxX; x++) {
+        if (!opaque(x, y)) continue;
+        const o = (y * width + x) * 4;
+        const r = data[o];
+        const g = data[o + 1];
+        const b = data[o + 2];
+        const frame =
+          (Math.abs(r - g) < 28 && Math.abs(g - b) < 36 && r > 25 && r < 160) ||
+          (r < 22 && g < 32 && b < 50);
+        if (x < mid) {
+          left++;
+          if (frame) frameLeft++;
+        } else {
+          right++;
+          if (frame) frameRight++;
+        }
+      }
+    }
+    return { width, height, components: components.length, main, stray, left, right, frameLeft, frameRight };
+  });
+  assert.ok(liftSprite.main > 1000, `lift doorway opaque pixels (${liftSprite.main})`);
+  assert.equal(liftSprite.stray, 0, `lift stray fragments (${liftSprite.stray} px in ${liftSprite.components} components)`);
+  const halfMin = Math.min(liftSprite.left, liftSprite.right);
+  const halfMax = Math.max(liftSprite.left, liftSprite.right);
+  assert.ok(
+    liftSprite.left > 0 && liftSprite.right > 0 && halfMin / halfMax >= 0.72,
+    `lift missing a half (left ${liftSprite.left}, right ${liftSprite.right})`,
+  );
+  const frameMin = Math.min(liftSprite.frameLeft, liftSprite.frameRight);
+  const frameMax = Math.max(liftSprite.frameLeft, liftSprite.frameRight);
+  assert.ok(
+    liftSprite.frameLeft > 0 && liftSprite.frameRight > 0 && frameMin / frameMax >= 0.72,
+    `lift frame missing a half (left ${liftSprite.frameLeft}, right ${liftSprite.frameRight})`,
+  );
+
   await tapRect(page, await page.locator('#btn-play').boundingBox());
   await page.waitForTimeout(350);
   await page.locator('#controls').waitFor({ state: 'visible', timeout: 6000 });

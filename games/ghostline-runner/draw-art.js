@@ -319,7 +319,12 @@ export function drawRecorderProp(ctx, r) {
 
 export function drawLiftDoor(ctx, lift, platY) {
   if (!art?.lift) return;
-  ctx.drawImage(art.lift, lift.x, lift.y, lift.w, lift.h);
+  const img = art.lift;
+  const drawH = 156;
+  const drawW = drawH * (img.width / img.height);
+  const x = lift.x + (lift.w - drawW) / 2;
+  const y = platY - drawH;
+  ctx.drawImage(img, x, y, drawW, drawH);
 }
 
 let bulletVariant = 0;
