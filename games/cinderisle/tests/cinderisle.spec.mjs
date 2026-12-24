@@ -253,6 +253,32 @@ async function main() {
   assert(st.eruptions >= 1, 'eruption after release');
   console.log('✓ Aim, hold, erupt');
 
+  const holdGrow = await page.evaluate(() => {
+    window.CINDERISLE.sim.resetRun();
+    const sim = window.CINDERISLE.sim;
+    const lay = window.CINDERISLE.layout();
+    const before = sim.publicState().landPct;
+    sim.startAim(Math.PI * 0.35);
+    for (let i = 0; i < 40; i++) sim.tick(0.05, lay);
+    const pressureAtRelease = sim.state.pressure;
+    sim.releaseAim(false);
+    const after = sim.publicState().landPct;
+    return {
+      before,
+      after,
+      delta: after - before,
+      basalt: sim.publicState().basaltSegments,
+      pressureAtRelease,
+      eruptions: sim.state.eruptions,
+    };
+  });
+  assert(holdGrow.eruptions >= 1, 'hold-release eruption');
+  assert(holdGrow.delta > 0.8, `hold grow land ${holdGrow.before}->${holdGrow.after} (+${holdGrow.delta})`);
+  assert(holdGrow.basalt > 0, `basalt segments ${holdGrow.basalt}`);
+  console.log(
+    `✓ Hold-to-charge builds basalt (${holdGrow.pressureAtRelease.toFixed(1)}% pressure, +${holdGrow.delta.toFixed(2)}% land)`
+  );
+
   await layoutOverlapCheck(page, '390x844');
   await labelInViewportCheck(page, '390x844-labels-2');
   console.log('✓ Layout non-overlap 390x844');

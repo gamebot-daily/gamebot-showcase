@@ -454,9 +454,11 @@ export function createRenderer(canvas) {
 
   function isBasalt(sim, angle, dist, coast) {
     const idx = sim.segIndex(angle);
-    if (sim.state.coastThin[idx] <= 0 && sim.coastAt(angle) <= sim.BASE_RADIUS + 1.5) return false;
-    if (sim.state.coastThin[idx] > 0 && dist > coast - 46) return true;
-    if (sim.coastAt(angle) > sim.BASE_RADIUS + 2 && dist > sim.BASE_RADIUS - 6) return true;
+    const basaltAmt = sim.state.coastBasalt[idx];
+    if (basaltAmt > 1.0) {
+      return dist > coast - 54 || dist > sim.BASE_RADIUS - 12;
+    }
+    if (sim.state.coastThin[idx] > 0 && basaltAmt > 1.0 && dist > coast - 46) return true;
     return false;
   }
 
@@ -521,7 +523,13 @@ export function createRenderer(canvas) {
   function coastSignature(sim) {
     let s = `${sim.state.ridges.length}|`;
     for (let i = 0; i < sim.SEGMENTS; i += 2) {
-      s += sim.state.coast[i].toFixed(1) + ',' + sim.state.coastThin[i] + ';';
+      s +=
+        sim.state.coast[i].toFixed(1) +
+        ',' +
+        sim.state.coastThin[i] +
+        ',' +
+        sim.state.coastBasalt[i].toFixed(1) +
+        ';';
     }
     return s;
   }
@@ -571,11 +579,12 @@ export function createRenderer(canvas) {
       ch.geometry?.dispose?.();
     }
     for (let s = 0; s < SEGS; s += 2) {
-      if (sim.state.coastThin[s] <= 0 && sim.state.coast[s] <= sim.BASE_RADIUS + 1.5) continue;
+      if (sim.state.coastBasalt[s] <= 1.0 && sim.state.coastThin[s] <= 0) continue;
       const ang = (s / SEGS) * TAU;
       const coast = coastRadius(sim, ang);
-        const plate = new THREE.Mesh(new THREE.DodecahedronGeometry(7.2 + (s % 3), 0), s % 4 ? basaltMatA : basaltMatB);
-      const rad = Math.max(sim.BASE_RADIUS * 0.92, coast - 10);
+      const plate = new THREE.Mesh(new THREE.DodecahedronGeometry(7.2 + (s % 3), 0), s % 4 ? basaltMatA : basaltMatB);
+      const basaltPush = Math.max(sim.state.coastBasalt[s], sim.state.coast[s] - sim.BASE_RADIUS);
+      const rad = Math.max(sim.BASE_RADIUS * 0.9, coast - 8 - basaltPush * 0.15);
       plate.position.set(Math.cos(ang) * rad, terrainHeight(sim, Math.cos(ang) * rad, Math.sin(ang) * rad) + 1.4, Math.sin(ang) * rad);
       plate.rotation.set(s * 0.3, ang, 0.4);
       plate.castShadow = true;
@@ -698,11 +707,17 @@ export function createRenderer(canvas) {
     }
   }
 
-  function updateAim(sim) {
+  function updateAim(sim, time) {
     const on = sim.state.aiming;
     arrow.visible = on;
-    const reach = on ? sim.flowReach(sim.state.pressure) * (0.55 + sim.state.pressure / 220) : 0;
-    const beadScale = 0.82 + sim.state.pressure / 220;
+    const flowR = on ? sim.flowReach(sim.state.pressure) : 0;
+    const coastR = on ? sim.coastAt(sim.state.aimAngle) : 0;
+    const reach = on ? Math.min(flowR, coastR + 18) : 0;
+    const atCoast = on && flowR >= coastR - 4;
+    const pulse = atCoast ? 1 + Math.sin(time * 7) * 0.14 : 1;
+    if (atCoast) beadMat.color.setRGB(1, 0.78 + Math.sin(time * 7) * 0.1, 0.22);
+    else beadMat.color.setHex(0xffc43a);
+    const beadScale = (0.82 + sim.state.pressure / 220) * pulse;
     for (let i = 0; i < beads.length; i++) {
       const bead = beads[i];
       if (!on) {
@@ -725,7 +740,7 @@ export function createRenderer(canvas) {
       arrow.position.set(x, y, z);
       arrow.lookAt(x + Math.cos(sim.state.aimAngle), y, z + Math.sin(sim.state.aimAngle));
       arrow.rotateX(Math.PI / 2);
-      arrow.scale.setScalar(0.9 + sim.state.pressure / 180);
+      arrow.scale.setScalar((0.9 + sim.state.pressure / 180) * pulse);
     }
   }
 
@@ -851,7 +866,7 @@ export function createRenderer(canvas) {
     updateRidges(sim);
     updateLava(sim);
     updateSteam(sim);
-    updateAim(sim);
+    updateAim(sim, time);
     const crackMid = updateCrack(sim);
     placeCamera(layout);
     calderaLight.intensity = 3.1 + Math.sin(time * 3.2) * 0.45;
@@ -912,7 +927,9 @@ export function createRenderer(canvas) {
   function sampleAimLinePixels(layout, rotation, sim) {
     if (!sim?.state?.aiming) return 0;
     grabPixels();
-    const reach = sim.flowReach(sim.state.pressure) * (0.55 + sim.state.pressure / 220);
+    const flowR = sim.flowReach(sim.state.pressure);
+    const coastR = sim.coastAt(sim.state.aimAngle);
+    const reach = Math.min(flowR, coastR + 18);
     let hits = 0;
     for (let i = 0; i < beads.length; i++) {
       const t = (i + 1) / (beads.length + 1);

@@ -30,6 +30,7 @@ export function createSim() {
     ],
     coast: new Float32Array(SEGMENTS),
     coastThin: new Uint8Array(SEGMENTS),
+    coastBasalt: new Float32Array(SEGMENTS),
     ridges: [],
     flows: [],
     steams: [],
@@ -60,10 +61,9 @@ export function createSim() {
   }
 
   function flowReach(p) {
-    if (p < 30) return 70;
-    if (p < 65) return 120;
-    if (p < 90) return 180;
-    return 220;
+    if (p < 25) return 75 + (p / 25) * 45;
+    if (p < 65) return 155 + ((p - 25) / 40) * 35;
+    return 195 + ((Math.min(100, p) - 65) / 35) * 50;
   }
 
   function flowWidth(p) {
@@ -105,25 +105,28 @@ export function createSim() {
     }
   }
 
-  function addLandAt(angle, amount, thin) {
+  function addLandAt(angle, _amount, thin) {
+    const amount = thin ? 26 : 18;
     const spread = thin ? 2 : 4;
     const i0 = segIndex(angle);
     for (let d = -spread; d <= spread; d++) {
       const i = (i0 + d + SEGMENTS) % SEGMENTS;
       const falloff = 1 - Math.abs(d) / (spread + 1);
-      state.coast[i] = Math.min(BASE_RADIUS * 1.35, state.coast[i] + amount * falloff);
-      if (thin) state.coastThin[i] = Math.min(3, state.coastThin[i] + 1);
+      const add = amount * falloff;
+      state.coast[i] = Math.min(BASE_RADIUS * 1.45, state.coast[i] + add);
+      state.coastBasalt[i] = Math.max(state.coastBasalt[i], add);
+      if (thin) state.coastThin[i] = Math.min(3, state.coastThin[i] + 2);
     }
     computeLandPct();
   }
 
   function erodeCoast(dt) {
-    const thinActive = state.coastThin.some((v) => v > 0);
     const floorR = BASE_RADIUS * 0.35;
     for (let i = 0; i < SEGMENTS; i++) {
-      const shrink = (state.coastThin[i] > 0 ? 0.42 : 0.2) * dt * (thinActive && state.coastThin[i] > 0 ? 1.15 : 1);
+      const shrink = (state.coastThin[i] > 0 ? 0.42 : 0.16) * dt;
       state.coast[i] = Math.max(floorR, state.coast[i] - shrink);
-      if (state.coastThin[i] > 0 && state.coast[i] <= BASE_RADIUS + 0.5) state.coastThin[i]--;
+      state.coastBasalt[i] = Math.max(0, state.coastBasalt[i] - shrink);
+      if (state.coastThin[i] > 0 && state.coastBasalt[i] <= 0.5) state.coastThin[i]--;
     }
     computeLandPct();
   }
@@ -160,7 +163,7 @@ export function createSim() {
       const coastR = coastAt(Math.atan2(wy, wx));
       if (distFromCenter >= coastR - 4) {
         hitSea = true;
-        addLandAt(Math.atan2(wy, wx), pressure >= 65 ? 2.5 : 1.2, pressure >= 65);
+        addLandAt(Math.atan2(wy, wx), 0, pressure >= 65);
         state.steams.push({ x: wx, y: wy, t: 0, life: 2 });
         break;
       }
@@ -169,7 +172,7 @@ export function createSim() {
       traveled += step;
     }
 
-    if (!hitSea && pressure < 30 && traveled >= length * 0.85) {
+    if (!hitSea && pressure < 25 && traveled >= length * 0.8) {
       state.ridges.push({ angle, width: 0.22, radius: traveled });
     }
 
@@ -249,7 +252,7 @@ export function createSim() {
       state.pressure = Math.min(100, state.pressure + PRESSURE_RATE * d);
     }
     if (state.aiming) {
-      state.pressure = Math.min(100, state.pressure + PRESSURE_RATE * d * 0.5);
+      state.pressure = Math.min(100, state.pressure + PRESSURE_RATE * d * 2.6);
     }
 
     if (state.pressure >= CRACK_AT && !state.crack) openCrack();
@@ -264,7 +267,7 @@ export function createSim() {
       state.pressure = 0;
     }
 
-    erodeCoast(d);
+    if (!state.aiming) erodeCoast(d);
 
     for (const f of state.flows) f.t += d;
     state.flows = state.flows.filter((f) => f.t < f.duration);
@@ -325,6 +328,7 @@ export function createSim() {
     });
     state.coast.fill(BASE_RADIUS);
     state.coastThin.fill(0);
+    state.coastBasalt.fill(0);
     state.ridges = [];
     state.flows = [];
     state.steams = [];
@@ -379,6 +383,7 @@ export function createSim() {
       flows: state.flows.length,
       ridgeCount: state.ridges.length,
       thinSegments: [...state.coastThin].filter((x) => x > 0).length,
+      basaltSegments: [...state.coastBasalt].filter((x) => x > 1.0).length,
     };
   }
 
