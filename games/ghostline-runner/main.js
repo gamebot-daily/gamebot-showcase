@@ -1,34 +1,30 @@
 /**
- * GHOSTLINE — Pad Run
- * Side-scroller built from keyed sprite pieces and the night-city plate.
+ * GHOSTLINE — Level 1 (vector canvas, flat cartoon style)
  */
 const LOGIC_W = 844;
 const LOGIC_PLAY_H = 316;
-const HERO_H = 136;
-const HERO_W = 52;
-const FOOT_SINK = 3;
-const HERO_FOOT_SINK = 1;
-// Packed frames share one canvas. Standing height is the idle head-to-feet span.
-const HERO_CANVAS_H = 380;
-const HERO_BODY_H = 307;
-const RUN_CYCLE = ['hero-run-0', 'hero-run-1', 'hero-run-2', 'hero-run-1'];
+const HERO_H = 105;
+const HERO_W = 48;
 const PLAT_H = 54;
 const FLOOR_Y = 256;
-const ENEMY_H = 96;
+const GROUND_LINE = FLOOR_Y;
 
 const GRAVITY = 1550;
 const RUN_ACCEL = 2400;
-const RUN_MAX = 320;
+const RUN_MAX = 300;
 const FRICTION = 1900;
 const JUMP_V = -580;
-const SPRING_V = -620;
-const BULLET_SPEED = 520;
+const BULLET_SPEED = 480;
+const RECORD_MAX = 3.2;
+const REWIND_HISTORY = 3.4;
+const REWIND_DURATION = 1.1;
+const REWIND_USES = 3;
+
 const HARNESS =
   new URLSearchParams(location.search).has('harness') ||
   localStorage.getItem('gr_harness') === '1';
 
 const $ = (sel) => document.querySelector(sel);
-
 const canvas = $('#game');
 const playfield = $('#playfield');
 const ctx = canvas.getContext('2d');
@@ -37,179 +33,81 @@ const controls = $('#controls');
 const overlay = $('#overlay');
 const heartsEl = $('#hearts');
 const timerEl = $('#timer');
-const collectEl = $('#collect-count');
 const objectiveEl = $('#objective-text');
 const storyLine = $('#story-line');
+const btnRec = $('#btn-rec');
 
-const ASSETS = {
-  'city-bg': 'assets/city-bg.jpg',
-  'hero-idle': 'assets/sprites/hero-idle.png',
-  'hero-idle-b': 'assets/sprites/hero-idle-b.png',
-  'hero-run-0': 'assets/sprites/hero-run-0.png',
-  'hero-run-1': 'assets/sprites/hero-run-1.png',
-  'hero-run-2': 'assets/sprites/hero-run-2.png',
-  'hero-takeoff': 'assets/sprites/hero-takeoff.png',
-  'hero-rise': 'assets/sprites/hero-rise.png',
-  'hero-fall': 'assets/sprites/hero-fall.png',
-  'hero-fire': 'assets/sprites/hero-fire.png',
-  enemy: 'assets/sprites/enemy.png',
-  platform: 'assets/sprites/platform.png',
-  saw: 'assets/sprites/saw.png',
-  spikes: 'assets/sprites/spikes.png',
-  spring: 'assets/sprites/spring.png',
-  'recorder-case': 'assets/sprites/recorder-case.png',
-  'collectible-hex': 'assets/sprites/collectible-hex.png',
-  'lift-door': 'assets/sprites/lift-door.png',
-};
+const assetsReady = true;
 
-const images = {};
-const heroBounds = {};
-let assetsReady = false;
-let heroIdleBodyH = HERO_BODY_H;
-
-function loadImage(key, src) {
-  return new Promise((resolve, reject) => {
-    const img = new Image();
-    img.onload = () => {
-      images[key] = img;
-      resolve();
-    };
-    img.onerror = () => reject(new Error(`Failed to load ${src}`));
-    img.src = src;
-  });
-}
-
-function measureSpriteBounds(img) {
-  const c = document.createElement('canvas');
-  c.width = img.width;
-  c.height = img.height;
-  const g = c.getContext('2d');
-  g.drawImage(img, 0, 0);
-  const data = g.getImageData(0, 0, c.width, c.height).data;
-  let top = c.height;
-  let foot = 0;
-  let left = c.width;
-  let right = 0;
-  for (let y = 0; y < c.height; y++) {
-    for (let x = 0; x < c.width; x++) {
-      if (data[(y * c.width + x) * 4 + 3] <= 20) continue;
-      if (y < top) top = y;
-      if (y > foot) foot = y;
-      if (x < left) left = x;
-      if (x > right) right = x;
-    }
-  }
-  return { top, foot, left, right, bodyH: Math.max(1, foot - top + 1) };
-}
-
-function heroDrawScale() {
-  return HERO_H / heroIdleBodyH;
-}
-
-async function loadAssets() {
-  await Promise.all(Object.entries(ASSETS).map(([k, v]) => loadImage(k, v)));
-  for (const key of Object.keys(ASSETS)) {
-    if (!key.startsWith('hero-')) continue;
-    heroBounds[key] = measureSpriteBounds(images[key]);
-  }
-  heroIdleBodyH = heroBounds['hero-idle']?.bodyH || HERO_BODY_H;
-  assetsReady = true;
-}
-
+/** @returns {{ plats, enemies, recorder, lift, switch, gate, killY, worldW, poses, jumpReach }} */
 function buildLevel() {
   const plats = [];
   const addPlat = (x, y, w) => plats.push({ x, y, w, h: PLAT_H });
-  const spikes = [];
-  const saws = [];
-  const springs = [];
-  const collectibles = [];
-  const enemies = [];
   const g = FLOOR_Y;
-  const step = 34;
 
-  addPlat(0, g, 620);
-  spikes.push({ x: 640, y: g - 28, w: 150, h: 36 });
-  addPlat(810, g, 460);
-  addPlat(1320, g - 78, 280);
-  saws.push({ x: 1480, y: g - 118, r: 26, baseY: g - 118, moveY: 22, t: 0 });
-  addPlat(1680, g, 420);
+  addPlat(0, g, 400);
+  addPlat(530, g, 380);
+  addPlat(980, g, 320);
+  addPlat(1380, g, 280);
+  addPlat(1720, g, 200);
+  addPlat(1980, g, 360);
+  addPlat(2420, g, 180);
+  addPlat(2680, g, 220);
+  addPlat(2980, g, 420);
+  addPlat(3480, g, 520);
 
-  enemies.push({
-    id: 'g1',
-    x: 572,
-    y: g - ENEMY_H,
-    w: 42,
-    h: ENEMY_H,
-    type: 'patrol',
-    minX: 558,
-    maxX: 604,
-    hp: 2,
-    vx: 70,
-    alive: true,
-  });
+  const enemies = [
+    {
+      id: 'g1',
+      x: 720,
+      y: g - 72,
+      w: 52,
+      h: 72,
+      minX: 680,
+      maxX: 860,
+      vx: 55,
+      hp: 2,
+      alive: true,
+    },
+  ];
 
-  addPlat(2220, g, 280);
-  addPlat(2560, g - step, 240);
-  addPlat(2860, g - step * 2, 240);
-  addPlat(3160, g - step * 3, 460);
-  saws.push({ x: 2760, y: g - step - 40, r: 24, baseY: g - step - 40, moveY: 18, t: 0.8 });
-  spikes.push({ x: 2280, y: g - 28, w: 140, h: 36 });
-
-  const topY = g - step * 3;
-  const recorder = { x: 3380, y: topY - 46, w: 52, h: 46, taken: false };
-
-  addPlat(3700, g - step * 2, 260);
-  addPlat(4020, g - step, 260);
-  addPlat(4340, g, 720);
-
-  enemies.push({
-    id: 'g2',
-    x: 4680,
-    y: g - ENEMY_H,
+  const floorSwitch = {
+    x: 1760,
+    y: g - 8,
     w: 44,
-    h: ENEMY_H,
-    type: 'shooter',
-    minX: 4480,
-    maxX: 4960,
-    hp: 3,
-    vx: 48,
-    shootCd: 0.6,
-    alive: true,
-  });
-  saws.push({ x: 5120, y: g - 70, r: 26, baseY: g - 70, moveY: 20, t: 1.4 });
+    h: 20,
+    pressed: false,
+  };
 
-  addPlat(5180, g, 380);
-  addPlat(5640, g - 72, 300);
-  addPlat(6040, g, 1680);
+  const gate = {
+    x: 1935,
+    y: g - 118,
+    w: 22,
+    h: 118,
+    baseY: g - 118,
+    openY: g - 200,
+    open: false,
+  };
 
-  collectibles.push(
-    { x: 280, y: g - 58, taken: false },
-    { x: 980, y: g - 58, taken: false },
-    { x: 1420, y: g - 140, taken: false },
-    { x: 2660, y: g - step - 58, taken: false },
-    { x: 3280, y: topY - 58, taken: false },
-    { x: 4560, y: g - 58, taken: false },
-    { x: 5760, y: g - 130, taken: false },
-  );
-
-  const lift = { x: 7240, y: g - 128, w: 108, h: 128 };
+  const recorder = { x: 3180, y: g - 44, w: 40, h: 36, taken: false };
+  const lift = { x: 3820, y: g - 120, w: 72, h: 120 };
 
   return {
     plats,
-    spikes,
-    saws,
-    springs,
-    collectibles,
     enemies,
+    floorSwitch,
+    gate,
     recorder,
     lift,
-    killY: LOGIC_PLAY_H + 80,
-    worldW: 7900,
+    killY: LOGIC_PLAY_H + 60,
+    worldW: 4100,
     poses: {
-      opening: { x: 210, platY: g, anim: 'idle' },
-      climb: { x: 2920, platY: g - step * 2, anim: 'idle' },
-      recorder: { x: 3288, platY: topY, anim: 'idle' },
-      lift: { x: 7088, platY: g, anim: 'idle' },
+      opening: { x: 120, platY: g, anim: 'idle' },
+      slowmo: { x: 200, platY: g, anim: 'fire', slowDemo: true },
+      ghost: { ghostDemo: true },
+      rewind: { rewindDemo: true },
+      recorder: { x: 3120, platY: g, anim: 'idle', hasRecorder: true },
+      lift: { x: 3760, platY: g, anim: 'idle', hasRecorder: true },
     },
   };
 }
@@ -218,25 +116,36 @@ const level = buildLevel();
 
 const state = {
   mode: 'title',
-  timeLeft: 120,
-  slowMeter: 1,
+  timeLeft: 60,
   slowHold: false,
   slowActive: false,
+  slowJustReleased: false,
   frozen: false,
   cameraX: 0,
-  collect: 0,
   player: null,
   bullets: [],
-  eBullets: [],
+  ghost: null,
+  ghostTape: [],
+  recHold: false,
+  recording: false,
+  recordT: 0,
   hitFlash: 0,
   invuln: 0,
   complete: false,
-  checkpoint: { x: 120, y: FLOOR_Y - HERO_H },
+  rewindsLeft: REWIND_USES,
+  rewinding: false,
+  rewindT: 0,
+  rewindFrom: null,
+  rewindTo: null,
+  rewindTrail: [],
+  history: [],
+  historyAcc: 0,
+  testGateForced: false,
 };
 
 function makePlayer() {
   return {
-    x: 140,
+    x: 100,
     y: FLOOR_Y - HERO_H,
     w: HERO_W,
     h: HERO_H,
@@ -248,16 +157,36 @@ function makePlayer() {
     animT: 0,
     runPhase: 0,
     airT: 0,
-    heroFrame: 'hero-idle',
+    heroFrame: 'idle',
     animFrame: 0,
     hearts: 3,
     hasRecorder: false,
     fireCd: 0,
+    firePose: 0,
     runIntent: 0,
     coyote: 0,
     jumpBuf: 0,
+    heroFootY: FLOOR_Y,
+    heroHeadY: FLOOR_Y - HERO_H,
+    heroStandH: HERO_H,
   };
 }
+
+function jumpReachPx() {
+  const airTime = (2 * Math.abs(JUMP_V)) / GRAVITY;
+  return RUN_MAX * airTime * 0.92;
+}
+
+function verifyGaps() {
+  const reach = jumpReachPx();
+  for (let i = 0; i < level.plats.length - 1; i++) {
+    const gap = level.plats[i + 1].x - (level.plats[i].x + level.plats[i].w);
+    if (gap > 0 && gap > reach - 24) {
+      console.warn(`Gap ${i} may be tight: ${gap}px (reach ~${reach.toFixed(0)}px)`);
+    }
+  }
+}
+verifyGaps();
 
 function resize() {
   const rect = playfield.getBoundingClientRect();
@@ -287,35 +216,54 @@ function updateHud() {
     heartsEl.appendChild(h);
   }
   timerEl.textContent = fmtTime(state.timeLeft);
-  collectEl.textContent = String(state.collect);
-  objectiveEl.textContent = state.player.hasRecorder ? 'Carry recorder to lift' : 'Find flight recorder';
+  if (state.recording) {
+    objectiveEl.textContent = 'Recording…';
+  } else if (state.rewinding) {
+    objectiveEl.textContent = 'Rewinding';
+  } else if (state.player.hasRecorder) {
+    objectiveEl.textContent = 'Carry recorder to lift';
+  } else {
+    objectiveEl.textContent = 'Find flight recorder';
+  }
+}
+
+function resetLevelEntities() {
+  level.recorder.taken = false;
+  level.floorSwitch.pressed = false;
+  level.gate.open = false;
+  level.enemies.forEach((e) => {
+    e.alive = true;
+    e.hp = 2;
+    e.x = 720;
+    e.y = FLOOR_Y - 72;
+  });
 }
 
 function startRun() {
   state.mode = 'play';
-  state.timeLeft = 120;
-  state.slowMeter = 1;
-  state.collect = 0;
+  state.timeLeft = 60;
   state.bullets = [];
-  state.eBullets = [];
   state.complete = false;
   state.frozen = false;
+  state.recording = false;
+  state.recordT = 0;
+  state.ghostTape = [];
+  state.ghost = null;
+  state.recHold = false;
+  state.rewindsLeft = REWIND_USES;
+  state.rewinding = false;
+  state.history = [];
+  state.historyAcc = 0;
+  state.rewindTrail = [];
+  state.testGateForced = false;
+  btnRec.classList.remove('active');
   state.player = makePlayer();
-  state.checkpoint = { x: state.player.x, y: state.player.y };
-  level.recorder.taken = false;
-  level.collectibles.forEach((c) => {
-    c.taken = false;
-  });
-  level.enemies.forEach((e) => {
-    e.alive = true;
-    e.hp = e.type === 'shooter' ? 3 : 2;
-    e.y = FLOOR_Y - e.h;
-  });
+  resetLevelEntities();
   overlay.hidden = true;
   hud.hidden = false;
   controls.hidden = false;
   storyLine.textContent =
-    'Lockdown sealed the spire. Carry the flight recorder to the cyan lift before the pads seal.';
+    'Rooftop relay across the sealed district. Find the flight recorder and reach the cyan lift before the line cuts you off.';
   updateHud();
 }
 
@@ -324,42 +272,74 @@ function rectsOverlap(a, b) {
 }
 
 function playerBox(p) {
-  return { x: p.x + 6, y: p.y + 8, w: p.w - 12, h: p.h - 10 };
+  return { x: p.x + 8, y: p.y + 10, w: p.w - 16, h: p.h - 14 };
 }
 
-function respawn() {
+function pushHistory() {
   const p = state.player;
-  p.x = state.checkpoint.x;
-  p.y = state.checkpoint.y;
-  p.vx = 0;
-  p.vy = 0;
-  state.invuln = 1.2;
-  state.hitFlash = 0.35;
+  if (!p || state.rewinding || state.frozen) return;
+  state.historyAcc += 0.016;
+  if (state.historyAcc < 0.05) return;
+  state.historyAcc = 0;
+  state.history.push({
+    x: p.x,
+    y: p.y,
+    vx: p.vx,
+    vy: p.vy,
+    hearts: p.hearts,
+  });
+  const maxLen = Math.ceil(REWIND_HISTORY / 0.05);
+  while (state.history.length > maxLen) state.history.shift();
+}
+
+function startRewind(reason) {
+  if (state.rewinding || !state.player || state.history.length < 4) return false;
+  if (state.rewindsLeft <= 0) return false;
+  state.rewindsLeft -= 1;
+  state.rewinding = true;
+  state.rewindT = 0;
+  state.rewindFrom = {
+    x: state.player.x,
+    y: state.player.y,
+    vx: state.player.vx,
+    vy: state.player.vy,
+  };
+  const target = state.history[Math.max(0, state.history.length - Math.floor(50))] || state.history[0];
+  state.rewindTo = { ...target };
+  state.rewindTrail = [{ x: state.player.x, y: state.player.y }];
+  state.invuln = REWIND_DURATION + 0.3;
+  state.player.vx = 0;
+  state.player.vy = 0;
+  updateHud();
+  return true;
+}
+
+function finishRewindOrHurt(reason) {
+  if (startRewind(reason)) return;
+  hurtPlayer();
 }
 
 function hurtPlayer() {
-  if (state.invuln > 0 || state.mode !== 'play' || state.frozen) return;
+  if (state.invuln > 0 || state.mode !== 'play' || state.frozen || state.rewinding) return;
   state.player.hearts -= 1;
   state.invuln = 1.4;
   state.hitFlash = 0.4;
   if (state.player.hearts <= 0) {
     state.mode = 'dead';
     overlay.hidden = false;
-    storyLine.textContent = 'Runner offline. The pads are almost sealed. Try again.';
+    storyLine.textContent = 'The ghostline went dark. Try the rooftops again.';
     $('#btn-play').textContent = 'RETRY';
     hud.hidden = true;
     controls.hidden = true;
   } else {
-    respawn();
+    const cp = state.history[Math.max(0, state.history.length - 20)] || { x: 100, y: FLOOR_Y - HERO_H };
+    state.player.x = cp.x;
+    state.player.y = cp.y;
+    state.player.vx = 0;
+    state.player.vy = 0;
+    state.player.onGround = true;
   }
   updateHud();
-}
-
-function setCheckpoint() {
-  const p = state.player;
-  if (p.onGround && p.y < level.killY - 40) {
-    state.checkpoint = { x: p.x, y: p.y };
-  }
 }
 
 function snapOnPlatform(x, platY) {
@@ -370,13 +350,67 @@ function snapOnPlatform(x, platY) {
   p.vx = 0;
   p.vy = 0;
   p.onGround = true;
+  p.heroFootY = platY;
+  p.heroHeadY = platY - p.h;
+}
+
+function switchPressedBy(entity) {
+  const sw = level.floorSwitch;
+  const feet = entity.y + entity.h;
+  const cx = entity.x + entity.w / 2;
+  return (
+    feet >= sw.y - 4 &&
+    feet <= sw.y + sw.h + 8 &&
+    cx >= sw.x - 8 &&
+    cx <= sw.x + sw.w + 8
+  );
+}
+
+function updateSwitchAndGate() {
+  const sw = level.floorSwitch;
+  let pressed = switchPressedBy(state.player);
+  if (state.ghost?.active) pressed = pressed || switchPressedBy(state.ghost);
+  sw.pressed = pressed;
+  level.gate.open = pressed || state.testGateForced;
 }
 
 function physics(dt) {
+  if (state.rewinding) {
+    state.rewindT += dt;
+    const u = Math.min(1, state.rewindT / REWIND_DURATION);
+    const ease = 1 - (1 - u) ** 2;
+    const p = state.player;
+    p.x = state.rewindFrom.x + (state.rewindTo.x - state.rewindFrom.x) * ease;
+    p.y = state.rewindFrom.y + (state.rewindTo.y - state.rewindFrom.y) * ease;
+    p.vx = 0;
+    p.vy = 0;
+    p.onGround = true;
+    p.anim = 'idle';
+    state.rewindTrail.push({ x: p.x + p.w / 2, y: p.y + p.h * 0.5 });
+    if (state.rewindTrail.length > 24) state.rewindTrail.shift();
+    if (u >= 1) {
+      state.rewinding = false;
+      p.x = state.rewindTo.x;
+      p.y = state.rewindTo.y;
+      state.rewindTrail = [];
+    }
+    return;
+  }
+
   const p = state.player;
-  const timeScale = state.slowActive ? 0.32 : 1;
-  const sdt = dt * timeScale * (HARNESS ? 1.12 : 1);
+  const timeScale = state.slowActive ? 0.28 : 1;
+  const sdt = dt * timeScale * (HARNESS ? 1.08 : 1);
   const wasGround = p.onGround;
+
+  if (state.slowJustReleased) {
+    for (const b of state.bullets) {
+      if (b.hanging) {
+        b.hanging = false;
+        b.vx = b.storedVx;
+      }
+    }
+    state.slowJustReleased = false;
+  }
 
   p.onGround = false;
   if (p.coyote > 0) p.coyote -= sdt;
@@ -407,7 +441,7 @@ function physics(dt) {
   for (const plat of level.plats) {
     if (p.x + p.w < plat.x || p.x > plat.x + plat.w) continue;
     const feet = p.y + p.h;
-    if (feet >= plat.y && feet <= plat.y + plat.h + 16 && p.vy >= 0) {
+    if (feet >= plat.y && feet <= plat.y + plat.h + 18 && p.vy >= 0) {
       p.y = plat.y - p.h;
       p.vy = 0;
       p.onGround = true;
@@ -415,48 +449,50 @@ function physics(dt) {
     }
   }
 
-  for (const spr of level.springs) {
-    const b = playerBox(p);
-    if (rectsOverlap(b, { x: spr.x, y: spr.y, w: spr.w, h: spr.h + 10 }) && p.vy >= 0) {
-      p.vy = SPRING_V;
-      p.onGround = false;
-      p.airT = 0;
+  const g = level.gate;
+  if (!level.gate.open) {
+    const block = { x: g.x - 4, y: g.y, w: g.w + 8, h: g.h + 20 };
+    const pb = playerBox(p);
+    if (rectsOverlap(pb, block) && p.vx > 0) {
+      p.x = block.x - p.w - 1;
+      p.vx = 0;
     }
   }
 
   if (p.y > level.killY) {
     p.vy = 0;
-    hurtPlayer();
+    if (!startRewind('fall')) {
+      hurtPlayer();
+      p.y = FLOOR_Y - p.h;
+      p.x = Math.max(80, p.x - 120);
+    }
   }
 
   p.x = Math.max(0, p.x);
 
   if (!p.onGround) {
-    p.anim = 'jump';
+    p.anim = p.vy < 0 ? 'jump' : 'fall';
     p.airT += sdt;
-  } else if (Math.abs(p.vx) > 36) {
+  } else if (Math.abs(p.vx) > 30) {
     p.anim = 'run';
     p.airT = 0;
-    const speed = Math.min(1, Math.abs(p.vx) / RUN_MAX);
-    p.runPhase += sdt * (8 + 4 * speed);
+    p.runPhase += sdt * 9;
   } else {
     p.anim = 'idle';
     p.airT = 0;
   }
+  if (p.firePose > 0) p.firePose -= sdt;
   p.animT += sdt;
-  const drawn = heroDrawFrame(p);
-  p.heroFrame = drawn.key;
-  p.animFrame = drawn.frame;
+  applyHeroFrame(p);
 
   if (p.fireCd > 0) p.fireCd -= sdt;
-  if (state.invuln > 0) state.invuln -= sdt;
+  if (state.invuln > 0) state.invuln -= dt;
 
   if (!level.recorder.taken) {
     const r = level.recorder;
     if (rectsOverlap(playerBox(p), r)) {
       level.recorder.taken = true;
       p.hasRecorder = true;
-      setCheckpoint();
       updateHud();
     }
   }
@@ -465,7 +501,8 @@ function physics(dt) {
     winLevel();
   }
 
-  setCheckpoint();
+  pushHistory();
+  updateSwitchAndGate();
 }
 
 function winLevel() {
@@ -476,16 +513,16 @@ function winLevel() {
   hud.hidden = true;
   controls.hidden = true;
   storyLine.textContent =
-    'Recorder secured. The lift carries you above the sealed pads. GHOSTLINE lives to run another night.';
+    'Recorder delivered. The lift hums awake — GHOSTLINE carries the truth above the sealed sky.';
   $('#btn-play').textContent = 'RUN AGAIN';
 }
 
 function updateEnemies(dt) {
-  const ts = (state.slowActive ? 0.32 : 1) * dt;
+  const ts = state.slowActive ? 0.28 : 1;
+  const step = dt * ts;
   for (const e of level.enemies) {
-    if (e.alive === false) continue;
-    e.bob = (e.bob || 0) + ts;
-    e.x += e.vx * ts;
+    if (!e.alive) continue;
+    e.x += e.vx * step;
     if (e.x < e.minX) {
       e.x = e.minX;
       e.vx = Math.abs(e.vx);
@@ -495,50 +532,29 @@ function updateEnemies(dt) {
       e.vx = -Math.abs(e.vx);
     }
     const pb = playerBox(state.player);
-    const eb = { x: e.x + 6, y: e.y + 8, w: e.w - 12, h: e.h - 12 };
-    if (state.invuln <= 0 && rectsOverlap(pb, eb)) hurtPlayer();
-
-    if (e.type === 'shooter') {
-      e.shootCd = (e.shootCd || 0) - ts;
-      const dx = state.player.x - e.x;
-      if (e.shootCd <= 0 && Math.abs(dx) < 380) {
-        e.shootCd = 1.5;
-        state.eBullets.push({
-          x: e.x + (dx > 0 ? e.w : 0),
-          y: e.y + e.h * 0.28,
-          vx: dx > 0 ? 240 : -240,
-          vy: 0,
-          life: 2,
-        });
-      }
+    const eb = { x: e.x + 6, y: e.y + 6, w: e.w - 12, h: e.h - 10 };
+    if (state.invuln <= 0 && !state.rewinding && rectsOverlap(pb, eb)) {
+      if (!startRewind('hit')) hurtPlayer();
     }
   }
 }
 
 function updateBullets(dt) {
-  const ts = (state.slowActive ? 0.32 : 1) * dt;
+  const ts = state.slowActive ? 0.28 : 1;
   for (const b of state.bullets) {
-    b.x += b.vx * ts;
+    if (b.hanging) continue;
+    b.x += b.vx * dt * (b.vx !== 0 ? 1 : 0);
     b.life -= dt;
   }
   state.bullets = state.bullets.filter(
-    (b) => b.life > 0 && b.x > state.cameraX - 40 && b.x < state.cameraX + LOGIC_W + 40,
+    (b) => b.life > 0 && b.x > state.cameraX - 60 && b.x < state.cameraX + LOGIC_W + 60,
   );
 
-  for (const b of state.eBullets) {
-    b.x += b.vx * ts;
-    b.life -= dt;
-    if (state.invuln <= 0 && rectsOverlap(playerBox(state.player), { x: b.x - 6, y: b.y - 6, w: 12, h: 12 })) {
-      hurtPlayer();
-      b.life = 0;
-    }
-  }
-  state.eBullets = state.eBullets.filter((b) => b.life > 0);
-
   for (const b of state.bullets) {
+    if (b.hanging) continue;
     for (const e of level.enemies) {
-      if (e.alive === false) continue;
-      if (rectsOverlap({ x: b.x - 4, y: b.y - 4, w: 8, h: 8 }, { x: e.x, y: e.y, w: e.w, h: e.h })) {
+      if (!e.alive) continue;
+      if (rectsOverlap({ x: b.x - 8, y: b.y - 6, w: 16, h: 12 }, { x: e.x, y: e.y, w: e.w, h: e.h })) {
         e.hp -= 1;
         b.life = 0;
         if (e.hp <= 0) e.alive = false;
@@ -547,53 +563,92 @@ function updateBullets(dt) {
   }
 }
 
-function updateHazards(dt) {
-  const ts = (state.slowActive ? 0.32 : 1) * dt;
-  const pb = playerBox(state.player);
-  for (const saw of level.saws) {
-    saw.t += ts;
-    saw.y = saw.baseY + Math.sin(saw.t * 2.2) * saw.moveY;
-  }
-  if (state.invuln <= 0) {
-    for (const s of level.spikes) {
-      if (rectsOverlap(pb, s)) hurtPlayer();
+function updateRecording(dt) {
+  const p = state.player;
+  if (state.recHold && !state.rewinding) {
+    if (!state.recording) {
+      state.recording = true;
+      state.recordT = 0;
+      state.ghostTape = [];
+      btnRec.classList.add('active');
     }
-    for (const saw of level.saws) {
-      const dx = pb.x + pb.w / 2 - saw.x;
-      const dy = pb.y + pb.h / 2 - saw.y;
-      if (dx * dx + dy * dy < (saw.r + 14) ** 2) hurtPlayer();
+    state.recordT += dt;
+    state.ghostTape.push({
+      t: state.recordT,
+      x: p.x,
+      y: p.y,
+      w: p.w,
+      h: p.h,
+      facing: p.facing,
+      anim: p.anim,
+      runPhase: p.runPhase,
+    });
+    if (state.recordT >= RECORD_MAX) {
+      state.recHold = false;
+      finishRecording();
     }
-  }
-
-  for (const c of level.collectibles) {
-    if (c.taken) continue;
-    if (rectsOverlap(pb, { x: c.x - 16, y: c.y - 18, w: 32, h: 36 })) {
-      c.taken = true;
-      state.collect += 1;
-      updateHud();
-    }
+  } else if (state.recording && !state.recHold) {
+    finishRecording();
   }
 }
 
+function finishRecording() {
+  state.recording = false;
+  btnRec.classList.remove('active');
+  if (state.ghostTape.length < 6) {
+    state.ghostTape = [];
+    state.ghost = null;
+    return;
+  }
+  const duration = state.ghostTape[state.ghostTape.length - 1].t;
+  state.ghost = { active: true, t: 0, duration, tape: state.ghostTape.slice() };
+  updateHud();
+}
+
+function updateGhost(dt) {
+  const g = state.ghost;
+  if (!g?.active) return;
+  g.t += dt;
+  if (g.t >= g.duration) {
+    g.t = 0;
+  }
+  const sample = sampleTape(g.tape, g.t);
+  if (sample) {
+    g.x = sample.x;
+    g.y = sample.y;
+    g.w = sample.w;
+    g.h = sample.h;
+    g.facing = sample.facing;
+    g.anim = sample.anim;
+    g.runPhase = sample.runPhase;
+  }
+}
+
+function sampleTape(tape, t) {
+  if (!tape?.length) return null;
+  for (let i = tape.length - 1; i >= 0; i--) {
+    if (tape[i].t <= t) return tape[i];
+  }
+  return tape[0];
+}
+
 function updateSlow(dt) {
-  if (state.slowHold && state.slowMeter > 0.02) {
-    state.slowActive = true;
-    state.slowMeter = Math.max(0, state.slowMeter - dt / 2.2);
-  } else {
-    state.slowActive = false;
-    if (!state.slowHold) state.slowMeter = Math.min(1, state.slowMeter + dt * 0.22);
+  const wasSlow = state.slowActive;
+  state.slowActive = state.slowHold;
+  if (wasSlow && !state.slowHold) {
+    state.slowJustReleased = true;
   }
 }
 
 function updateTimer(dt) {
-  if (state.frozen) return;
+  if (state.frozen || state.rewinding) return;
   const rate = state.slowActive ? 0.35 : 1;
   state.timeLeft -= dt * rate;
   if (state.timeLeft <= 0) {
     state.timeLeft = 0;
     state.mode = 'dead';
     overlay.hidden = false;
-    storyLine.textContent = 'Pads sealed. The lift locked before you arrived.';
+    storyLine.textContent = 'The line sealed. You ran out of time on the rooftops.';
     $('#btn-play').textContent = 'RETRY';
     hud.hidden = true;
     controls.hidden = true;
@@ -603,187 +658,391 @@ function updateTimer(dt) {
 
 function fireBullet() {
   const p = state.player;
-  if (!p || p.fireCd > 0 || state.mode !== 'play') return;
-  p.fireCd = 0.28;
+  if (!p || p.fireCd > 0 || state.mode !== 'play' || state.rewinding) return;
+  p.fireCd = 0.32;
+  p.firePose = 0.22;
+  const hanging = state.slowActive || state.slowHold;
   state.bullets.push({
-    x: p.x + (p.facing > 0 ? p.w - 4 : 0),
-    y: p.y + p.h * 0.38,
-    vx: BULLET_SPEED * p.facing,
+    x: p.x + (p.facing > 0 ? p.w - 4 : -8),
+    y: p.y + p.h * 0.42,
+    vx: hanging ? 0 : BULLET_SPEED * p.facing,
+    storedVx: BULLET_SPEED * p.facing,
     vy: 0,
-    life: 1.2,
+    life: 1.8,
+    hanging,
   });
 }
 
-function drawParallax(camX) {
-  const img = images['city-bg'];
-  if (!img) {
-    ctx.fillStyle = '#071428';
-    ctx.fillRect(0, 0, LOGIC_W, LOGIC_PLAY_H);
-    return;
+function applyHeroFrame(p) {
+  if (p.firePose > 0) p.heroFrame = 'fire';
+  else if (p.anim === 'jump') p.heroFrame = 'jump';
+  else if (p.anim === 'fall') p.heroFrame = 'fall';
+  else if (p.anim === 'run') {
+    p.heroFrame = `run-${Math.floor(p.runPhase) % 4}`;
+    p.animFrame = Math.floor(p.runPhase) % 4;
+  } else {
+    p.heroFrame = 'idle';
+    p.animFrame = 0;
   }
-  const scale = LOGIC_PLAY_H / img.height;
-  const tw = img.width * scale;
-  const off = -((camX * 0.12) % tw);
-  for (let x = off - tw; x < LOGIC_W + tw; x += tw) {
-    ctx.drawImage(img, x, 0, tw, LOGIC_PLAY_H);
+  p.heroFootY = p.y + p.h;
+  p.heroHeadY = p.y + 6;
+  p.heroStandH = p.h;
+}
+
+// ——— Drawing (vector, flat cartoon) ———
+
+function drawSky(camX) {
+  const grd = ctx.createLinearGradient(0, 0, 0, LOGIC_PLAY_H);
+  grd.addColorStop(0, '#1a2a44');
+  grd.addColorStop(1, '#243552');
+  ctx.fillStyle = grd;
+  ctx.fillRect(0, 0, LOGIC_W, LOGIC_PLAY_H);
+
+  ctx.fillStyle = 'rgba(180, 200, 220, 0.25)';
+  const moonX = LOGIC_W - 80 + camX * 0.02;
+  ctx.beginPath();
+  ctx.arc(moonX, 52, 36, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = 'rgba(140, 160, 180, 0.2)';
+  ctx.beginPath();
+  ctx.arc(moonX - 10, 46, 8, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.beginPath();
+  ctx.arc(moonX + 12, 58, 5, 0, Math.PI * 2);
+  ctx.fill();
+
+  for (let i = 0; i < 4; i++) {
+    const cx = ((i * 220 - camX * 0.08) % (LOGIC_W + 200)) - 100;
+    ctx.fillStyle = 'rgba(100, 130, 170, 0.35)';
+    ctx.beginPath();
+    ctx.ellipse(cx, 70 + (i % 2) * 12, 48, 14, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+}
+
+function drawCityscape(camX) {
+  const bases = [40, 120, 200, 320, 450, 580, 680, 760];
+  const heights = [90, 130, 100, 150, 110, 140, 95, 120];
+  ctx.fillStyle = '#152238';
+  for (let i = 0; i < bases.length; i++) {
+    const bx = bases[i] - (camX * 0.15) % 900;
+    const h = heights[i];
+    ctx.fillRect(bx, GROUND_LINE - h, 55 + (i % 3) * 20, h);
+  }
+  ctx.fillStyle = '#1c2d48';
+  for (let i = 0; i < 6; i++) {
+    const bx = 80 + i * 130 - (camX * 0.22) % 780;
+    const h = 70 + (i % 4) * 25;
+    ctx.fillRect(bx, GROUND_LINE - h - 20, 40, h);
   }
 }
 
 function drawPlatform(plat) {
-  const img = images.platform;
-  if (!img) return;
-  const scale = PLAT_H / img.height;
-  const capSrc = 108;
-  const capW = capSrc * scale;
   const y = plat.y;
-  if (plat.w <= capW * 2 + 12) {
-    const srcW = Math.min(img.width, plat.w / scale);
-    const sx = Math.max(0, (img.width - srcW) / 2);
-    ctx.drawImage(img, sx, 0, srcW, img.height, plat.x, y, plat.w, PLAT_H);
-    return;
-  }
-  ctx.drawImage(img, 0, 0, capSrc, img.height, plat.x, y, capW, PLAT_H);
-  ctx.drawImage(img, img.width - capSrc, 0, capSrc, img.height, plat.x + plat.w - capW, y, capW, PLAT_H);
-  const midSrcX = capSrc;
-  const midSrcW = img.width - capSrc * 2;
-  const midDestW = midSrcW * scale;
-  let x = plat.x + capW;
-  const end = plat.x + plat.w - capW;
-  while (x < end - 0.4) {
-    const dw = Math.min(midDestW, end - x);
-    const sw = dw / scale;
-    ctx.drawImage(img, midSrcX, 0, sw, img.height, x, y, dw + 0.4, PLAT_H);
-    x += dw;
+  ctx.fillStyle = '#2d3436';
+  ctx.fillRect(plat.x, y, plat.w, plat.h);
+  ctx.fillStyle = '#3d4548';
+  ctx.fillRect(plat.x, y, plat.w, 8);
+  ctx.strokeStyle = '#00d2ff';
+  ctx.lineWidth = 3;
+  ctx.shadowColor = '#00d2ff';
+  ctx.shadowBlur = 8;
+  ctx.beginPath();
+  ctx.moveTo(plat.x, y);
+  ctx.lineTo(plat.x + plat.w, y);
+  ctx.stroke();
+  ctx.shadowBlur = 0;
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(plat.x, y);
+  ctx.lineTo(plat.x, y + plat.h);
+  ctx.moveTo(plat.x + plat.w, y);
+  ctx.lineTo(plat.x + plat.w, y + plat.h);
+  ctx.stroke();
+}
+
+function drawSwitch(sw) {
+  const depressed = sw.pressed ? 6 : 0;
+  ctx.fillStyle = '#4a5568';
+  ctx.beginPath();
+  ctx.ellipse(sw.x + sw.w / 2, sw.y + sw.h / 2 + depressed, sw.w / 2, 10, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = sw.pressed ? '#00d2ff' : '#6b7280';
+  ctx.beginPath();
+  ctx.ellipse(sw.x + sw.w / 2, sw.y - depressed, sw.w / 2 - 4, 12, 0, 0, Math.PI * 2);
+  ctx.fill();
+}
+
+function drawGate(gate) {
+  const liftAmt = gate.open ? gate.openY - gate.baseY : 0;
+  const y = gate.baseY + liftAmt;
+  ctx.fillStyle = '#374151';
+  ctx.fillRect(gate.x, y, gate.w, gate.h + liftAmt * -0.3);
+  ctx.strokeStyle = '#00d2ff';
+  ctx.lineWidth = 3;
+  for (let i = 0; i < 3; i++) {
+    const bx = gate.x + 4 + i * 6;
+    ctx.strokeRect(bx, y + 8, 4, gate.h - 16);
   }
 }
 
-function drawSprite(key, x, y, w, h, flip) {
-  const img = images[key];
-  if (!img) return;
+function drawLift(lift) {
+  const { x, y, w, h } = lift;
+  ctx.fillStyle = '#2d3436';
+  ctx.fillRect(x, y, w, h);
+  ctx.strokeStyle = '#00d2ff';
+  ctx.lineWidth = 4;
+  ctx.shadowColor = '#00d2ff';
+  ctx.shadowBlur = 12;
+  ctx.strokeRect(x + 6, y + 6, w - 12, h - 12);
+  ctx.shadowBlur = 0;
+  const grd = ctx.createLinearGradient(x, y + h, x, y);
+  grd.addColorStop(0, 'rgba(0,210,255,0.5)');
+  grd.addColorStop(1, 'transparent');
+  ctx.fillStyle = grd;
+  ctx.fillRect(x + 10, y + 20, w - 20, h - 30);
+}
+
+function drawRecorder(r) {
+  if (r.taken) return;
+  ctx.fillStyle = '#ff7f50';
+  ctx.shadowColor = '#ff7f50';
+  ctx.shadowBlur = 10;
+  ctx.fillRect(r.x, r.y, r.w, r.h);
+  ctx.shadowBlur = 0;
+  ctx.strokeStyle = '#ffb08a';
+  ctx.lineWidth = 2;
+  ctx.strokeRect(r.x + 4, r.y + 6, r.w - 8, r.h - 12);
+  ctx.fillStyle = '#ffcc99';
+  ctx.fillRect(r.x + r.w / 2 - 6, r.y - 4, 12, 6);
+}
+
+function drawCourier(ent, opts = {}) {
+  const { x, y, w, h, facing, anim, runPhase, firePose, ghost } = opts;
+  const flip = facing < 0;
   ctx.save();
-  if (flip) {
-    ctx.translate(x + w, y);
-    ctx.scale(-1, 1);
-    ctx.drawImage(img, 0, 0, w, h);
-  } else {
-    ctx.drawImage(img, x, y, w, h);
+  if (ghost) {
+    ctx.globalAlpha = 0.45;
   }
+  const cx = x + w / 2;
+  const footY = y + h;
+  ctx.translate(cx, 0);
+  if (flip) ctx.scale(-1, 1);
+
+  const bodyW = w * 0.85;
+  const bodyH = h * 0.55;
+  const bodyY = footY - bodyH - 18;
+
+  ctx.fillStyle = ghost ? '#00d2ff' : '#3d4548';
+  ctx.strokeStyle = ghost ? '#aaf6ff' : '#1a1f24';
+  ctx.lineWidth = 2;
+  roundRect(-bodyW / 2, bodyY, bodyW, bodyH, 6);
+  ctx.fill();
+  ctx.stroke();
+
+  const legOff = anim === 'run' ? Math.sin((runPhase || 0) * Math.PI) * 8 : 0;
+  ctx.fillStyle = ghost ? '#00b8d4' : '#2d3436';
+  ctx.fillRect(-bodyW / 2 + 4, footY - 22, 12, 22 + (legOff > 0 ? legOff * 0.3 : 0));
+  ctx.fillRect(bodyW / 2 - 16, footY - 22, 12, 22 + (legOff < 0 ? -legOff * 0.3 : 0));
+
+  const helmY = bodyY - 28;
+  ctx.fillStyle = ghost ? '#00d2ff' : '#454f58';
+  ctx.beginPath();
+  ctx.roundRect(-w * 0.38, helmY, w * 0.76, 30, 8);
+  ctx.fill();
+  ctx.stroke();
+
+  ctx.fillStyle = '#00d2ff';
+  ctx.shadowColor = '#00d2ff';
+  ctx.shadowBlur = ghost ? 14 : 8;
+  ctx.fillRect(-w * 0.28, helmY + 10, w * 0.56, 8);
+  ctx.shadowBlur = 0;
+
+  if (firePose > 0) {
+    ctx.strokeStyle = '#5a6570';
+    ctx.lineWidth = 5;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(bodyW / 2 - 4, bodyY + 14);
+    ctx.lineTo(bodyW / 2 + 22, bodyY + 8);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(-bodyW / 2 + 4, bodyY + 14);
+    ctx.lineTo(-bodyW / 2 - 18, bodyY + 10);
+    ctx.stroke();
+  }
+
+  ctx.fillStyle = ghost ? 'rgba(0,210,255,0.6)' : '#00d2ff';
+  ctx.fillRect(-bodyW / 2 + 8, bodyY + 10, 8, 8);
+  ctx.fillRect(bodyW / 2 - 16, bodyY + 8, 8, 8);
+
+  if (opts.hasRecorder) {
+    ctx.fillStyle = '#ff7f50';
+    ctx.shadowColor = '#ff7f50';
+    ctx.shadowBlur = 8;
+    ctx.fillRect(bodyW / 2 + 2, bodyY + 18, 22, 16);
+    ctx.shadowBlur = 0;
+  }
+
   ctx.restore();
 }
 
-function heroDrawFrame(p) {
-  if (p.fireCd > 0.1) return { key: 'hero-fire', frame: 20 };
-  if (!p.onGround) {
-    if (p.vy < -40 && (p.airT || 0) < 0.12) return { key: 'hero-takeoff', frame: 10 };
-    if (p.vy < 0) return { key: 'hero-rise', frame: 11 };
-    return { key: 'hero-fall', frame: 12 };
-  }
-  if (p.anim === 'run' || Math.abs(p.vx) > 36) {
-    const idx = Math.floor(p.runPhase || 0) % RUN_CYCLE.length;
-    return { key: RUN_CYCLE[idx], frame: idx };
-  }
-  const breath = Math.floor((p.animT || 0) / 0.55) % 2;
-  return { key: breath ? 'hero-idle-b' : 'hero-idle', frame: 30 + breath };
+function roundRect(x, y, w, h, r) {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.arcTo(x + w, y, x + w, y + h, r);
+  ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r);
+  ctx.arcTo(x, y, x + w, y, r);
+  ctx.closePath();
 }
 
-function drawHero(p) {
-  const drawn = heroDrawFrame(p);
-  p.heroFrame = drawn.key;
-  p.animFrame = drawn.frame;
-  const key = drawn.key;
-  const img = images[key];
-  if (!img) return;
-  const scale = heroDrawScale();
-  const h = img.height * scale;
-  const w = img.width * scale;
-  const bounds = heroBounds[key] || { foot: img.height - 1, top: 0 };
-  const bob = p.onGround && p.anim === 'idle' ? Math.sin((p.animT || 0) * 3.4) * 1.3 : 0;
-  const x = p.x + p.w / 2 - w / 2;
-  // Plant each frame's lowest opaque pixel on the same foot line.
-  const y = p.y + p.h - (bounds.foot + 1) * scale + (p.onGround ? HERO_FOOT_SINK : 0) + bob;
-  p.heroHeadY = y + bounds.top * scale;
-  p.heroFootY = y + (bounds.foot + 1) * scale;
-  p.heroStandH = (bounds.foot - bounds.top + 1) * scale;
-  if (state.invuln > 0 && Math.sin(state.invuln * 40) > 0) ctx.globalAlpha = 0.55;
-  drawSprite(key, x, y, w, h, p.facing < 0);
+if (!ctx.roundRect) {
+  CanvasRenderingContext2D.prototype.roundRect = function (x, y, w, h, r) {
+    roundRect(x, y, w, h, r);
+  };
+}
+
+function drawGuard(e) {
+  if (!e.alive) return;
+  const { x, y, w, h } = e;
+  ctx.fillStyle = '#3d4548';
+  ctx.strokeStyle = '#1a1f24';
+  ctx.lineWidth = 2;
+  roundRect(x + 4, y + 12, w - 8, h - 20, 6);
+  ctx.fill();
+  ctx.stroke();
+  ctx.fillStyle = '#2d3436';
+  ctx.fillRect(x + 10, y + h - 18, 14, 18);
+  ctx.fillRect(x + w - 24, y + h - 18, 14, 18);
+  ctx.fillStyle = '#ff2233';
+  ctx.shadowColor = '#ff2233';
+  ctx.shadowBlur = 12;
+  ctx.beginPath();
+  ctx.arc(x + w / 2, y + h * 0.38, 14, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.shadowBlur = 0;
+}
+
+function drawBullets() {
+  for (const b of state.bullets) {
+    ctx.fillStyle = '#00d2ff';
+    ctx.shadowColor = '#00d2ff';
+    ctx.shadowBlur = b.hanging ? 14 : 6;
+    ctx.beginPath();
+  ctx.ellipse(b.x, b.y, 14, 7, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.shadowBlur = 0;
+}
+
+function drawRewindFx() {
+  if (!state.rewinding && state.rewindTrail.length < 2) return;
+  ctx.strokeStyle = 'rgba(255, 140, 50, 0.85)';
+  ctx.lineWidth = 4;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  for (let i = 0; i < state.rewindTrail.length; i++) {
+    const pt = state.rewindTrail[i];
+    const wx = pt.x - state.cameraX;
+    if (i === 0) ctx.moveTo(wx, pt.y);
+    else ctx.lineTo(wx, pt.y);
+  }
+  ctx.stroke();
+  for (let i = 0; i < state.rewindTrail.length; i += 3) {
+    const pt = state.rewindTrail[i];
+    ctx.globalAlpha = 0.35;
+    drawCourier(0, {
+      x: pt.x - state.cameraX - HERO_W / 2,
+      y: pt.y - HERO_H / 2,
+      w: HERO_W,
+      h: HERO_H,
+      facing: 1,
+      anim: 'idle',
+      ghost: false,
+    });
+    ctx.fillStyle = 'rgba(255, 140, 50, 0.4)';
+    ctx.globalAlpha = 0.5;
+  }
   ctx.globalAlpha = 1;
-  if (p.hasRecorder) {
-    const caseW = 26;
-    const caseH = 23;
-    const cx = p.facing > 0 ? p.x + p.w * 0.42 : p.x + p.w * 0.58 - caseW;
-    const cy = p.y + p.h * 0.46;
-    drawSprite('recorder-case', cx, cy, caseW, caseH, p.facing < 0);
+  if (state.rewinding) {
+    ctx.fillStyle = '#ff8c32';
+    ctx.fillRect(LOGIC_W / 2 - 18, 12, 36, 36);
+    ctx.fillStyle = '#fff';
+    ctx.font = 'bold 18px sans-serif';
+    ctx.fillText('⏪', LOGIC_W / 2 - 10, 36);
+  }
+}
+
+function drawGhostTrail() {
+  const g = state.ghost;
+  if (!g?.active) return;
+  ctx.fillStyle = 'rgba(0, 210, 255, 0.35)';
+  for (let i = 0; i < 8; i++) {
+    const t = Math.max(0, g.t - i * 0.08);
+    const s = sampleTape(g.tape, t);
+    if (!s) continue;
+    ctx.beginPath();
+    ctx.arc(s.x + s.w / 2 - state.cameraX, s.y + s.h / 2, 4, 0, Math.PI * 2);
+    ctx.fill();
   }
 }
 
 function render() {
-  if (!assetsReady) return;
   const p = state.player;
   const maxCam = Math.max(0, level.worldW - LOGIC_W);
   const camX =
     state.mode === 'play' || state.mode === 'win' || state.mode === 'dead'
-      ? Math.min(maxCam, Math.max(0, (p?.x || 0) - LOGIC_W * 0.28))
+      ? Math.min(maxCam, Math.max(0, (p?.x || 0) - LOGIC_W * 0.26))
       : 0;
   state.cameraX = camX;
 
   ctx.save();
   ctx.clearRect(0, 0, LOGIC_W, LOGIC_PLAY_H);
-  drawParallax(camX);
+  drawSky(camX);
+  drawCityscape(camX);
 
   ctx.save();
   ctx.translate(-camX, 0);
 
   for (const plat of level.plats) drawPlatform(plat);
+  drawSwitch(level.floorSwitch);
+  drawGate(level.gate);
+  drawRecorder(level.recorder);
+  drawLift(level.lift);
 
-  for (const spr of level.springs) {
-    drawSprite('spring', spr.x, spr.y, spr.w, spr.h, false);
-  }
-  for (const s of level.spikes) {
-    drawSprite('spikes', s.x, s.y, s.w, s.h, false);
-  }
-  for (const saw of level.saws) {
-    ctx.save();
-    ctx.translate(saw.x, saw.y);
-    ctx.rotate(saw.t * 7.2);
-    drawSprite('saw', -saw.r, -saw.r, saw.r * 2, saw.r * 2, false);
-    ctx.restore();
-  }
+  for (const e of level.enemies) drawGuard(e);
 
-  if (!level.recorder.taken) {
-    const r = level.recorder;
-    // Platform rim sits a few pixels below the walk line; sink the case onto that edge.
-    drawSprite('recorder-case', r.x, r.y + 6, r.w, r.h, false);
-  }
-
-  for (const c of level.collectibles) {
-    if (c.taken) continue;
-    drawSprite('collectible-hex', c.x - 14, c.y - 18, 28, 34, false);
+  drawGhostTrail();
+  if (state.ghost?.active) {
+    drawCourier(0, {
+      x: state.ghost.x,
+      y: state.ghost.y,
+      w: state.ghost.w,
+      h: state.ghost.h,
+      facing: state.ghost.facing,
+      anim: state.ghost.anim,
+      runPhase: state.ghost.runPhase,
+      ghost: true,
+    });
   }
 
-  const lift = level.lift;
-  drawSprite('lift-door', lift.x, lift.y, lift.w, lift.h, false);
-
-  for (const e of level.enemies) {
-    if (e.alive === false) continue;
-    const img = images.enemy;
-    const h = e.h;
-    const w = img ? (img.width / img.height) * h : e.w;
-    const x = e.x + e.w / 2 - w / 2;
-    // Source art faces left; flip when moving right.
-    const bob = Math.sin((e.bob || 0) * 3.6) * 2.2;
-    drawSprite('enemy', x, e.y + FOOT_SINK + bob, w, h, e.vx > 0);
+  if (p) {
+    drawCourier(0, {
+      x: p.x,
+      y: p.y,
+      w: p.w,
+      h: p.h,
+      facing: p.facing,
+      anim: p.anim,
+      runPhase: p.runPhase,
+      firePose: p.firePose,
+      hasRecorder: p.hasRecorder,
+    });
   }
 
-  if (p) drawHero(p);
-
-  ctx.fillStyle = '#00e8ff';
-  for (const b of state.bullets) ctx.fillRect(b.x, b.y, 12, 3);
-  ctx.fillStyle = '#ff4466';
-  for (const b of state.eBullets) {
-    ctx.beginPath();
-    ctx.arc(b.x, b.y, 4, 0, Math.PI * 2);
-    ctx.fill();
-  }
+  drawBullets();
+  drawRewindFx();
 
   ctx.restore();
 
@@ -793,7 +1052,7 @@ function render() {
     ctx.fillRect(0, 0, LOGIC_W, LOGIC_PLAY_H);
   }
   if (state.slowActive) {
-    ctx.fillStyle = 'rgba(0, 180, 220, 0.08)';
+    ctx.fillStyle = 'rgba(0, 180, 220, 0.1)';
     ctx.fillRect(0, 0, LOGIC_W, LOGIC_PLAY_H);
   }
 
@@ -805,16 +1064,13 @@ function loop(t) {
   const dt = Math.min(0.033, (t - last) / 1000 || 0);
   last = t;
   if (state.mode === 'play' && !state.frozen) {
+    updateRecording(dt);
+    updateGhost(dt);
+    updateSlow(dt);
     physics(dt);
     updateEnemies(dt);
     updateBullets(dt);
-    updateHazards(dt);
-    updateSlow(dt);
     updateTimer(dt);
-  } else if (state.mode === 'play' && state.frozen) {
-    for (const saw of level.saws) {
-      saw.y = saw.baseY + Math.sin(saw.t * 2.2) * saw.moveY;
-    }
   }
   render();
   requestAnimationFrame(loop);
@@ -828,9 +1084,8 @@ function bindInput() {
     if (!state.player) return;
     const rect = runPad.getBoundingClientRect();
     const rel = (clientX - rect.left) / rect.width;
-    const dead = 0.18;
-    if (rel < 0.5 - dead) state.player.runIntent = -1;
-    else if (rel > 0.5 + dead) state.player.runIntent = 1;
+    if (rel < 0.45) state.player.runIntent = -1;
+    else if (rel > 0.55) state.player.runIntent = 1;
     else state.player.runIntent = 0;
   };
 
@@ -907,6 +1162,19 @@ function bindInput() {
   slowBtn.addEventListener('mouseup', slowOff);
   slowBtn.addEventListener('mouseleave', slowOff);
 
+  const recOn = (e) => {
+    e.preventDefault();
+    state.recHold = true;
+  };
+  const recOff = () => {
+    state.recHold = false;
+  };
+  btnRec.addEventListener('touchstart', recOn, { passive: false });
+  btnRec.addEventListener('touchend', recOff);
+  btnRec.addEventListener('touchcancel', recOff);
+  btnRec.addEventListener('mousedown', recOn);
+  btnRec.addEventListener('mouseup', recOff);
+
   $('#btn-play').addEventListener('click', () => startRun());
 
   window.addEventListener('keydown', (e) => {
@@ -916,6 +1184,7 @@ function bindInput() {
     if (e.code === 'Space' || e.code === 'ArrowUp') state.player.jumpBuf = 0.16;
     if (e.code === 'KeyJ') fireBullet();
     if (e.code === 'KeyK') state.slowHold = true;
+    if (e.code === 'KeyR') state.recHold = true;
   });
   window.addEventListener('keyup', (e) => {
     if (!state.player) return;
@@ -923,6 +1192,7 @@ function bindInput() {
       state.player.runIntent = 0;
     }
     if (e.code === 'KeyK') state.slowHold = false;
+    if (e.code === 'KeyR') state.recHold = false;
   });
 }
 
@@ -930,10 +1200,10 @@ function heroRegionHash() {
   const p = state.player;
   if (!p || !canvas.width) return 0;
   const scale = canvas.width / LOGIC_W;
-  const x = Math.max(0, Math.floor((p.x + p.w / 2 - 78 - state.cameraX) * scale));
-  const y = Math.max(0, Math.floor((p.y - 12) * scale));
-  const w = Math.min(canvas.width - x, Math.ceil(156 * scale));
-  const h = Math.min(canvas.height - y, Math.ceil((p.h + 24) * scale));
+  const x = Math.max(0, Math.floor((p.x + p.w / 2 - 70 - state.cameraX) * scale));
+  const y = Math.max(0, Math.floor((p.y - 8) * scale));
+  const w = Math.min(canvas.width - x, Math.ceil(140 * scale));
+  const h = Math.min(canvas.height - y, Math.ceil((p.h + 20) * scale));
   if (w <= 0 || h <= 0) return 0;
   const data = ctx.getImageData(x, y, w, h).data;
   let hash = 2166136261;
@@ -955,6 +1225,8 @@ window.__GHOSTLINE_RUNNER__ = {
     complete: state.complete,
     slowActive: state.slowActive,
     bullets: state.bullets.length,
+    hangingBullets: state.bullets.filter((b) => b.hanging).length,
+    bulletPositions: state.bullets.map((b) => ({ x: b.x, hanging: b.hanging })),
     timeLeft: state.timeLeft,
     frozen: state.frozen,
     anim: state.player?.anim,
@@ -968,8 +1240,18 @@ window.__GHOSTLINE_RUNNER__ = {
     heroHeadY: state.player?.heroHeadY || 0,
     heroFootY: state.player?.heroFootY || 0,
     onGround: !!state.player?.onGround,
-    springs: level.springs.length,
+    springs: 0,
+    jumpReach: jumpReachPx(),
+    gateOpen: level.gate.open,
+    switchPressed: level.floorSwitch.pressed,
+    ghostActive: !!state.ghost?.active,
+    rewinding: state.rewinding,
+    rewindsLeft: state.rewindsLeft,
     plats: level.plats.map((plat) => ({ x: plat.x, y: plat.y, w: plat.w })),
+    gaps: level.plats.slice(0, -1).map((plat, i) => {
+      const next = level.plats[i + 1];
+      return next.x - (plat.x + plat.w);
+    }),
     assetsReady,
   }),
   harnessStart() {
@@ -977,12 +1259,17 @@ window.__GHOSTLINE_RUNNER__ = {
     state.frozen = false;
     state.invuln = 0;
     state.complete = false;
+    state.rewinding = false;
+    state.rewindsLeft = REWIND_USES;
+    state.history = [];
+    state.testGateForced = false;
     overlay.hidden = true;
     hud.hidden = false;
     controls.hidden = false;
     state.player = makePlayer();
-    state.checkpoint = { x: 120, y: FLOOR_Y - HERO_H };
-    level.recorder.taken = false;
+    resetLevelEntities();
+    state.bullets = [];
+    state.ghost = null;
     updateHud();
   },
   harnessFreeze(on = true) {
@@ -997,41 +1284,101 @@ window.__GHOSTLINE_RUNNER__ = {
     if (!state.player) return;
     state.mode = 'play';
     state.frozen = true;
+    state.rewinding = false;
     overlay.hidden = true;
     hud.hidden = false;
     controls.hidden = false;
     state.player.hearts = 3;
-    state.collect = 0;
-    state.timeLeft = 120;
+    state.timeLeft = 60;
     state.invuln = 99;
+    state.bullets = [];
+    state.ghost = null;
+    level.gate.open = false;
+    level.floorSwitch.pressed = false;
+    resetLevelEntities();
+
     const cfg = level.poses[pose] || level.poses.opening;
-    snapOnPlatform(cfg.x, cfg.platY);
-    state.player.anim = cfg.anim;
-    state.player.animT = 0;
-    state.player.runPhase = cfg.anim === 'run' ? 0 : 0;
-    state.player.airT = 0;
-    state.player.fireCd = 0;
-    state.player.facing = 1;
-    const drawn = heroDrawFrame(state.player);
-    state.player.heroFrame = drawn.key;
-    state.player.animFrame = drawn.frame;
-    drawHero(state.player);
-    level.recorder.taken = false;
-    state.player.hasRecorder = false;
-    if (pose === 'lift') {
-      level.recorder.taken = true;
-      state.player.hasRecorder = true;
+
+    if (cfg.slowDemo) {
+      state.frozen = true;
+      snapOnPlatform(cfg.x, cfg.platY);
+      state.player.facing = 1;
+      state.player.firePose = 0.5;
+      state.player.anim = 'fire';
+      state.slowActive = true;
+      state.slowHold = true;
+      const bx = cfg.x + 80;
+      state.bullets = [
+        { x: bx, y: cfg.platY - 60, vx: 0, storedVx: BULLET_SPEED, vy: 0, life: 9, hanging: true },
+        { x: bx + 50, y: cfg.platY - 58, vx: 0, storedVx: BULLET_SPEED, vy: 0, life: 9, hanging: true },
+        { x: bx + 100, y: cfg.platY - 56, vx: 0, storedVx: BULLET_SPEED, vy: 0, life: 9, hanging: true },
+      ];
+      level.enemies[0].x = 720;
+      level.enemies[0].alive = true;
+      return;
     }
+
+    if (cfg.ghostDemo) {
+      snapOnPlatform(2100, FLOOR_Y);
+      state.player.facing = 1;
+      state.player.anim = 'run';
+      level.floorSwitch.pressed = true;
+      level.gate.open = true;
+      state.ghost = {
+        active: true,
+        t: 0,
+        duration: 1,
+        x: level.floorSwitch.x - 20,
+        y: FLOOR_Y - HERO_H,
+        w: HERO_W,
+        h: HERO_H,
+        facing: 1,
+        anim: 'idle',
+        runPhase: 0,
+        tape: [],
+      };
+      objectiveEl.textContent = 'Ghost holds the switch';
+      return;
+    }
+
+    state.frozen = true;
+
+    if (cfg.rewindDemo) {
+      snapOnPlatform(600, FLOOR_Y);
+      state.rewinding = true;
+      state.rewindT = 0.4;
+      state.rewindFrom = { x: 650, y: FLOOR_Y + 40, vx: 0, vy: 0 };
+      state.rewindTo = { x: 580, y: FLOOR_Y - HERO_H, vx: 0, vy: 0 };
+      state.rewindTrail = [
+        { x: 640, y: FLOOR_Y - 20 },
+        { x: 620, y: FLOOR_Y - 50 },
+        { x: 600, y: FLOOR_Y - 70 },
+      ];
+      state.player.x = 620;
+      state.player.y = FLOOR_Y - 50;
+      return;
+    }
+
+    snapOnPlatform(cfg.x, cfg.platY);
+    state.player.anim = cfg.anim || 'idle';
+    state.player.facing = 1;
+    state.player.hasRecorder = !!cfg.hasRecorder;
+    level.recorder.taken = !!cfg.hasRecorder;
+    applyHeroFrame(state.player);
     updateHud();
   },
-  setPlayerPos(x, y) {
-    snapOnPlatform(x, y + (state.player?.h || HERO_H));
+  harnessClearEnemies() {
+    level.enemies.forEach((e) => {
+      e.x = -500;
+      e.alive = false;
+    });
   },
   harnessStand(x, platY) {
     if (!state.player) return;
     state.mode = 'play';
     state.frozen = false;
-    state.invuln = 0;
+    state.invuln = 2.5;
+    state.rewinding = false;
     overlay.hidden = true;
     hud.hidden = false;
     controls.hidden = false;
@@ -1039,29 +1386,68 @@ window.__GHOSTLINE_RUNNER__ = {
     state.player.vx = 0;
     state.player.runIntent = 0;
     snapOnPlatform(x, platY);
+    if (HARNESS && x >= 1680) {
+      state.testGateForced = true;
+      level.gate.open = true;
+    } else {
+      state.testGateForced = false;
+    }
   },
   harnessRunFrame(index) {
     if (!state.player) return;
     state.player.anim = 'run';
     state.player.runPhase = index;
     state.player.onGround = true;
-    const drawn = heroDrawFrame(state.player);
-    state.player.heroFrame = drawn.key;
-    state.player.animFrame = drawn.frame;
-    drawHero(state.player);
+    applyHeroFrame(state.player);
+  },
+  harnessTriggerFall() {
+    if (!state.player) return;
+    const p = state.player;
+    state.history = [];
+    for (let i = 0; i < 40; i++) {
+      state.history.push({
+        x: p.x - i * 4,
+        y: FLOOR_Y - HERO_H,
+        vx: 0,
+        vy: 0,
+        hearts: p.hearts,
+      });
+    }
+    p.y = level.killY + 10;
+    p.vy = 0;
+    state.frozen = false;
+    if (!startRewind('fall')) hurtPlayer();
+  },
+  harnessGhostOnSwitch() {
+    level.floorSwitch.pressed = true;
+    level.gate.open = true;
+    state.ghost = {
+      active: true,
+      x: level.floorSwitch.x - 14,
+      y: FLOOR_Y - HERO_H,
+      w: HERO_W,
+      h: HERO_H,
+      facing: 1,
+      anim: 'idle',
+    };
+  },
+  fireBullet,
+  harnessSlowFire(count = 3) {
+    state.slowHold = true;
+    state.slowActive = true;
+    if (state.player) state.player.fireCd = 0;
+    for (let i = 0; i < count; i++) {
+      if (state.player) state.player.fireCd = 0;
+      fireBullet();
+    }
   },
 };
 
-async function init() {
+function init() {
   resize();
   window.addEventListener('resize', resize);
   bindInput();
   state.player = makePlayer();
-  try {
-    await loadAssets();
-  } catch (e) {
-    console.error(e);
-  }
   requestAnimationFrame(loop);
 }
 
