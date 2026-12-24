@@ -199,7 +199,7 @@ export function drawCourier(ctx, footY, facing, opts = {}) {
   const filter = ghost
     ? 'brightness(1.15) sepia(1) hue-rotate(145deg) saturate(5)'
     : rewindTint
-      ? 'sepia(1) saturate(4) hue-rotate(-18deg) brightness(1.1)'
+      ? 'brightness(1.35) saturate(3.2) hue-rotate(-28deg)'
       : 'none';
 
   ctx.save();
@@ -209,11 +209,10 @@ export function drawCourier(ctx, footY, facing, opts = {}) {
   const dx = -w / 2;
   const dy = footY - h;
   drawImageTinted(ctx, art.hero, dx, dy, w, h, {
-    alpha: ghost ? 0.55 : rewindTint ? 0.42 : 1,
+    alpha: ghost ? 0.55 : rewindTint ? 0.62 : 1,
     filter,
     shadow: ghost ? { color: CYAN_GLOW, blur: 14 } : undefined,
   });
-
   if (hasRecorder && !ghost && art.recorder) {
     const rw = 34;
     const rh = (art.recorder.height / art.recorder.width) * rw;
@@ -237,26 +236,41 @@ export function drawGuardRobot(ctx, x, y, w, h) {
 }
 
 export function drawFloorSwitch(ctx, sw, platY) {
-  const cx = sw.x + sw.w / 2;
-  const baseY = platY;
-  const sunk = sw.pressed ? 5 : 0;
-  ctx.fillStyle = '#3d4548';
+  const { x, w, pressed } = sw;
+  const plateY = platY + 1;
+  ctx.fillStyle = '#1a2028';
   ctx.strokeStyle = OUTLINE;
   ctx.lineWidth = 1.5;
-  pathRoundRect(ctx, sw.x, baseY + 6, sw.w, 10, 4);
+  pathRoundRect(ctx, x - 3, plateY, w + 6, 16, 3);
   ctx.fill();
   ctx.stroke();
-  ctx.fillStyle = sw.pressed ? '#00a8c4' : '#6b7580';
-  ctx.strokeStyle = sw.pressed ? CYAN : '#4a5560';
-  ctx.beginPath();
-  ctx.ellipse(cx, baseY + 2 - sunk, sw.w / 2 - 4, 10, 0, 0, Math.PI * 2);
+
+  ctx.fillStyle = '#555f68';
+  pathRoundRect(ctx, x, plateY + 2, w, 12, 2);
   ctx.fill();
+  ctx.strokeStyle = '#2f363d';
   ctx.stroke();
-  if (sw.pressed) {
-    ctx.strokeStyle = CYAN;
+
+  const btnY = plateY + (pressed ? 7 : 3);
+  const btnH = pressed ? 5 : 9;
+  ctx.fillStyle = pressed ? '#343d44' : '#737e87';
+  pathRoundRect(ctx, x + 8, btnY, w - 16, btnH, 2);
+  ctx.fill();
+  ctx.strokeStyle = '#252c33';
+  ctx.stroke();
+
+  ctx.fillStyle = '#3d454d';
+  for (const bx of [x + 5, x + w - 8]) {
+    ctx.beginPath();
+    ctx.arc(bx, plateY + 8, 2.5, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  if (pressed) {
+    ctx.fillStyle = CYAN;
     ctx.shadowColor = CYAN_GLOW;
-    ctx.shadowBlur = 8;
-    ctx.stroke();
+    ctx.shadowBlur = 4;
+    ctx.fillRect(x + 12, plateY + 9, 5, 2);
+    ctx.fillRect(x + w - 17, plateY + 9, 5, 2);
     ctx.shadowBlur = 0;
   }
 }
@@ -306,8 +320,6 @@ export function drawRecorderProp(ctx, r) {
 export function drawLiftDoor(ctx, lift, platY) {
   if (!art?.lift) return;
   ctx.drawImage(art.lift, lift.x, lift.y, lift.w, lift.h);
-  ctx.fillStyle = '#2d3436';
-  ctx.fillRect(lift.x + 4, platY, lift.w - 8, 5);
 }
 
 let bulletVariant = 0;
@@ -353,7 +365,7 @@ export function drawRewindOverlay(ctx, logicW, trail, rewinding) {
     }
     ctx.stroke();
     ctx.shadowBlur = 0;
-    for (let i = 1; i < trail.length - 1; i++) {
+    for (let i = 1; i < trail.length - 1; i += 1) {
       const pt = trail[i];
       ctx.save();
       ctx.translate(pt.sx, 0);

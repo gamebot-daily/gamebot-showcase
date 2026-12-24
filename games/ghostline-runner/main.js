@@ -106,7 +106,7 @@ function buildLevel() {
   };
 
   const recorder = { x: 3180, y: g - 44, w: 40, h: 36, taken: false };
-  const lift = { x: 3788, y: g - 234, w: 188, h: 234 };
+  const lift = { x: 3802, y: g - 226, w: 168, h: 226 };
 
   return {
     plats,
@@ -1135,15 +1135,22 @@ window.__GHOSTLINE_RUNNER__ = {
 
     if (cfg.rewindDemo) {
       state.cameraOverride = 0;
-      snapOnPlatform(228, FLOOR_Y);
+      state.player.x = 372;
+      state.player.y = FLOOR_Y - HERO_H - 52;
+      state.player.vx = 0;
+      state.player.vy = 0;
+      state.player.onGround = false;
+      state.player.anim = 'fall';
+      state.player.facing = 1;
+      applyHeroFrame(state.player);
       state.rewinding = true;
       state.rewindTrailScreen = [
-        { sx: 252, sy: 212, footY: FLOOR_Y, air: false },
-        { sx: 278, sy: 220, footY: FLOOR_Y - 8, air: true },
-        { sx: 318, sy: 238, footY: FLOOR_Y - 36, air: true },
-        { sx: 358, sy: 258, footY: FLOOR_Y - 62, air: true },
-        { sx: 330, sy: 248, footY: FLOOR_Y - 48, air: true },
-        { sx: 292, sy: 226, footY: FLOOR_Y - 12, air: true },
+        { sx: 388, sy: 262, footY: FLOOR_Y - 54, air: true },
+        { sx: 352, sy: 242, footY: FLOOR_Y - 38, air: true },
+        { sx: 316, sy: 226, footY: FLOOR_Y - 22, air: true },
+        { sx: 278, sy: 214, footY: FLOOR_Y - 8, air: true },
+        { sx: 238, sy: 206, footY: FLOOR_Y, air: false },
+        { sx: 228, sy: 206, footY: FLOOR_Y, air: false },
       ];
       objectiveEl.textContent = 'Rewinding';
       return;
