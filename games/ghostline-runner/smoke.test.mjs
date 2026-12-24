@@ -43,6 +43,35 @@ async function runPadTouch(page, runPad, relX, type, touchId) {
   );
 }
 
+async function touchSession(page) {
+  return page.context().newCDPSession(page);
+}
+
+async function touchStart(cdp, points) {
+  await cdp.send('Input.dispatchTouchEvent', {
+    type: 'touchStart',
+    touchPoints: points.map((p) => ({ x: p.x, y: p.y, id: p.id })),
+  });
+}
+
+async function touchEnd(cdp, points) {
+  await cdp.send('Input.dispatchTouchEvent', {
+    type: 'touchEnd',
+    touchPoints: points.map((p) => ({ x: p.x, y: p.y, id: p.id })),
+  });
+}
+
+async function touchEndAll(cdp) {
+  await cdp.send('Input.dispatchTouchEvent', {
+    type: 'touchEnd',
+    touchPoints: [],
+  });
+}
+
+function centerOf(box) {
+  return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+}
+
 async function shotStage(page, name) {
   await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
   await page.locator('#stage').screenshot({
@@ -346,6 +375,234 @@ export async function run({ page, url, assert }) {
     new Set(stripFrames.map((s) => s.key)).size >= 2,
     `run anim frames (${stripFrames.map((s) => s.key).join(',')})`,
   );
+
+  const heroLegs = await page.evaluate(async () => {
+    const img = new Image();
+    img.src = 'assets/hero.png';
+    await img.decode();
+    const canvas = document.createElement('canvas');
+    canvas.width = img.width;
+    canvas.height = img.height;
+    const ctx = canvas.getContext('2d');
+    ctx.drawImage(img, 0, 0);
+    const { data, width, height } = ctx.getImageData(0, 0, canvas.width, canvas.height);
+    const opaque = (x, y) => data[(y * width + x) * 4 + 3] > 24;
+    let bottomPad = 0;
+    for (let y = height - 1; y >= 0; y--) {
+      let any = false;
+      for (let x = 0; x < width; x++) if (opaque(x, y)) any = true;
+      if (any) break;
+      bottomPad++;
+    }
+    const kneeY = Math.floor(height * 0.78);
+    const shinY = Math.floor(height * 0.88);
+    const bootY = height - 2;
+    const span = (y) => {
+      let min = width;
+      let max = -1;
+      let n = 0;
+      for (let x = 0; x < width; x++) {
+        if (!opaque(x, y)) continue;
+        n++;
+        if (x < min) min = x;
+        if (x > max) max = x;
+      }
+      return { n, min, max };
+    };
+    const knees = span(kneeY);
+    const shins = span(shinY);
+    const boots = span(bootY);
+    let gap = 0;
+    for (let x = knees.min; x <= knees.max; x++) if (!opaque(x, kneeY)) gap++;
+    return { width, height, bottomPad, knees, shins, boots, gap, sole: span(height - 1) };
+  });
+  assert.equal(heroLegs.bottomPad, 0, `hero sole pad (${heroLegs.bottomPad})`);
+  assert.ok(heroLegs.height >= 190, `hero full-body height (${heroLegs.height})`);
+  assert.ok(heroLegs.knees.n >= 28, `hero knees (${heroLegs.knees.n})`);
+  assert.ok(heroLegs.shins.n >= 28, `hero shins (${heroLegs.shins.n})`);
+  assert.ok(heroLegs.boots.n >= 24, `hero boots (${heroLegs.boots.n})`);
+  assert.ok(heroLegs.sole.n >= 16, `hero soles on last row (${heroLegs.sole.n})`);
+  assert.ok(heroLegs.gap >= 8, `hero legs separated at the knee (${heroLegs.gap})`);
+
+  await page.evaluate(() => {
+    window.__GHOSTLINE_RUNNER__.harnessStart();
+    window.__GHOSTLINE_RUNNER__.harnessClearEnemies();
+    window.__GHOSTLINE_RUNNER__.harnessStand(140, 256);
+    window.__GHOSTLINE_RUNNER__.harnessFreeze(true);
+  });
+  await page.waitForTimeout(80);
+  const planted = await page.evaluate(() => {
+    const st = window.__GHOSTLINE_RUNNER__.getState();
+    const canvas = document.getElementById('game');
+    const ctx = canvas.getContext('2d');
+    const scaleX = canvas.width / 844;
+    const scaleY = canvas.height / 316;
+    const footY = st.y + st.h;
+    const cx = st.x + 26 - st.cameraX;
+    const sample = (lx, ly) => {
+      const x = Math.max(0, Math.min(canvas.width - 1, Math.round(lx * scaleX)));
+      const y = Math.max(0, Math.min(canvas.height - 1, Math.round(ly * scaleY)));
+      const d = ctx.getImageData(x, y, 1, 1).data;
+      return { r: d[0], g: d[1], b: d[2] };
+    };
+    const skyish = (p) => p.b > p.r + 18 && p.b > 48 && p.r < 45;
+    let lowestBoot = -1;
+    let bootPixels = 0;
+    for (let ly = Math.floor(footY - 16); ly <= Math.floor(footY + 1); ly++) {
+      for (let lx = Math.floor(cx - 28); lx <= Math.floor(cx + 28); lx++) {
+        const p = sample(lx, ly);
+        if (skyish(p)) continue;
+        const boot = p.r < 80 && p.g < 90 && p.b < 110;
+        if (!boot) continue;
+        bootPixels++;
+        if (ly > lowestBoot) lowestBoot = ly;
+      }
+    }
+    const gap = footY - lowestBoot;
+    return { lowestBoot, bootPixels, gap, footY, cameraX: st.cameraX, x: st.x, y: st.y };
+  });
+  assert.ok(planted.bootPixels >= 8, `drawn boots visible (${planted.bootPixels})`);
+  assert.ok(planted.gap >= -1 && planted.gap <= 3, `boots stand on the platform (gap ${planted.gap}, foot ${planted.footY}, boot ${planted.lowestBoot})`);
+
+  const stripPixels = [];
+  await page.evaluate(() => {
+    window.__GHOSTLINE_RUNNER__.harnessStart();
+    window.__GHOSTLINE_RUNNER__.harnessClearEnemies();
+    window.__GHOSTLINE_RUNNER__.harnessStand(140, 256);
+  });
+  const runBox = await page.locator('#run-pad').boundingBox();
+  const cdp = await touchSession(page);
+  const runRight = { x: runBox.x + runBox.width * 0.85, y: runBox.y + runBox.height / 2, id: 1 };
+  await touchStart(cdp, [runRight]);
+  for (let i = 0; i < 6; i++) {
+    await page.waitForTimeout(90);
+    const sample = await page.evaluate(() => {
+      const st = window.__GHOSTLINE_RUNNER__.getState();
+      const canvas = document.getElementById('game');
+      const ctx = canvas.getContext('2d');
+      const scaleX = canvas.width / 844;
+      const scaleY = canvas.height / 316;
+      const footY = st.y + st.h;
+      const cx = st.x + 26 - st.cameraX;
+      const x0 = Math.round((cx - 40) * scaleX);
+      const y0 = Math.round((footY - 108) * scaleY);
+      const w = Math.round(80 * scaleX);
+      const h = Math.round(108 * scaleY);
+      const data = ctx.getImageData(Math.max(0, x0), Math.max(0, y0), w, h).data;
+      const leg = [];
+      const yLeg = Math.floor(h * 0.62);
+      for (let y = yLeg; y < h; y += 2) {
+        for (let x = 0; x < w; x += 2) {
+          const o = (y * w + x) * 4;
+          leg.push(data[o], data[o + 1], data[o + 2]);
+        }
+      }
+      return { frame: st.heroFrame, leg, x: st.x };
+    });
+    stripPixels.push(sample);
+  }
+  await touchEnd(cdp, [runRight]);
+  const frameKeys = new Set(stripPixels.map((s) => s.frame));
+  assert.ok(frameKeys.size >= 3, `run strip used distinct frames (${[...frameKeys].join(',')})`);
+  let changedPairs = 0;
+  for (let i = 1; i < stripPixels.length; i++) {
+    const a = stripPixels[i - 1].leg;
+    const b = stripPixels[i].leg;
+    const n = Math.min(a.length, b.length);
+    let diff = 0;
+    for (let k = 0; k < n; k++) diff += Math.abs(a[k] - b[k]);
+    if (diff / n > 6) changedPairs++;
+  }
+  assert.ok(changedPairs >= 3, `drawn hero legs changed across run frames (${changedPairs} pairs)`);
+
+  await page.evaluate(() => {
+    window.__GHOSTLINE_RUNNER__.harnessStart();
+    window.__GHOSTLINE_RUNNER__.harnessClearEnemies();
+    window.__GHOSTLINE_RUNNER__.harnessStand(150, 256);
+  });
+  const slowBox = await page.locator('#btn-slow').boundingBox();
+  const slowPt = { ...centerOf(slowBox), id: 2 };
+  const runHold = { x: runBox.x + runBox.width * 0.85, y: runBox.y + runBox.height / 2, id: 3 };
+  const x0 = await page.evaluate(() => window.__GHOSTLINE_RUNNER__.getState().x);
+  await touchStart(cdp, [runHold]);
+  await page.waitForTimeout(280);
+  const x1 = await page.evaluate(() => window.__GHOSTLINE_RUNNER__.getState().x);
+  await touchEnd(cdp, [runHold]);
+  const fastDx = x1 - x0;
+  await page.evaluate(() => {
+    window.__GHOSTLINE_RUNNER__.harnessStand(150, 256);
+  });
+  await touchStart(cdp, [runHold]);
+  await touchStart(cdp, [slowPt]);
+  await page.waitForFunction(() => window.__GHOSTLINE_RUNNER__.getState().slowActive, { timeout: 2000 });
+  const slowX0 = await page.evaluate(() => window.__GHOSTLINE_RUNNER__.getState().x);
+  const t0 = await page.evaluate(() => window.__GHOSTLINE_RUNNER__.getState().timeLeft);
+  await page.waitForTimeout(280);
+  const slowState = await page.evaluate(() => window.__GHOSTLINE_RUNNER__.getState());
+  await touchEnd(cdp, [slowPt]);
+  await touchEnd(cdp, [runHold]);
+  const slowDx = slowState.x - slowX0;
+  assert.ok(slowState.slowActive, 'slow stays active while the slow button is touched');
+  assert.ok(fastDx > 20, `run pad moved the hero (${fastDx})`);
+  assert.ok(slowDx < fastDx * 0.55, `world slows under a held slow touch (${slowDx} vs ${fastDx})`);
+  assert.ok(t0 - slowState.timeLeft < 0.2, `slow touch drains the timer slowly (${t0 - slowState.timeLeft})`);
+
+  await page.evaluate(() => {
+    window.__GHOSTLINE_RUNNER__.harnessStart();
+    window.__GHOSTLINE_RUNNER__.harnessClearEnemies();
+    window.__GHOSTLINE_RUNNER__.harnessStand(160, 256);
+  });
+  const fireBox = await page.locator('#btn-fire').boundingBox();
+  await page.touchscreen.tap(fireBox.x + fireBox.width / 2, fireBox.y + fireBox.height / 2);
+  await page.waitForTimeout(70);
+  const flying = await page.evaluate(() => window.__GHOSTLINE_RUNNER__.getState().bulletPositions[0]);
+  assert.ok(flying && !flying.hanging, 'shot is in flight before slow');
+  await touchStart(cdp, [slowPt]);
+  await page.waitForFunction(() => window.__GHOSTLINE_RUNNER__.getState().slowActive, { timeout: 2000 });
+  await page.waitForTimeout(40);
+  const hung0 = await page.evaluate(() => window.__GHOSTLINE_RUNNER__.getState().bulletPositions[0]);
+  await page.waitForTimeout(260);
+  const hung1 = await page.evaluate(() => window.__GHOSTLINE_RUNNER__.getState().bulletPositions[0]);
+  assert.ok(hung0 && hung1, 'in-flight shot still present while slow is held');
+  assert.ok(hung1.hanging || Math.abs(hung1.vx) < 30, 'in-flight shot hangs while slow is held');
+  assert.ok(Math.abs(hung1.x - hung0.x) < 8, `in-flight shot nearly stops (${hung0.x} -> ${hung1.x})`);
+  await touchEnd(cdp, [slowPt]);
+  await page.waitForTimeout(180);
+  const resumed = await page.evaluate(() => window.__GHOSTLINE_RUNNER__.getState().bulletPositions[0]);
+  assert.ok(resumed && resumed.x > hung1.x + 24, `shot flies on after slow release (${hung1.x} -> ${resumed?.x})`);
+
+  await page.evaluate(() => {
+    window.__GHOSTLINE_RUNNER__.harnessStart();
+    window.__GHOSTLINE_RUNNER__.harnessClearEnemies();
+    window.__GHOSTLINE_RUNNER__.harnessStand(160, 256);
+  });
+  await touchStart(cdp, [slowPt]);
+  await page.waitForFunction(() => window.__GHOSTLINE_RUNNER__.getState().slowActive, { timeout: 2000 });
+  const firePt = { ...centerOf(fireBox), id: 4 };
+  try {
+    await touchStart(cdp, [slowPt, firePt]);
+    await touchEnd(cdp, [firePt]);
+  } catch (err) {
+    throw new Error(`slow+fire touch failed: ${err.message}`);
+  }
+  await page.waitForTimeout(180);
+  const heldShot = await page.evaluate(() => window.__GHOSTLINE_RUNNER__.getState().bulletPositions[0]);
+  assert.ok(heldShot?.hanging, 'shot fired during slow hangs');
+  const heldX = heldShot.x;
+  try {
+    await touchEnd(cdp, [slowPt]);
+  } catch (err) {
+    throw new Error(`slow release touch failed: ${err.message}`);
+  }
+  await page.waitForFunction(() => !window.__GHOSTLINE_RUNNER__.getState().slowActive, { timeout: 2000 });
+  await page.waitForTimeout(220);
+  const released = await page.evaluate(() => window.__GHOSTLINE_RUNNER__.getState());
+  const releasedShot = released.bulletPositions[0];
+  assert.ok(
+    releasedShot && releasedShot.x > heldX + 24,
+    `shot fired during slow flies after release (slow ${released.slowActive}, ${heldX} -> ${releasedShot?.x}, hanging ${releasedShot?.hanging})`,
+  );
+  await cdp.detach();
 
   const copy = await page.evaluate(() => document.body.innerText);
   assert.ok(/JUMP/.test(copy) && /FIRE/.test(copy) && /SLOW/.test(copy) && /REC/.test(copy), 'control labels');

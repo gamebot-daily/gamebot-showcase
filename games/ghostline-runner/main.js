@@ -404,6 +404,7 @@ function physics(dt) {
       x: p.x + p.w / 2,
       y: p.y + p.h * 0.45,
       footY: p.y + p.h,
+      heroFrame: p.heroFrame || 'idle',
     });
     if (state.rewindTrail.length > 24) state.rewindTrail.shift();
     if (u >= 1) {
@@ -557,12 +558,25 @@ function updateEnemies(dt) {
   }
 }
 
-function updateBullets(dt) {
-  const ts = state.slowActive ? 0.28 : 1;
+function hangInFlightBullets() {
   for (const b of state.bullets) {
     if (b.hanging) continue;
-    b.x += b.vx * dt * (b.vx !== 0 ? 1 : 0);
-    b.life -= dt;
+    if (b.vx) b.storedVx = b.vx;
+    b.hanging = true;
+    b.vx = 0;
+  }
+}
+
+function updateBullets(dt) {
+  const ts = state.slowActive ? 0.04 : 1;
+  if (state.slowActive) hangInFlightBullets();
+  for (const b of state.bullets) {
+    if (b.hanging || state.slowActive) {
+      b.life -= dt * 0.2;
+      continue;
+    }
+    b.x += b.vx * dt * ts;
+    b.life -= dt * ts;
   }
   state.bullets = state.bullets.filter(
     (b) => b.life > 0 && b.x > state.cameraX - 60 && b.x < state.cameraX + LOGIC_W + 60,
@@ -600,6 +614,7 @@ function updateRecording(dt) {
       facing: p.facing,
       anim: p.anim,
       runPhase: p.runPhase,
+      heroFrame: p.heroFrame,
     });
     if (state.recordT >= RECORD_MAX) {
       state.recHold = false;
@@ -639,6 +654,7 @@ function updateGhost(dt) {
     g.facing = sample.facing;
     g.anim = sample.anim;
     g.runPhase = sample.runPhase;
+    g.heroFrame = sample.heroFrame;
   }
 }
 
@@ -653,6 +669,7 @@ function sampleTape(tape, t) {
 function updateSlow(dt) {
   const wasSlow = state.slowActive;
   state.slowActive = state.slowHold;
+  if (!wasSlow && state.slowActive) hangInFlightBullets();
   if (wasSlow && !state.slowHold) {
     state.slowJustReleased = true;
   }
@@ -700,7 +717,7 @@ function applyHeroFrame(p) {
     p.heroFrame = `run-${Math.floor(p.runPhase) % 4}`;
     p.animFrame = Math.floor(p.runPhase) % 4;
   } else {
-    p.heroFrame = 'idle';
+    p.heroFrame = Math.floor(p.animT * 1.6) % 2 === 0 ? 'idle' : 'idle-b';
     p.animFrame = 0;
   }
   p.heroFootY = p.y + p.h;
@@ -715,6 +732,7 @@ function drawCharacterWorld(entity, opts = {}) {
   ctx.translate(cx, 0);
   drawCourier(ctx, footY, opts.facing ?? entity.facing ?? 1, {
     anim: opts.anim ?? entity.anim ?? 'idle',
+    heroFrame: opts.heroFrame ?? entity.heroFrame ?? 'idle',
     runPhase: entity.runPhase ?? 0,
     firePose: opts.firePose ?? entity.firePose ?? 0,
     hasRecorder: opts.hasRecorder ?? entity.hasRecorder ?? false,
@@ -730,6 +748,7 @@ function buildRewindTrailScreen(camX) {
     sx: pt.x - camX,
     sy: pt.y,
     footY: pt.footY ?? pt.y + HERO_H * 0.5,
+    heroFrame: pt.heroFrame || 'idle',
   }));
 }
 
@@ -801,8 +820,11 @@ function render() {
     ctx.fillRect(0, 0, LOGIC_W, LOGIC_PLAY_H);
   }
   if (state.slowActive) {
-    ctx.fillStyle = 'rgba(0, 180, 220, 0.1)';
+    ctx.fillStyle = 'rgba(0, 190, 255, 0.28)';
     ctx.fillRect(0, 0, LOGIC_W, LOGIC_PLAY_H);
+    ctx.fillStyle = 'rgba(210, 248, 255, 0.95)';
+    ctx.font = 'bold 20px sans-serif';
+    ctx.fillText('SLOW', 18, 36);
   }
 
   ctx.restore();
@@ -976,7 +998,8 @@ window.__GHOSTLINE_RUNNER__ = {
     slowActive: state.slowActive,
     bullets: state.bullets.length,
     hangingBullets: state.bullets.filter((b) => b.hanging).length,
-    bulletPositions: state.bullets.map((b) => ({ x: b.x, hanging: b.hanging })),
+    bulletPositions: state.bullets.map((b) => ({ x: b.x, vx: b.vx, hanging: b.hanging })),
+    timeScale: state.slowActive ? 0.28 : 1,
     timeLeft: state.timeLeft,
     frozen: state.frozen,
     anim: state.player?.anim,
@@ -1145,12 +1168,12 @@ window.__GHOSTLINE_RUNNER__ = {
       applyHeroFrame(state.player);
       state.rewinding = true;
       state.rewindTrailScreen = [
-        { sx: 388, sy: 262, footY: FLOOR_Y - 54, air: true },
-        { sx: 352, sy: 242, footY: FLOOR_Y - 38, air: true },
-        { sx: 316, sy: 226, footY: FLOOR_Y - 22, air: true },
-        { sx: 278, sy: 214, footY: FLOOR_Y - 8, air: true },
-        { sx: 238, sy: 206, footY: FLOOR_Y, air: false },
-        { sx: 228, sy: 206, footY: FLOOR_Y, air: false },
+        { sx: 388, sy: 262, footY: FLOOR_Y - 54, air: true, heroFrame: 'fall' },
+        { sx: 352, sy: 242, footY: FLOOR_Y - 38, air: true, heroFrame: 'fall' },
+        { sx: 316, sy: 226, footY: FLOOR_Y - 22, air: true, heroFrame: 'jump' },
+        { sx: 278, sy: 214, footY: FLOOR_Y - 8, air: true, heroFrame: 'jump' },
+        { sx: 238, sy: 206, footY: FLOOR_Y, air: false, heroFrame: 'run-2' },
+        { sx: 228, sy: 206, footY: FLOOR_Y, air: false, heroFrame: 'idle' },
       ];
       objectiveEl.textContent = 'Rewinding';
       return;

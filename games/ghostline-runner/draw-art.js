@@ -11,6 +11,18 @@ export function setArtAssets(assets) {
   art = assets;
 }
 
+const HERO_FRAME_FILES = {
+  idle: 'assets/hero-idle.png',
+  'idle-b': 'assets/hero-idle-b.png',
+  'run-0': 'assets/hero-run-0.png',
+  'run-1': 'assets/hero-run-1.png',
+  'run-2': 'assets/hero-run-2.png',
+  'run-3': 'assets/hero-run-3.png',
+  jump: 'assets/hero-jump.png',
+  fall: 'assets/hero-fall.png',
+  fire: 'assets/hero-fire.png',
+};
+
 export function loadArtAssets() {
   const files = {
     hero: 'assets/hero.png',
@@ -26,13 +38,28 @@ export function loadArtAssets() {
       img.onerror = () => reject(new Error(`Failed to load ${src}`));
       img.src = src;
     });
+  const frameKeys = Object.keys(HERO_FRAME_FILES);
   return Promise.all([
     loadOne(files.hero),
     loadOne(files.guard),
     loadOne(files.recorder),
     loadOne(files.lift),
     Promise.all(files.shots.map(loadOne)),
-  ]).then(([hero, guard, recorder, lift, shots]) => ({ hero, guard, recorder, lift, shots }));
+    Promise.all(frameKeys.map((key) => loadOne(HERO_FRAME_FILES[key]))),
+  ]).then(([hero, guard, recorder, lift, shots, frameImgs]) => {
+    const heroFrames = {};
+    frameKeys.forEach((key, i) => {
+      heroFrames[key] = frameImgs[i];
+    });
+    return { hero, heroFrames, guard, recorder, lift, shots };
+  });
+}
+
+function heroImageForFrame(heroFrame) {
+  const frames = art?.heroFrames;
+  if (frames && heroFrame && frames[heroFrame]) return frames[heroFrame];
+  if (frames?.idle) return frames.idle;
+  return art?.hero;
 }
 
 export function pathRoundRect(ctx, x, y, w, h, r) {
@@ -177,24 +204,22 @@ export function drawCourier(ctx, footY, facing, opts = {}) {
     hasRecorder = false,
     anim = 'idle',
     runPhase = 0,
+    heroFrame = 'idle',
     rewindTint = false,
   } = opts;
 
-  if (!art?.hero) return;
+  const sprite = heroImageForFrame(heroFrame);
+  if (!sprite) return;
 
   const dir = facing < 0 ? -1 : 1;
-  const scale = HERO_DRAW_H / art.hero.height;
-  const w = art.hero.width * scale;
+  const scale = HERO_DRAW_H / sprite.height;
+  const w = sprite.width * scale;
   const h = HERO_DRAW_H;
 
   let bob = 0;
   let rot = 0;
-  if (anim === 'run') {
-    bob = Math.sin(runPhase * Math.PI * 2) * 3;
-    rot = Math.sin(runPhase * Math.PI * 2) * 0.06;
-  } else if (anim === 'jump') rot = -0.12;
-  else if (anim === 'fall') rot = 0.14;
-  if (firePose > 0) rot += 0.08 * firePose;
+  if (anim === 'idle' && heroFrame === 'idle-b') bob = 1;
+  if (firePose > 0 && heroFrame !== 'fire') rot += 0.04 * firePose;
 
   const filter = ghost
     ? 'brightness(1.15) sepia(1) hue-rotate(145deg) saturate(5)'
@@ -208,7 +233,7 @@ export function drawCourier(ctx, footY, facing, opts = {}) {
   ctx.rotate(rot);
   const dx = -w / 2;
   const dy = footY - h;
-  drawImageTinted(ctx, art.hero, dx, dy, w, h, {
+  drawImageTinted(ctx, sprite, dx, dy, w, h, {
     alpha: ghost ? 0.55 : rewindTint ? 0.62 : 1,
     filter,
     shadow: ghost ? { color: CYAN_GLOW, blur: 14 } : undefined,
@@ -374,7 +399,11 @@ export function drawRewindOverlay(ctx, logicW, trail, rewinding) {
       const pt = trail[i];
       ctx.save();
       ctx.translate(pt.sx, 0);
-      drawCourier(ctx, pt.footY, 1, { anim: pt.air ? 'fall' : 'idle', rewindTint: true });
+      drawCourier(ctx, pt.footY, 1, {
+        anim: pt.air ? 'fall' : 'idle',
+        heroFrame: pt.heroFrame || (pt.air ? 'fall' : 'idle'),
+        rewindTint: true,
+      });
       ctx.restore();
     }
   }
