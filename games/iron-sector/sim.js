@@ -1,0 +1,821 @@
+/** IRON SECTOR — 2D tactical sector simulation (world units) */
+export const WORLD = { w: 400, h: 580 };
+
+const COVER_DR = 0.3;
+const SNAP_DIST = 42;
+const SOLDIER_SPREAD = 6;
+
+function dist(x1, y1, x2, y2) {
+  const dx = x2 - x1;
+  const dy = y2 - y1;
+  return Math.hypot(dx, dy);
+}
+
+function clamp(v, a, b) {
+  return Math.max(a, Math.min(b, v));
+}
+
+/** Static map cover segments */
+export function createMap() {
+  return {
+    ridge: { y: 300, x0: 70, x1: 330, thick: 14 },
+    ruins: [
+      { x: 155, y: 335, w: 35, h: 28 },
+      { x: 210, y: 328, w: 40, h: 32 },
+      { x: 175, y: 365, w: 50, h: 22 },
+    ],
+    woods: { x: 285, y: 120, w: 58, h: 420 },
+    hq: { x: 200, y: 498, r: 22 },
+    extractY: 430,
+    mainRoad: [
+      { x: 95, y: 510 },
+      { x: 88, y: 400 },
+      { x: 92, y: 300 },
+      { x: 100, y: 180 },
+    ],
+    backRoad: [
+      { x: 55, y: 510 },
+      { x: 48, y: 380 },
+      { x: 42, y: 260 },
+      { x: 50, y: 140 },
+    ],
+    eastHighway: [
+      { x: 358, y: 40 },
+      { x: 358, y: 520 },
+    ],
+    hub: { x: 200, y: 75, r: 28, hp: 70, maxHp: 70 },
+  };
+}
+
+function soldierOffsets(n, along, perp, span) {
+  const out = [];
+  for (let i = 0; i < n; i++) {
+    const t = n === 1 ? 0 : (i / (n - 1) - 0.5) * span;
+    out.push({ ox: along * t, oy: perp * t * 0.3 });
+  }
+  return out;
+}
+
+function makeSquad(cfg) {
+  const soldiers = [];
+  for (let i = 0; i < cfg.count; i++) {
+    soldiers.push({
+      hp: 1,
+      ammo: cfg.ammoMax,
+      ammoMax: cfg.ammoMax,
+      suppression: 0,
+      reloadT: 0,
+    });
+  }
+  return {
+    ...cfg,
+    soldiers,
+    x: cfg.x,
+    y: cfg.y,
+    tx: cfg.x,
+    ty: cfg.y,
+    moving: false,
+    cover: false,
+    pinned: false,
+    dead: false,
+    fireCd: 0,
+    facing: -Math.PI / 2,
+    label: cfg.label,
+  };
+}
+
+export function createSim() {
+  const map = createMap();
+  let timeScale = 1;
+  let elapsed = 0;
+  let phase = 'destroy'; // destroy | extract
+  let endState = null; // win | lose
+  let commandsIssued = 0;
+  let trucksAmbushed = 0;
+  let muteAudio = false;
+
+  let mode = 'MOVE';
+  let roadRoute = 'MAIN';
+  let trenchCharges = 3;
+  const trenches = [];
+  const ghosts = [];
+  const flashes = [];
+  const tracers = [];
+  const explosions = [];
+  const strikes = [];
+
+  let friendlyTruckT = 4;
+  let enemyTruckT = 6;
+  let enemySupplyDeniedT = 0;
+  const trucks = [];
+
+  const hub = { ...map.hub };
+
+  const friendly = [
+    makeSquad({
+      id: 's1',
+      label: '1st',
+      count: 5,
+      x: 165,
+      y: 468,
+      speed: 48,
+      vision: 130,
+      range: 95,
+      ammoMax: 120,
+      fireRate: 0.35,
+    }),
+    makeSquad({
+      id: 's2',
+      label: '2nd',
+      count: 5,
+      x: 235,
+      y: 468,
+      speed: 52,
+      vision: 125,
+      range: 92,
+      ammoMax: 110,
+      fireRate: 0.32,
+    }),
+    makeSquad({
+      id: 'recon',
+      label: 'Recon',
+      count: 3,
+      x: 200,
+      y: 485,
+      speed: 68,
+      vision: 175,
+      range: 88,
+      ammoMax: 90,
+      fireRate: 0.28,
+      recon: true,
+    }),
+  ];
+
+  const enemy = [
+    makeSquad({
+      id: 'e1',
+      label: 'E-Alpha',
+      count: 5,
+      x: 190,
+      y: 255,
+      speed: 40,
+      vision: 110,
+      range: 90,
+      ammoMax: 100,
+      fireRate: 0.38,
+      enemy: true,
+    }),
+    makeSquad({
+      id: 'e2',
+      label: 'E-Bravo',
+      count: 5,
+      x: 250,
+      y: 245,
+      speed: 40,
+      vision: 110,
+      range: 90,
+      ammoMax: 100,
+      fireRate: 0.38,
+      enemy: true,
+    }),
+    makeSquad({
+      id: 'guard',
+      label: 'Guard',
+      count: 4,
+      x: map.hub.x + 35,
+      y: map.hub.y + 10,
+      speed: 35,
+      vision: 100,
+      range: 85,
+      ammoMax: 80,
+      fireRate: 0.4,
+      enemy: true,
+      guard: true,
+    }),
+  ];
+
+  let hubStrikeT = 8;
+
+  function livingSoldiers(sq) {
+    return sq.soldiers.filter((s) => s.hp > 0);
+  }
+
+  function squadAlive(sq) {
+    return !sq.dead && livingSoldiers(sq).length > 0;
+  }
+
+  function friendlyAlive() {
+    return friendly.filter(squadAlive);
+  }
+
+  function pointInWoods(x, y) {
+    const w = map.woods;
+    return x >= w.x && x <= w.x + w.w && y >= w.y && y <= w.y + w.h;
+  }
+
+  function blockedByRidge(x0, y0, x1, y1) {
+    const r = map.ridge;
+    if (y0 < r.y && y1 < r.y) return false;
+    if (y0 > r.y + r.thick && y1 > r.y + r.thick) return false;
+    const minX = Math.min(x0, x1);
+    const maxX = Math.max(x0, x1);
+    if (maxX < r.x0 || minX > r.x1) return false;
+    return true;
+  }
+
+  function segIntersectsRect(x0, y0, x1, y1, rx, ry, rw, rh) {
+    return (
+      Math.max(x0, x1) >= rx &&
+      Math.min(x0, x1) <= rx + rw &&
+      Math.max(y0, y1) >= ry &&
+      Math.min(y0, y1) <= ry + rh
+    );
+  }
+
+  function blockedByWoods(x0, y0, x1, y1) {
+    const w = map.woods;
+    return segIntersectsRect(x0, y0, x1, y1, w.x, w.y, w.w, w.h);
+  }
+
+  function hasLOS(x0, y0, x1, y1) {
+    if (blockedByRidge(x0, y0, x1, y1)) return false;
+    if (blockedByWoods(x0, y0, x1, y1)) return false;
+    return true;
+  }
+
+  function snapCover(x, y) {
+    const r = map.ridge;
+    let best = null;
+    let bestD = SNAP_DIST + 1;
+    if (Math.abs(y - r.y) < SNAP_DIST && x >= r.x0 - 10 && x <= r.x1 + 10) {
+      const d = Math.abs(y - r.y);
+      if (d < bestD) best = { x, y: r.y + 8, type: 'ridge', nx: 0, ny: 1 };
+      bestD = Math.min(bestD, d);
+    }
+    for (const ru of map.ruins) {
+      const cx = ru.x + ru.w / 2;
+      const cy = ru.y + ru.h / 2;
+      const edges = [
+        { x: cx, y: ru.y, nx: 0, ny: -1 },
+        { x: cx, y: ru.y + ru.h, nx: 0, ny: 1 },
+        { x: ru.x, y: cy, nx: -1, ny: 0 },
+        { x: ru.x + ru.w, y: cy, nx: 1, ny: 0 },
+      ];
+      for (const e of edges) {
+        const d = dist(x, y, e.x, e.y);
+        if (d < bestD && d <= SNAP_DIST) {
+          bestD = d;
+          best = { x: e.x, y: e.y, type: 'ruin', ...e };
+        }
+      }
+    }
+    const w = map.woods;
+    if (x >= w.x - SNAP_DIST && x <= w.x + 20) {
+      const d = Math.abs(x - w.x);
+      if (d < bestD) {
+        bestD = d;
+        best = { x: w.x + 12, y: clamp(y, w.y + 20, w.y + w.h - 20), type: 'woods', nx: 1, ny: 0 };
+      }
+    }
+    for (const tr of trenches) {
+      for (let i = 0; i < tr.points.length - 1; i++) {
+        const a = tr.points[i];
+        const b = tr.points[i + 1];
+        const t = clamp(((x - a.x) * (b.x - a.x) + (y - a.y) * (b.y - a.y)) / (dist(a.x, a.y, b.x, b.y) ** 2 + 0.01), 0, 1);
+        const px = a.x + t * (b.x - a.x);
+        const py = a.y + t * (b.y - a.y);
+        const d = dist(x, y, px, py);
+        if (d < bestD && d <= SNAP_DIST) {
+          bestD = d;
+          best = { x: px, y: py, type: 'trench', nx: 0, ny: 1 };
+        }
+      }
+    }
+    return best;
+  }
+
+  function squadInCover(sq) {
+    const c = snapCover(sq.x, sq.y);
+    if (c) return true;
+    if (pointInWoods(sq.x, sq.y) && sq.recon) return true;
+    return false;
+  }
+
+  function visibleEnemyToFriendly() {
+    const vis = new Set();
+    for (const f of friendly) {
+      if (!squadAlive(f)) continue;
+      for (const e of enemy) {
+        if (!squadAlive(e)) continue;
+        if (hasLOS(f.x, f.y, e.x, e.y) && dist(f.x, f.y, e.x, e.y) <= f.vision) {
+          vis.add(e.id);
+        }
+      }
+      if (phase === 'destroy' && hub.hp > 0) {
+        if (hasLOS(f.x, f.y, hub.x, hub.y) && dist(f.x, f.y, hub.x, hub.y) <= f.vision) {
+          vis.add('hub');
+        }
+      }
+    }
+    return vis;
+  }
+
+  function spawnFriendlyTruck() {
+    const path = roadRoute === 'MAIN' ? map.mainRoad : map.backRoad;
+    trucks.push({
+      team: 'friendly',
+      path,
+      seg: 0,
+      t: 0,
+      speed: roadRoute === 'MAIN' ? 55 : 38,
+      hp: 40,
+    });
+  }
+
+  function spawnEnemyTruck() {
+    trucks.push({
+      team: 'enemy',
+      path: map.eastHighway,
+      seg: 0,
+      t: 0,
+      speed: 48,
+      hp: 35,
+    });
+  }
+
+  function truckPos(tr) {
+    const a = tr.path[tr.seg];
+    const b = tr.path[Math.min(tr.seg + 1, tr.path.length - 1)];
+    return { x: a.x + (b.x - a.x) * tr.t, y: a.y + (b.y - a.y) * tr.t };
+  }
+
+  function updateTrucks(dt) {
+    for (let i = trucks.length - 1; i >= 0; i--) {
+      const tr = trucks[i];
+      if (tr.hp <= 0) continue;
+      const segLen = dist(tr.path[tr.seg].x, tr.path[tr.seg].y, tr.path[tr.seg + 1].x, tr.path[tr.seg + 1].y) || 1;
+      tr.t += (tr.speed * dt) / segLen;
+      if (tr.t >= 1) {
+        tr.seg++;
+        tr.t = 0;
+        if (tr.seg >= tr.path.length - 1) {
+          if (tr.team === 'friendly') {
+            for (const f of friendly) {
+              if (!squadAlive(f)) continue;
+              if (dist(f.x, f.y, tr.path[tr.path.length - 1].x, tr.path[tr.path.length - 1].y) < 200) {
+                for (const s of f.soldiers) {
+                  if (s.hp > 0) s.ammo = s.ammoMax;
+                }
+              }
+            }
+          } else if (enemySupplyDeniedT <= 0) {
+            for (const e of enemy) {
+              if (!squadAlive(e) || e.guard) continue;
+              for (const s of e.soldiers) {
+                if (s.hp > 0) s.ammo = s.ammoMax;
+              }
+            }
+          }
+          trucks.splice(i, 1);
+          continue;
+        }
+      }
+      const p = truckPos(tr);
+      for (const sq of [...friendly, ...enemy]) {
+        if (!squadAlive(sq)) continue;
+        if (tr.team === 'enemy' && sq.recon && dist(sq.x, sq.y, p.x, p.y) < 75) {
+          sq.fireCd = Math.min(sq.fireCd, 0.05);
+        }
+      }
+    }
+  }
+
+  function fireBullet(from, tx, ty, dmg, team, ambushTruck) {
+    tracers.push({ x0: from.x, y0: from.y, x1: tx, y1: ty, t: 0.12, team });
+    let hitDmg = dmg;
+    if (ambushTruck) hitDmg *= 2.8;
+    return hitDmg;
+  }
+
+  function applyDamageToSquad(sq, amount, fromCover) {
+    const living = livingSoldiers(sq);
+    if (!living.length) return;
+    const dr = fromCover ? COVER_DR : 1;
+    let dmg = amount * dr;
+    if (!fromCover) {
+      for (const s of living) s.suppression = Math.min(1, s.suppression + 0.15);
+    } else {
+      for (const s of living) s.suppression = Math.max(0, s.suppression - 0.02);
+    }
+    while (dmg > 0 && living.length) {
+      const idx = (Math.random() * living.length) | 0;
+      const s = living[idx];
+      s.hp -= dmg;
+      dmg = 0;
+      if (s.hp <= 0) {
+        const i = sq.soldiers.indexOf(s);
+        if (i >= 0) sq.soldiers[i].hp = 0;
+      }
+    }
+    if (livingSoldiers(sq).length === 0) sq.dead = true;
+  }
+
+  function combat(dt) {
+    const vis = visibleEnemyToFriendly();
+    const enemySees = new Set();
+    for (const e of enemy) {
+      if (!squadAlive(e)) continue;
+      for (const f of friendly) {
+        if (!squadAlive(f)) continue;
+        if (hasLOS(e.x, e.y, f.x, f.y) && dist(e.x, e.y, f.x, f.y) <= e.vision) enemySees.add(f.id);
+      }
+    }
+
+    for (const sq of [...friendly, ...enemy]) {
+      if (!squadAlive(sq)) continue;
+      sq.cover = squadInCover(sq);
+      const living = livingSoldiers(sq);
+      const avgSup = living.reduce((a, s) => a + s.suppression, 0) / (living.length || 1);
+      sq.pinned = !sq.cover && avgSup > 0.55;
+      sq.fireCd -= dt;
+      const rate = sq.pinned ? sq.fireRate * 2.2 : sq.fireRate;
+      if (sq.fireCd > 0) continue;
+
+      let ammoOk = living.some((s) => s.ammo > 0);
+      if (!ammoOk) continue;
+
+      const targets = sq.enemy ? friendly.filter(squadAlive) : enemy.filter(squadAlive);
+      let best = null;
+      let bestD = sq.range + 1;
+      for (const t of targets) {
+        const d = dist(sq.x, sq.y, t.x, t.y);
+        if (d > sq.range) continue;
+        const los =
+          sq.enemy
+            ? hasLOS(sq.x, sq.y, t.x, t.y)
+            : vis.has(t.id) && hasLOS(sq.x, sq.y, t.x, t.y);
+        if (!los && !sq.enemy) continue;
+        if (sq.enemy && !hasLOS(sq.x, sq.y, t.x, t.y)) continue;
+        if (d < bestD) {
+          bestD = d;
+          best = t;
+        }
+      }
+
+      let truckTgt = null;
+      if (sq.recon && !sq.enemy) {
+        for (const tr of trucks) {
+          if (tr.team !== 'enemy' || tr.hp <= 0) continue;
+          const p = truckPos(tr);
+          if (dist(sq.x, sq.y, p.x, p.y) <= sq.range + 20 && hasLOS(sq.x, sq.y, p.x, p.y)) {
+            truckTgt = tr;
+            break;
+          }
+        }
+      }
+
+      if (truckTgt) {
+        const p = truckPos(truckTgt);
+        sq.facing = Math.atan2(p.y - sq.y, p.x - sq.x);
+        const dmg = fireBullet(sq, p.x, p.y, 18, 'friendly', true);
+        truckTgt.hp -= dmg;
+        flashes.push({ x: p.x, y: p.y, t: 0.25, big: true });
+        for (const s of living) s.ammo = Math.max(0, s.ammo - 4);
+        sq.fireCd = rate;
+        if (truckTgt.hp <= 0) {
+          explosions.push({ x: p.x, y: p.y, t: 0.8 });
+          trucksAmbushed++;
+          enemySupplyDeniedT = 28;
+          trucks.splice(trucks.indexOf(truckTgt), 1);
+        }
+        continue;
+      }
+
+      if (phase === 'destroy' && hub.hp > 0 && !sq.enemy && vis.has('hub')) {
+        const d = dist(sq.x, sq.y, hub.x, hub.y);
+        if (d <= sq.range + 30 && hasLOS(sq.x, sq.y, hub.x, hub.y)) {
+          sq.facing = Math.atan2(hub.y - sq.y, hub.x - sq.x);
+          fireBullet(sq, hub.x, hub.y, 6, 'friendly', false);
+          hub.hp -= 16;
+          flashes.push({ x: hub.x, y: hub.y, t: 0.15, big: false });
+          for (const s of living) s.ammo = Math.max(0, s.ammo - 2);
+          sq.fireCd = rate;
+          if (hub.hp <= 0) {
+            explosions.push({ x: hub.x, y: hub.y, t: 1.2 });
+            phase = 'extract';
+          }
+          continue;
+        }
+      }
+
+      if (!best) continue;
+      sq.facing = Math.atan2(best.y - sq.y, best.x - sq.x);
+      const hitCover = best.cover;
+      const dmg = fireBullet(sq, best.x, best.y, sq.enemy ? 10 : 11, sq.enemy ? 'enemy' : 'friendly', false);
+      applyDamageToSquad(best, dmg, hitCover);
+      flashes.push({ x: best.x, y: best.y, t: 0.18, big: false });
+      for (const s of living) s.ammo = Math.max(0, s.ammo - 3);
+      sq.fireCd = rate;
+
+      if (sq.enemy && !vis.has(sq.id)) {
+        ghosts.push({ x: sq.x, y: sq.y, t: 2.5 });
+        flashes.push({ x: sq.x, y: sq.y, t: 0.3, muzzle: true });
+      }
+    }
+
+    for (const e of enemy) {
+      if (!squadAlive(e) || e.guard) continue;
+      const noAmmo = livingSoldiers(e).every((s) => s.ammo <= 0);
+      e.noAmmo = noAmmo;
+    }
+  }
+
+  function hubStrikes(dt) {
+    if (hub.hp <= 0) return;
+    hubStrikeT -= dt;
+    if (hubStrikeT > 0) return;
+    hubStrikeT = 9 + Math.random() * 4;
+    const vis = visibleEnemyToFriendly();
+    const spotted = friendly.filter((f) => squadAlive(f) && dist(f.x, f.y, hub.x, hub.y) < 400);
+    if (!spotted.length) return;
+    const tgt = spotted[(Math.random() * spotted.length) | 0];
+    strikes.push({ x: tgt.x, y: tgt.y, t: 2.2, x0: hub.x, y0: hub.y });
+    ghosts.push({ x: hub.x, y: hub.y, t: 2 });
+    flashes.push({ x: hub.x, y: hub.y, t: 0.35, muzzle: true });
+  }
+
+  function updateStrikes(dt) {
+    for (let i = strikes.length - 1; i >= 0; i--) {
+      const s = strikes[i];
+      s.t -= dt;
+      if (s.t <= 0) {
+        explosions.push({ x: s.x, y: s.y, t: 0.6 });
+        for (const f of friendly) {
+          if (squadAlive(f) && dist(f.x, f.y, s.x, s.y) < 45) {
+            applyDamageToSquad(f, 22, squadInCover(f));
+          }
+        }
+        strikes.splice(i, 1);
+      }
+    }
+  }
+
+  function moveSquads(dt) {
+    for (const sq of friendly) {
+      if (!squadAlive(sq)) continue;
+      const d = dist(sq.x, sq.y, sq.tx, sq.ty);
+      if (d < 2) {
+        sq.moving = false;
+        continue;
+      }
+      sq.moving = true;
+      const step = sq.speed * dt;
+      const t = Math.min(1, step / d);
+      sq.x += (sq.tx - sq.x) * t;
+      sq.y += (sq.ty - sq.y) * t;
+    }
+  }
+
+  function checkEnd() {
+    if (endState) return;
+    if (friendlyAlive().length === 0) {
+      endState = 'lose';
+      return;
+    }
+    if (phase === 'extract') {
+      for (const f of friendlyAlive()) {
+        if (f.y >= map.extractY) {
+          endState = 'win';
+          return;
+        }
+      }
+    }
+  }
+
+  function tick(dt) {
+    if (endState) return;
+    const scaled = dt * timeScale;
+    elapsed += scaled;
+    moveSquads(scaled);
+    combat(scaled);
+    hubStrikes(scaled);
+    updateStrikes(scaled);
+    updateTrucks(scaled);
+
+    friendlyTruckT -= scaled;
+    if (friendlyTruckT <= 0) {
+      friendlyTruckT = 16;
+      spawnFriendlyTruck();
+    }
+    enemySupplyDeniedT = Math.max(0, enemySupplyDeniedT - scaled);
+    if (enemySupplyDeniedT > 0) {
+      for (const e of enemy) {
+        if (!squadAlive(e) || e.guard) continue;
+        for (const s of e.soldiers) {
+          if (s.hp > 0) s.ammo = Math.max(0, s.ammo - scaled * 6);
+        }
+      }
+    }
+    enemyTruckT -= scaled;
+    if (enemyTruckT <= 0 && enemySupplyDeniedT <= 0) {
+      enemyTruckT = 14;
+      spawnEnemyTruck();
+    }
+
+    for (let i = tracers.length - 1; i >= 0; i--) tracers[i].t -= scaled;
+    tracers.splice(0, tracers.length, ...tracers.filter((t) => t.t > 0));
+    for (let i = flashes.length - 1; i >= 0; i--) flashes[i].t -= scaled;
+    flashes.splice(0, flashes.length, ...flashes.filter((f) => f.t > 0));
+    for (let i = ghosts.length - 1; i >= 0; i--) ghosts[i].t -= scaled;
+    ghosts.splice(0, ghosts.length, ...ghosts.filter((g) => g.t > 0));
+    for (let i = explosions.length - 1; i >= 0; i--) explosions[i].t -= scaled;
+    explosions.splice(0, explosions.length, ...explosions.filter((e) => e.t > 0));
+
+    checkEnd();
+  }
+
+  function issueMove(squadId, wx, wy) {
+    const sq = friendly.find((f) => f.id === squadId);
+    if (!sq || !squadAlive(sq)) return;
+    const snap = snapCover(wx, wy);
+    if (snap) {
+      sq.tx = snap.x;
+      sq.ty = snap.y;
+    } else {
+      sq.tx = clamp(wx, 20, WORLD.w - 20);
+      sq.ty = clamp(wy, 20, WORLD.h - 20);
+    }
+    commandsIssued++;
+  }
+
+  function addTrench(points) {
+    if (points.length < 2 || trenchCharges <= 0) return false;
+    trenchCharges--;
+    trenches.push({ points });
+    while (trenches.length > 3) trenches.shift();
+    commandsIssued++;
+    return true;
+  }
+
+  function reset() {
+    Object.assign(hub, createMap().hub);
+    elapsed = 0;
+    phase = 'destroy';
+    endState = null;
+    commandsIssued = 0;
+    trucksAmbushed = 0;
+    trenchCharges = 3;
+    trenches.length = 0;
+    trucks.length = 0;
+    ghosts.length = 0;
+    flashes.length = 0;
+    tracers.length = 0;
+    explosions.length = 0;
+    strikes.length = 0;
+    friendlyTruckT = 4;
+    enemyTruckT = 6;
+    enemySupplyDeniedT = 0;
+    hubStrikeT = 8;
+    mode = 'MOVE';
+    roadRoute = 'MAIN';
+
+    const initFriendly = [
+      { id: 's1', x: 165, y: 468, count: 5, ammoMax: 120 },
+      { id: 's2', x: 235, y: 468, count: 5, ammoMax: 110 },
+      { id: 'recon', x: 200, y: 485, count: 3, ammoMax: 90, recon: true },
+    ];
+    for (const cfg of initFriendly) {
+      const prev = friendly.find((f) => f.id === cfg.id);
+      const sq = makeSquad({
+        id: cfg.id,
+        label: prev.label,
+        count: cfg.count,
+        x: cfg.x,
+        y: cfg.y,
+        speed: prev.speed,
+        vision: prev.vision,
+        range: prev.range,
+        ammoMax: cfg.ammoMax,
+        fireRate: prev.fireRate,
+        recon: cfg.recon,
+      });
+      Object.assign(prev, sq);
+    }
+    const initEnemy = {
+      e1: [190, 255, 5],
+      e2: [250, 245, 5],
+      guard: [map.hub.x + 35, map.hub.y + 10, 4],
+    };
+    for (const e of enemy) {
+      const [x, y, count] = initEnemy[e.id];
+      const sq = makeSquad({
+        id: e.id,
+        label: e.label,
+        count,
+        x,
+        y,
+        speed: e.speed,
+        vision: e.vision,
+        range: e.range,
+        ammoMax: e.ammoMax,
+        fireRate: e.fireRate,
+        enemy: true,
+        guard: e.guard,
+      });
+      Object.assign(e, sq);
+      e.noAmmo = false;
+    }
+  }
+
+  function snapshot() {
+    return {
+      elapsed,
+      phase,
+      endState,
+      mode,
+      roadRoute,
+      trenchCharges,
+      commandsIssued,
+      trucksAmbushed,
+      hubHp: hub.hp,
+      friendly: friendly.map((f) => ({
+        id: f.id,
+        alive: squadAlive(f),
+        x: f.x,
+        y: f.y,
+        cover: f.cover,
+        pinned: f.pinned,
+      })),
+      enemyNoAmmo: enemy.filter((e) => e.noAmmo).map((e) => e.id),
+      trenches: trenches.length,
+    };
+  }
+
+  return {
+    map,
+    hub,
+    friendly,
+    enemy,
+    trenches,
+    trucks,
+    tracers,
+    flashes,
+    ghosts,
+    explosions,
+    strikes,
+    get timeScale() {
+      return timeScale;
+    },
+    setTimeScale(v) {
+      timeScale = Math.max(0.1, Math.min(50, v));
+    },
+    get mode() {
+      return mode;
+    },
+    set mode(m) {
+      mode = m;
+    },
+    get roadRoute() {
+      return roadRoute;
+    },
+    set roadRoute(r) {
+      roadRoute = r;
+    },
+    get muteAudio() {
+      return muteAudio;
+    },
+    set muteAudio(v) {
+      muteAudio = v;
+    },
+    tick,
+    issueMove,
+    addTrench,
+    snapCover,
+    visibleEnemyToFriendly,
+    squadAlive,
+    livingSoldiers,
+    livingFriendlyCount() {
+      return friendly.filter(squadAlive).length;
+    },
+    snapshot,
+    reset,
+    get elapsed() {
+      return elapsed;
+    },
+    get phase() {
+      return phase;
+    },
+    get endState() {
+      return endState;
+    },
+    get commandsIssued() {
+      return commandsIssued;
+    },
+    get trenchCharges() {
+      return trenchCharges;
+    },
+    truckPos,
+    soldierOffsets,
+    SOLDIER_SPREAD,
+  };
+}
