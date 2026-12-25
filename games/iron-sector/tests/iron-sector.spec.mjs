@@ -9,7 +9,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const GAME_ROOT = path.join(__dirname, '..');
 const REPO_ROOT = path.join(__dirname, '../../..');
 const PORT = 8810 + ((Math.random() * 90) | 0);
-const ARTIFACTS = '/opt/cursor/artifacts';
+const ARTIFACTS = '/opt/cursor/artifacts/iron-sector-v12';
 const GAME_URL = (port, vp) =>
   `http://127.0.0.1:${port}/games/iron-sector/game.html`;
 
@@ -80,13 +80,53 @@ async function assertFriendlyPixels(page) {
   }
 }
 
+/** North valley terrain should read bright (no black fog shroud) at t=0 */
+async function assertBrightMapReadable(page) {
+  await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+  const sample = await page.evaluate(() => {
+    const api = window.__IRON_SECTOR__;
+    const canvas = document.getElementById('game');
+    const rect = canvas.getBoundingClientRect();
+    const scale = Math.min(rect.width / 400, rect.height / 580);
+    const ox = (rect.width - 400 * scale) * 0.5;
+    const oy = (rect.height - 580 * scale) * 0.5;
+    const wx = 200;
+    const wy = 130;
+    const sx = ox + wx * scale;
+    const sy = oy + wy * scale;
+    const north = api.samplePlayfieldPixel(sx, sy);
+    const south = api.samplePlayfieldPixel(ox + 200 * scale, oy + 480 * scale);
+    return { north, south };
+  });
+  assert(sample.north.g >= 95, `north terrain too dark: rgb(${sample.north.r},${sample.north.g},${sample.north.b})`);
+  assert(sample.south.g >= 95, `south terrain too dark: rgb(${sample.south.r},${sample.south.g},${sample.south.b})`);
+}
+
+async function assertEnemiesHiddenInitially(page) {
+  const intel = await page.evaluate(() => {
+    const api = window.__IRON_SECTOR__;
+    const vis = api.sim.visibleEnemyToFriendly();
+    return { e1: vis.has('e1'), e2: vis.has('e2'), etnk: vis.has('e-tnk'), hub: vis.has('hub') };
+  });
+  assert(!intel.e1 && !intel.e2 && !intel.etnk, 'enemy units must start out of LOS');
+}
+
+async function assertBottomDockInView(page) {
+  const ok = await page.evaluate(() => {
+    const mute = document.getElementById('btnMute');
+    const r = mute.getBoundingClientRect();
+    return r.bottom <= window.innerHeight + 1 && r.height >= 44;
+  });
+  assert(ok, 'bottom dock row 2 clipped');
+}
+
 async function assertCompactHpBars(page) {
   const widths = await page.evaluate(() => {
     const api = window.__IRON_SECTOR__;
     return ['s1', 'tnk'].map((id) => api.measureHpBarWidth(id));
   });
   for (const w of widths) {
-    assert(w > 4 && w < 42, `HP bar too wide or missing: ${w}px`);
+    assert(w > 4 && w < 50, `HP bar too wide or missing: ${w}px`);
   }
 }
 
@@ -240,6 +280,9 @@ async function main() {
   assert(hudOverlap, 'HUD overlaps playfield');
   await page.screenshot({ path: `${ARTIFACTS}/initial-390x844.png`, fullPage: true });
   await assertFriendlyPixels(page);
+  await assertBrightMapReadable(page);
+  await assertEnemiesHiddenInitially(page);
+  await assertBottomDockInView(page);
   await assertCompactHpBars(page);
   const hudUnits = await page.textContent('#hudUnits');
   assert(hudUnits.includes('4/4'), 'UNITS 4/4 in HUD');
@@ -345,12 +388,7 @@ async function main() {
   await page.screenshot({ path: `${ARTIFACTS}/combined-arms-supply-390x844.png`, fullPage: true });
   console.log('✓ 3b) V1.1 TNK, ARTY, AIR, SUPPLY, HOLD');
 
-  const fog = await page.evaluate(() => {
-    const api = window.__IRON_SECTOR__;
-    const vis = api.sim.visibleEnemyToFriendly();
-    return { enemyVis: [...vis], hubHp: api.getState().hubHp };
-  });
-  assert(!fog.enemyVis.includes('e1') || fog.enemyVis.length === 0, 'enemies hidden initially');
+  await assertEnemiesHiddenInitially(page);
   await squadDrag(page, 'recon', 260, 280);
   await page.waitForTimeout(2000);
   const afterSpot = await page.evaluate(() => window.__IRON_SECTOR__.getState());

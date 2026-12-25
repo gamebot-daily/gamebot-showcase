@@ -1,7 +1,8 @@
 /** Canvas renderer — tactical placeholder shapes */
 import { WORLD } from './sim.js';
 
-const BG = '#12181f';
+const BG = '#8a9a72';
+const GROUND = '#9dad84';
 const FRIENDLY_DOT = '#60b8ff';
 const ENEMY_DOT = '#ff6b5b';
 
@@ -44,45 +45,62 @@ export function createRenderer(canvas) {
     const p = toScreen(x, y, tf);
     ctx.font = `600 ${Math.max(8, 9 * tf.s)}px system-ui`;
     ctx.textAlign = 'center';
-    ctx.fillStyle = 'rgba(140, 155, 170, 0.55)';
+    ctx.fillStyle = 'rgba(55, 65, 50, 0.65)';
     ctx.fillText(text, p.x, p.y);
   }
 
   function drawMapTerrain(sim, tf) {
     const { map } = sim;
+    ctx.fillStyle = GROUND;
+    ctx.fillRect(tf.ox, tf.oy, WORLD.w * tf.s, WORLD.h * tf.s);
+
     const r = map.ridge;
-    ctx.fillStyle = '#2a3542';
-    ctx.fillRect(tf.ox + r.x0 * tf.s, tf.oy + (r.y - 6) * tf.s, (r.x1 - r.x0) * tf.s, (r.thick + 12) * tf.s);
-    ctx.strokeStyle = '#6a7f94';
+    ctx.fillStyle = '#c4b896';
+    ctx.fillRect(tf.ox + r.x0 * tf.s, tf.oy + (r.y - 8) * tf.s, (r.x1 - r.x0) * tf.s, (r.thick + 16) * tf.s);
+    ctx.strokeStyle = '#8a7d5e';
+    ctx.lineWidth = 2;
+    for (let c = 0; c < 4; c++) {
+      ctx.beginPath();
+      ctx.moveTo(tf.ox + r.x0 * tf.s, tf.oy + (r.y - 4 + c * 3) * tf.s);
+      ctx.lineTo(tf.ox + r.x1 * tf.s, tf.oy + (r.y - 2 + c * 3) * tf.s);
+      ctx.stroke();
+    }
+    ctx.strokeStyle = '#6e6250';
     ctx.lineWidth = 2.5;
     ctx.beginPath();
     ctx.moveTo(tf.ox + r.x0 * tf.s, tf.oy + r.y * tf.s);
     ctx.lineTo(tf.ox + r.x1 * tf.s, tf.oy + r.y * tf.s);
     ctx.stroke();
-    ctx.strokeStyle = 'rgba(100, 130, 160, 0.45)';
-    ctx.strokeRect(tf.ox + r.x0 * tf.s, tf.oy + (r.y - 4) * tf.s, (r.x1 - r.x0) * tf.s, r.thick * tf.s);
 
-    ctx.fillStyle = '#1a3d28';
+    ctx.fillStyle = '#4a7a52';
     const w = map.woods;
     ctx.fillRect(tf.ox + w.x * tf.s, tf.oy + w.y * tf.s, w.w * tf.s, w.h * tf.s);
-    ctx.strokeStyle = 'rgba(70, 120, 85, 0.5)';
+    ctx.strokeStyle = '#356040';
     ctx.strokeRect(tf.ox + w.x * tf.s, tf.oy + w.y * tf.s, w.w * tf.s, w.h * tf.s);
-    for (let i = 0; i < 8; i++) {
-      ctx.fillStyle = `rgba(30,${70 + i * 4},45,0.85)`;
-      ctx.fillRect(tf.ox + (w.x + 8 + i * 11) * tf.s, tf.oy + (w.y + 20) * tf.s, 6 * tf.s, (w.h - 40) * tf.s);
+    for (let i = 0; i < 9; i++) {
+      ctx.fillStyle = `rgba(55,${110 + i * 3},68,0.9)`;
+      ctx.beginPath();
+      ctx.arc(
+        tf.ox + (w.x + 10 + (i % 5) * 11) * tf.s,
+        tf.oy + (w.y + 60 + Math.floor(i / 5) * 120) * tf.s,
+        9 * tf.s,
+        0,
+        Math.PI * 2
+      );
+      ctx.fill();
     }
 
-    ctx.fillStyle = '#3a3f48';
+    ctx.fillStyle = '#8a8580';
     for (const ru of map.ruins) {
       ctx.fillRect(tf.ox + ru.x * tf.s, tf.oy + ru.y * tf.s, ru.w * tf.s, ru.h * tf.s);
-      ctx.strokeStyle = '#7a8494';
+      ctx.strokeStyle = '#5c5652';
       ctx.lineWidth = 1.5;
       ctx.strokeRect(tf.ox + ru.x * tf.s, tf.oy + ru.y * tf.s, ru.w * tf.s, ru.h * tf.s);
     }
 
-    const road = (pts, color) => {
+    const road = (pts, color, width = 10) => {
       ctx.strokeStyle = color;
-      ctx.lineWidth = 10 * tf.s;
+      ctx.lineWidth = width * tf.s;
       ctx.lineCap = 'round';
       ctx.beginPath();
       const p0 = toScreen(pts[0].x, pts[0].y, tf);
@@ -93,9 +111,20 @@ export function createRenderer(canvas) {
       }
       ctx.stroke();
     };
-    road(map.mainRoad, '#3d4a55');
-    road(map.backRoad, '#2e383f');
-    road(map.eastHighway, '#5a5040');
+    road(map.mainRoad, '#4a5258', 10);
+    road(map.backRoad, '#3d454b', 8);
+    road(map.eastHighway, '#5c5348', 11);
+
+    const hub = map.hub;
+    const hp = toScreen(hub.x, hub.y, tf);
+    ctx.fillStyle = '#9a8880';
+    ctx.fillRect(hp.x - hub.r * tf.s, hp.y - hub.r * 0.55 * tf.s, hub.r * 2 * tf.s, hub.r * 1.1 * tf.s);
+    ctx.strokeStyle = '#6a5858';
+    ctx.strokeRect(hp.x - hub.r * tf.s, hp.y - hub.r * 0.55 * tf.s, hub.r * 2 * tf.s, hub.r * 1.1 * tf.s);
+    ctx.font = `bold ${Math.max(8, 9 * tf.s)}px system-ui`;
+    ctx.fillStyle = 'rgba(80, 55, 55, 0.75)';
+    ctx.textAlign = 'center';
+    ctx.fillText('ENEMY HUB', hp.x, hp.y + 4);
 
     mapLabel(200, 296, 'RIDGE', tf);
     mapLabel(315, 280, 'WOODS', tf);
@@ -159,10 +188,11 @@ export function createRenderer(canvas) {
     ctx.fillText('HUB', p.x, p.y + 4);
   }
 
-  function drawTrucks(sim, tf, teamFilter) {
+  function drawTrucks(sim, tf, teamFilter, vis) {
     for (const tr of sim.trucks) {
       if (tr.hp <= 0) continue;
       if (teamFilter && tr.team !== teamFilter) continue;
+      if (tr.team === 'enemy' && !sim.isEnemyTruckVisible(tr)) continue;
       const p = sim.truckPos(tr);
       const s = toScreen(p.x, p.y, tf);
       const friendly = tr.team === 'friendly';
@@ -366,19 +396,15 @@ export function createRenderer(canvas) {
     const dpr = fogCanvas.width / w;
     fogCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-    fogCtx.fillStyle = 'rgba(8, 12, 18, 0.52)';
+    fogCtx.fillStyle = 'rgba(15, 24, 34, 0.16)';
     fogCtx.fillRect(0, 0, w, h);
 
     fogCtx.globalCompositeOperation = 'destination-out';
     for (const f of sim.friendly) {
       if (!sim.squadAlive(f)) continue;
       const p = toScreen(f.x, f.y, tf);
-      const rad = f.vision * tf.s * 0.88;
-      const grad = fogCtx.createRadialGradient(p.x, p.y, 4, p.x, p.y, rad);
-      grad.addColorStop(0, 'rgba(0,0,0,1)');
-      grad.addColorStop(0.65, 'rgba(0,0,0,0.35)');
-      grad.addColorStop(1, 'rgba(0,0,0,0)');
-      fogCtx.fillStyle = grad;
+      const rad = f.vision * tf.s * 0.92;
+      fogCtx.fillStyle = 'rgba(0,0,0,1)';
       fogCtx.beginPath();
       fogCtx.arc(p.x, p.y, rad, 0, Math.PI * 2);
       fogCtx.fill();
@@ -388,6 +414,49 @@ export function createRenderer(canvas) {
 
   function blitFog(layout) {
     ctx.drawImage(fogCanvas, 0, 0, layout.w, layout.h);
+  }
+
+  function drawVisionRings(sim, tf) {
+    for (const f of sim.friendly) {
+      if (!sim.squadAlive(f)) continue;
+      const p = toScreen(f.x, f.y, tf);
+      const rad = f.vision * tf.s * 0.92;
+      ctx.strokeStyle = 'rgba(92, 160, 210, 0.42)';
+      ctx.lineWidth = 1.25;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, rad, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+  }
+
+  function drawLastKnown(sim, tf, vis) {
+    for (const e of sim.enemy) {
+      if (!sim.squadAlive(e)) continue;
+      if (vis.has(e.id)) continue;
+      const lk = sim.lastKnown.get(e.id);
+      if (!lk) continue;
+      const p = toScreen(lk.x, lk.y, tf);
+      ctx.strokeStyle = 'rgba(255, 110, 95, 0.55)';
+      ctx.setLineDash([3, 4]);
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, 12 * tf.s, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.fillStyle = 'rgba(255, 120, 100, 0.75)';
+      ctx.font = `bold ${13 * tf.s}px system-ui`;
+      ctx.textAlign = 'center';
+      ctx.fillText('?', p.x, p.y + 4);
+    }
+    if (!sim.trucks.some((t) => t.team === 'enemy' && t.hp > 0 && sim.isEnemyTruckVisible(t))) {
+      const lk = sim.lastKnown.get('enemy-truck');
+      if (lk) {
+        const p = toScreen(lk.x, lk.y, tf);
+        ctx.fillStyle = 'rgba(255, 120, 100, 0.7)';
+        ctx.font = `bold ${12 * tf.s}px system-ui`;
+        ctx.textAlign = 'center';
+        ctx.fillText('?T', p.x, p.y);
+      }
+    }
   }
 
   function drawDrag(sim, tf, drag) {
@@ -440,11 +509,12 @@ export function createRenderer(canvas) {
     drawMapTerrain(sim, tf);
     drawSupplyRoute(sim, tf);
     drawHub(sim, tf, vis);
-    drawTrucks(sim, tf, 'enemy');
+    drawTrucks(sim, tf, 'enemy', vis);
     for (const e of sim.enemy) drawSquad(e, sim, tf, 'enemy', vis, false);
 
     composeFog(sim, tf, layout);
     blitFog(layout);
+    drawVisionRings(sim, tf);
 
     drawHQ(sim, tf);
     drawSupplyTrucks(sim, tf);
@@ -452,6 +522,7 @@ export function createRenderer(canvas) {
 
     drawFX(sim, tf, 'tracers');
     drawFX(sim, tf, 'ghosts');
+    drawLastKnown(sim, tf, vis);
 
     if (ui.trenchPts?.length) drawTrenchPreview(tf, ui.trenchScreen);
     if (ui.supplyScreen?.length >= 2) drawTrenchPreview(tf, ui.supplyScreen);

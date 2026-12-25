@@ -133,6 +133,7 @@ export function createSim() {
   const ammoPulses = [];
   const trenches = [];
   const ghosts = [];
+  const lastKnown = new Map();
   const flashes = [];
   const tracers = [];
   const explosions = [];
@@ -414,6 +415,36 @@ export function createSim() {
       }
     }
     return vis;
+  }
+
+  function updateLastKnown() {
+    const vis = visibleEnemyToFriendly();
+    for (const e of enemy) {
+      if (squadAlive(e) && vis.has(e.id)) {
+        lastKnown.set(e.id, { x: e.x, y: e.y, id: e.id });
+      }
+    }
+    for (const tr of trucks) {
+      if (tr.team !== 'enemy' || tr.hp <= 0) continue;
+      const p = truckPos(tr);
+      for (const f of friendly) {
+        if (!squadAlive(f)) continue;
+        if (hasLOS(f.x, f.y, p.x, p.y) && dist(f.x, f.y, p.x, p.y) <= f.vision) {
+          lastKnown.set('enemy-truck', { x: p.x, y: p.y, id: 'enemy-truck' });
+          break;
+        }
+      }
+    }
+  }
+
+  function isEnemyTruckVisible(tr) {
+    if (tr.team !== 'enemy' || tr.hp <= 0) return false;
+    const p = truckPos(tr);
+    for (const f of friendly) {
+      if (!squadAlive(f)) continue;
+      if (hasLOS(f.x, f.y, p.x, p.y) && dist(f.x, f.y, p.x, p.y) <= f.vision + 10) return true;
+    }
+    return false;
   }
 
   function supplyPath(leg) {
@@ -903,6 +934,7 @@ export function createSim() {
     elapsed += scaled;
     moveSquads(scaled);
     combat(scaled);
+    updateLastKnown();
     hubStrikes(scaled);
     updateStrikes(scaled);
     updateTrucks(scaled);
@@ -970,6 +1002,7 @@ export function createSim() {
     trenches.length = 0;
     trucks.length = 0;
     ghosts.length = 0;
+    lastKnown.clear();
     flashes.length = 0;
     tracers.length = 0;
     explosions.length = 0;
@@ -1132,6 +1165,7 @@ export function createSim() {
     tracers,
     flashes,
     ghosts,
+    lastKnown,
     explosions,
     strikes,
     get timeScale() {
@@ -1173,6 +1207,7 @@ export function createSim() {
     supplyTruckPos,
     snapCover,
     visibleEnemyToFriendly,
+    isEnemyTruckVisible,
     squadAlive,
     livingSoldiers,
     livingFriendlyCount() {

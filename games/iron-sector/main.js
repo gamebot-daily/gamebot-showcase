@@ -38,7 +38,7 @@ function layout() {
   const w = window.innerWidth;
   const h = window.innerHeight;
   const topH = Math.min(44, Math.max(36, Math.floor(h * 0.052)));
-  const botH = Math.min(64, Math.max(58, Math.floor(h * 0.074)));
+  const botH = Math.min(90, Math.max(88, Math.floor(h * 0.1)));
   const playH = h - topH - botH;
   const play = { x: 0, y: 0, w, h: playH };
   document.documentElement.style.setProperty('--top-hud', `${topH}px`);
@@ -354,9 +354,9 @@ window.__IRON_SECTOR__ = {
     const y = Math.floor(pos.y + 22 * (layoutCache.w / 400));
     let minX = 9999;
     let maxX = -1;
-    for (let dx = -40; dx <= 40; dx++) {
+    for (let dx = -30; dx <= 30; dx++) {
       const p = renderer.samplePixel(pos.x + dx, y, layoutCache);
-      if (p && p.g > 100 && p.g > p.r) {
+      if (p && p.g > 150 && p.g > p.r + 35 && p.r < 130) {
         minX = Math.min(minX, pos.x + dx);
         maxX = Math.max(maxX, pos.x + dx);
       }

@@ -8,12 +8,12 @@
 <link rel="icon" href="data:,">
 <style>
 :root {
-  --bg: #12181f;
+  --bg: #9dad84;
   --hud: rgba(18, 24, 31, 0.94);
   --accent: #5cb3ff;
   --green: #6fcf97;
   --top-hud: 44px;
-  --bot-hud: 64px;
+  --bot-hud: 90px;
 }
 * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
 html, body {
@@ -47,9 +47,9 @@ html, body {
 }
 #bottomHud {
   position: fixed; left: 0; right: 0; bottom: 0; z-index: 10;
-  height: var(--bot-hud); max-height: 64px;
-  padding: 4px 6px calc(4px + env(safe-area-inset-bottom)) 6px;
-  display: flex; flex-direction: column; justify-content: center; gap: 3px;
+  height: var(--bot-hud); max-height: 90px;
+  padding: 4px 6px max(10px, env(safe-area-inset-bottom)) 6px;
+  display: flex; flex-direction: column; justify-content: center; gap: 2px;
   background: var(--hud); border-top: 1px solid rgba(92,179,255,0.12);
 }
 .bot-row { display: flex; align-items: stretch; gap: 4px; width: 100%; flex-wrap: nowrap; }
