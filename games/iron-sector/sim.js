@@ -1112,7 +1112,26 @@ export function createSim() {
       sq.buildingId = null;
       sq.elevation = 'street';
     } else if (sq.elevation === 'rooftop') {
-      /* rooftop hold position unless stair UI */
+      const targetB = buildingAt(map, tx, ty);
+      const sameBuilding =
+        targetB && !targetB.rubble && sq.buildingId && targetB.id === sq.buildingId;
+      if (sameBuilding) {
+        const c = buildingCenter(targetB);
+        tx = c.x;
+        ty = c.y;
+      } else {
+        const b = targetB && !targetB.rubble ? targetB : null;
+        if (b) {
+          const c = buildingCenter(b);
+          tx = c.x;
+          ty = c.y;
+          sq.buildingId = b.id;
+          sq.elevation = 'indoors';
+        } else {
+          sq.buildingId = null;
+          sq.elevation = 'street';
+        }
+      }
     } else {
       const b = buildingAt(map, tx, ty);
       if (b && !b.rubble) {

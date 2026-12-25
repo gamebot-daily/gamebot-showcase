@@ -158,22 +158,25 @@ async function assertCompactHpBars(page) {
 }
 
 async function canvasTapWorld(page, wx, wy) {
-  await page.evaluate(
+  const pt = await page.evaluate(
     ({ wx, wy }) => {
-      const canvas = document.getElementById('game');
-      const rect = canvas.getBoundingClientRect();
+      const rect = document.getElementById('game').getBoundingClientRect();
       const p = window.__IRON_SECTOR__.worldToScreen(wx, wy);
-      const x = rect.left + p.x;
-      const y = rect.top + p.y;
-      canvas.dispatchEvent(
-        new PointerEvent('pointerdown', { clientX: x, clientY: y, bubbles: true, pointerId: 9, pointerType: 'touch' })
-      );
-      canvas.dispatchEvent(
-        new PointerEvent('pointerup', { clientX: x, clientY: y, bubbles: true, pointerId: 9, pointerType: 'touch' })
-      );
+      return { x: rect.left + p.x, y: rect.top + p.y };
     },
     { wx, wy }
   );
+  await page.mouse.click(pt.x, pt.y);
+}
+
+async function canvasTapSquad(page, squadId) {
+  const pt = await page.evaluate((squadId) => {
+    const from = window.__IRON_SECTOR__.getSquadScreenPos(squadId);
+    if (!from) throw new Error(`no squad screen pos ${squadId}`);
+    const rect = document.getElementById('game').getBoundingClientRect();
+    return { x: rect.left + from.x, y: rect.top + from.y };
+  }, squadId);
+  await page.mouse.click(pt.x, pt.y);
 }
 
 async function drag(page, x0, y0, x1, y1) {
@@ -316,6 +319,71 @@ async function main() {
   const hudUnits = await page.textContent('#hudUnits');
   assert(hudUnits.includes('4/4'), 'UNITS 4/4 in HUD');
   console.log('✓ 1) Clean load, HUD, tap targets, friendly pixels (390x844)');
+
+  await runFlow(page, { width: 840, height: 840 }, 'fold-inner');
+  await page.click('#btnMove');
+  await page.evaluate(() => window.__IRON_SECTOR__.restart());
+  await page.waitForTimeout(500);
+  const camClamp = await page.evaluate(() => {
+    const api = window.__IRON_SECTOR__;
+    const lay = api.layout();
+    const cam = api.getCamera();
+    const halfH = lay.play.h / cam.zoom / 2;
+    const maxY = api.WORLD.h - halfH;
+    return { y: cam.y, maxY, halfH };
+  });
+  assert(camClamp.y <= camClamp.maxY + 1, `camera Y should clamp (y=${camClamp.y}, max=${camClamp.maxY})`);
+  await canvasTapSquad(page, 's2');
+  await page.waitForTimeout(120);
+  assert((await page.evaluate(() => window.__IRON_SECTOR__.getSelectedId())) === 's2', 'tap-to-select s2 on 840²');
+  await canvasTapWorld(page, 520, 1220);
+  await page.waitForTimeout(200);
+  const tapMove = await page.evaluate(() => {
+    const s2 = window.__IRON_SECTOR__.sim.friendly.find((f) => f.id === 's2');
+    return { tx: s2.tx, ty: s2.ty };
+  });
+  assert(Math.hypot(tapMove.tx - 520, tapMove.ty - 1220) < 36, 'tap-to-move orders s2 on 840²');
+  console.log('✓ 1c) Pixel Fold inner: tap-select + tap-move + camera clamp');
+
+  await page.evaluate(() => {
+    const api = window.__IRON_SECTOR__;
+    api.restart();
+    api.issueMove('s1', 175, 1002);
+  });
+  await page.waitForTimeout(700);
+  await page.evaluate(() => {
+    const api = window.__IRON_SECTOR__;
+    api.setElevation('s1', 'rooftop');
+    api.issueMove('s1', 450, 1180);
+    const s1 = api.sim.friendly.find((f) => f.id === 's1');
+    if (s1.elevation !== 'street') throw new Error(`expected street after rooftop move, got ${s1.elevation}`);
+    if (Math.hypot(s1.tx - 450, s1.ty - 1180) > 32) {
+      throw new Error(`rooftop descend target wrong (${s1.tx},${s1.ty})`);
+    }
+  });
+  console.log('✓ 1d) Rooftop squad auto-descends on off-building move');
+
+  await page.evaluate(() => {
+    window.__IRON_SECTOR__.restart();
+    window.__IRON_SECTOR__.testSeedStalePointers();
+    if (window.__IRON_SECTOR__.getPointerStoreSize() !== 2) throw new Error('stale seed failed');
+    window.dispatchEvent(new PointerEvent('pointercancel', { pointerId: 9001, bubbles: true }));
+  });
+  await runFlow(page, { width: 390, height: 844 }, '390-after-stale');
+  await page.click('#btnMove');
+  const dragBefore = await page.evaluate(() => {
+    const s1 = window.__IRON_SECTOR__.sim.friendly.find((f) => f.id === 's1');
+    return { tx: s1.tx, ty: s1.ty };
+  });
+  await squadDrag(page, 's1', 430, 1280);
+  await page.waitForTimeout(250);
+  const dragAfter = await page.evaluate(() => {
+    const s1 = window.__IRON_SECTOR__.sim.friendly.find((f) => f.id === 's1');
+    return { tx: s1.tx, ty: s1.ty };
+  });
+  assert(Math.hypot(dragAfter.tx - 430, dragAfter.ty - 1280) < 40, 'drag-to-move s1 after stale pointer cleanup');
+  assert(Math.hypot(dragAfter.tx - dragBefore.tx, dragAfter.ty - dragBefore.ty) > 8, 'drag should change move order');
+  console.log('✓ 1e) Stale pointer cancel + drag-to-move (390x844)');
 
   await squadDrag(page, 's1', 175, 1002);
   await page.waitForTimeout(1400);

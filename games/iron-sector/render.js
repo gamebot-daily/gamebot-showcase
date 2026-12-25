@@ -493,6 +493,20 @@ export function createRenderer(canvas) {
     return sq.label?.slice(0, 3).toUpperCase() || 'SQD';
   }
 
+  function drawSelectionRing(cx, cy, tf, isTank) {
+    const r = (isTank ? 24 : 15) * tf.s;
+    ctx.strokeStyle = 'rgba(255, 250, 235, 0.95)';
+    ctx.lineWidth = Math.max(1.5, 2.2 * tf.s);
+    ctx.beginPath();
+    ctx.arc(cx, cy, r, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.strokeStyle = 'rgba(210, 175, 85, 0.7)';
+    ctx.lineWidth = Math.max(1, 1.2 * tf.s);
+    ctx.beginPath();
+    ctx.arc(cx, cy, r + 3.5 * tf.s, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+
   function drawTacRing(cx, cy, r, color, tf) {
     ctx.strokeStyle = color;
     ctx.lineWidth = 1.2;
@@ -548,7 +562,7 @@ export function createRenderer(canvas) {
     ctx.fillRect(x, y + 4, bw * ammoRatio, 2);
   }
 
-  function drawTank(sq, sim, tf, team, vis, showPill) {
+  function drawTank(sq, sim, tf, team, vis, showPill, selectedId) {
     if (!sim.squadAlive(sq) || !sq.isTank) return;
     if (team === 'enemy' && !vis.has(sq.id)) return;
     const center = toScreen(sq.x, sq.y, tf);
@@ -585,12 +599,13 @@ export function createRenderer(canvas) {
       else if (sq.pinned) drawPill(center.x, center.y - 30 * tf.s, 'PINNED', '#e9c46a');
     }
     if (team === 'enemy' && sq.noAmmo) drawPill(center.x, center.y - 30 * tf.s, 'NO AMMO', '#888');
+    if (team === 'friendly' && sq.id === selectedId) drawSelectionRing(center.x, center.y, tf, true);
   }
 
-  function drawSquad(sq, sim, tf, team, vis, showPill) {
+  function drawSquad(sq, sim, tf, team, vis, showPill, selectedId) {
     if (!sim.squadAlive(sq)) return;
     if (sq.isTank) {
-      drawTank(sq, sim, tf, team, vis, showPill);
+      drawTank(sq, sim, tf, team, vis, showPill, selectedId);
       return;
     }
     if (team === 'enemy') {
@@ -611,6 +626,7 @@ export function createRenderer(canvas) {
       ctx.fillText(squadTag(sq), center.x, center.y - 10 * tf.s);
       microBars(center, sq, tf, team);
       if (showPill) drawPill(center.x, center.y - 22 * tf.s, 'INDOORS', '#6fcf97');
+      if (sq.id === selectedId) drawSelectionRing(center.x, center.y, tf, false);
       return;
     }
 
@@ -641,6 +657,7 @@ export function createRenderer(canvas) {
       else if (sq.pinned) drawPill(center.x, center.y - 26 * tf.s, 'PINNED', '#e9c46a');
     }
     if (team === 'enemy' && sq.noAmmo) drawPill(center.x, center.y - 26 * tf.s, 'NO AMMO', '#888');
+    if (team === 'friendly' && sq.id === selectedId) drawSelectionRing(center.x, center.y, tf, false);
   }
 
   function drawPill(x, y, text, color) {
@@ -967,7 +984,7 @@ export function createRenderer(canvas) {
     drawSupplyRoute(sim, tf);
     drawHub(sim, tf, vis);
     drawTrucks(sim, tf, 'enemy', vis);
-    for (const e of sim.enemy) drawSquad(e, sim, tf, 'enemy', vis, false);
+    for (const e of sim.enemy) drawSquad(e, sim, tf, 'enemy', vis, false, null);
 
     composeFog(sim, tf, layout);
     blitFog(layout);
@@ -976,7 +993,7 @@ export function createRenderer(canvas) {
     drawHQ(sim, tf);
     drawSupplyDropZone(sim, tf);
     drawSupplyTrucks(sim, tf);
-    for (const f of sim.friendly) drawSquad(f, sim, tf, 'friendly', vis, true);
+    for (const f of sim.friendly) drawSquad(f, sim, tf, 'friendly', vis, true, ui.selectedId);
 
     drawFX(sim, tf, 'tracers');
     drawFX(sim, tf, 'ghosts');

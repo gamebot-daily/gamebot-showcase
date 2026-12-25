@@ -42,9 +42,22 @@ let lastTf = null;
 let layoutCache = null;
 let selectedId = 's1';
 let drag = { active: false, squadId: null, sx: 0, sy: 0, wx: 0, wy: 0 };
-let pan = { active: false, moved: false, startX: 0, startY: 0, camX: 0, camY: 0 };
+let pan = {
+  active: false,
+  moved: false,
+  startX: 0,
+  startY: 0,
+  lastX: 0,
+  lastY: 0,
+  lastWx: 0,
+  lastWy: 0,
+  camX: 0,
+  camY: 0,
+};
 let dropDrag = { active: false };
 let pinch = { active: false, dist0: 0, zoom0: cam.zoom };
+const TAP_PX = 10;
+const STALE_PTR_MS = 2000;
 let ptrStore = new Map();
 let trenchDraw = { active: false, points: [], screen: [] };
 let supplyDraw = { active: false, points: [], screen: [] };
@@ -141,31 +154,47 @@ function hideEnd() {
   els.endCard.hidden = true;
 }
 
+function resetInProgressGestures() {
+  pan.active = false;
+  pan.moved = false;
+  drag.active = false;
+  drag.squadId = null;
+  dropDrag.active = false;
+  trenchDraw.active = false;
+  trenchDraw.points = [];
+  trenchDraw.screen = [];
+  supplyDraw.active = false;
+  supplyDraw.points = [];
+  supplyDraw.screen = [];
+  airDraw.active = false;
+  pinch.active = false;
+}
+
+function clampCam() {
+  clampCamera(cam, layoutCache?.play);
+}
+
 function restart() {
   sim.reset();
   cam.x = WORLD.w / 2;
   cam.y = WORLD.h * 0.84;
   cam.zoom = 0.54;
   hideEnd();
-  drag.active = false;
-  pan.active = false;
-  dropDrag.active = false;
-  trenchDraw.active = false;
-  supplyDraw.active = false;
-  airDraw.active = false;
+  resetInProgressGestures();
   ptrStore.clear();
+  clampCam();
   updateHud();
 }
 
 function pickSquad(screenX, screenY, tf) {
   let best = null;
-  let bestD = 52;
+  let bestD = Infinity;
   for (const f of sim.friendly) {
     if (!sim.squadAlive(f)) continue;
     const p = renderer.toScreen(f.x, f.y, tf);
-    const rad = f.isTank ? 58 : 50;
+    const rad = f.isTank ? Math.max(62, 52 * tf.s) : Math.max(54, 44 * tf.s);
     const d = Math.hypot(p.x - screenX, p.y - screenY);
-    if (d < Math.min(bestD, rad)) {
+    if (d < rad && d < bestD) {
       bestD = d;
       best = f;
     }
@@ -185,6 +214,21 @@ function pointerPos(e) {
   return { x: e.clientX - rect.left, y: e.clientY - rect.top };
 }
 
+function releasePointer(e) {
+  if (e?.pointerId != null) ptrStore.delete(e.pointerId);
+  if (ptrStore.size < 2) pinch.active = false;
+}
+
+function prunePtrStoreOnDown(e) {
+  const now = performance.now();
+  for (const [id, pt] of ptrStore) {
+    if (now - pt.t > STALE_PTR_MS) ptrStore.delete(id);
+  }
+  if (e.isPrimary && e.buttons === 1 && !pinch.active && ptrStore.size > 0) {
+    ptrStore.clear();
+  }
+}
+
 function refreshPinch() {
   if (ptrStore.size < 2) {
     pinch.active = false;
@@ -202,7 +246,7 @@ function refreshPinch() {
   }
   const ratio = dist / (pinch.dist0 || 1);
   cam.zoom = pinch.zoom0 * ratio;
-  clampCamera(cam);
+  clampCam();
 }
 
 function onDown(e) {
@@ -210,8 +254,9 @@ function onDown(e) {
   canvas.setPointerCapture?.(e.pointerId);
   ensureAudio();
   if (sim.endState || !lastTf) return;
+  prunePtrStoreOnDown(e);
   const { x, y } = pointerPos(e);
-  ptrStore.set(e.pointerId, { x, y });
+  ptrStore.set(e.pointerId, { x, y, t: performance.now() });
   ptrDownPt = { x, y };
   refreshPinch();
   if (ptrStore.size >= 2) return;
@@ -275,6 +320,10 @@ function onDown(e) {
   pan.moved = false;
   pan.startX = x;
   pan.startY = y;
+  pan.lastX = x;
+  pan.lastY = y;
+  pan.lastWx = w.x;
+  pan.lastWy = w.y;
   pan.camX = cam.x;
   pan.camY = cam.y;
 }
@@ -282,7 +331,7 @@ function onDown(e) {
 function onMove(e) {
   if (!lastTf) return;
   const { x, y } = pointerPos(e);
-  if (ptrStore.has(e.pointerId)) ptrStore.set(e.pointerId, { x, y });
+  if (ptrStore.has(e.pointerId)) ptrStore.set(e.pointerId, { x, y, t: performance.now() });
   if (ptrStore.size >= 2) {
     refreshPinch();
     return;
@@ -295,9 +344,14 @@ function onMove(e) {
   if (pan.active) {
     const dx = (x - pan.startX) / lastTf.s;
     const dy = (y - pan.startY) / lastTf.s;
-    if (Math.hypot(x - pan.startX, y - pan.startY) > 6) pan.moved = true;
+    if (Math.hypot(x - pan.startX, y - pan.startY) >= TAP_PX) pan.moved = true;
+    pan.lastX = x;
+    pan.lastY = y;
+    pan.lastWx = w.x;
+    pan.lastWy = w.y;
     cam.x = pan.camX - dx;
     cam.y = pan.camY - dy;
+    clampCam();
     return;
   }
   if (airDraw.active) {
@@ -327,8 +381,8 @@ function onMove(e) {
 }
 
 function onUp(e) {
-  if (e?.pointerId != null) ptrStore.delete(e.pointerId);
-  pinch.active = false;
+  const upPt = lastTf ? pointerPos(e) : { x: ptrDownPt.x, y: ptrDownPt.y };
+  releasePointer(e);
 
   if (dropDrag.active) {
     dropDrag.active = false;
@@ -338,7 +392,17 @@ function onUp(e) {
     return;
   }
   if (pan.active) {
+    const wasTap = !pan.moved && Math.hypot(upPt.x - pan.startX, upPt.y - pan.startY) < TAP_PX;
+    if (wasTap && sim.mode === 'MOVE') {
+      const sq = selectedSquad();
+      if (sq && sim.squadAlive(sq)) {
+        sim.issueMove(selectedId, pan.lastWx, pan.lastWy);
+        blip(400, 0.05);
+        updateHud();
+      }
+    }
     pan.active = false;
+    pan.moved = false;
     return;
   }
   if (airDraw.active) {
@@ -373,18 +437,21 @@ function onUp(e) {
     trenchDraw.active = false;
     if (trenchDraw.points.length >= 2) {
       sim.addTrench(trenchDraw.points.map((p) => ({ ...p })));
-      sim.mode = 'MOVE';
       blip(280, 0.08);
     }
+    sim.mode = 'MOVE';
     trenchDraw.points = [];
     trenchDraw.screen = [];
     updateHud();
     return;
   }
   if (drag.active && drag.squadId) {
-    sim.issueMove(drag.squadId, drag.wx, drag.wy);
+    const screenMove = Math.hypot(upPt.x - ptrDownPt.x, upPt.y - ptrDownPt.y);
+    if (screenMove >= TAP_PX) {
+      sim.issueMove(drag.squadId, drag.wx, drag.wy);
+      blip(400, 0.05);
+    }
     selectedId = drag.squadId;
-    blip(400, 0.05);
     updateHud();
   }
   drag.active = false;
@@ -393,7 +460,40 @@ function onUp(e) {
 
 function zoomBy(factor) {
   cam.zoom *= factor;
-  clampCamera(cam);
+  clampCam();
+}
+
+function onGlobalPointerEnd(e) {
+  releasePointer(e);
+}
+
+function onWindowBlur() {
+  ptrStore.clear();
+  pinch.active = false;
+  resetInProgressGestures();
+}
+
+function onVisibilityChange() {
+  if (document.visibilityState === 'hidden') onWindowBlur();
+}
+
+function onLostPointerCapture(e) {
+  releasePointer(e);
+  if (ptrStore.size === 0) resetInProgressGestures();
+}
+
+let lastPlayW = 0;
+let lastPlayH = 0;
+function onWindowResize() {
+  const lay = layout();
+  if (lay.play.w !== lastPlayW || lay.play.h !== lastPlayH) {
+    lastPlayW = lay.play.w;
+    lastPlayH = lay.play.h;
+    layoutCache = lay;
+    resetInProgressGestures();
+    ptrStore.clear();
+    clampCam();
+  }
 }
 
 els.btnRestart.addEventListener('click', restart);
@@ -441,7 +541,7 @@ if (els.btnZoomOut) els.btnZoomOut.addEventListener('click', () => zoomBy(1 / 1.
 if (els.btnZoomFit) {
   els.btnZoomFit.addEventListener('click', () => {
     if (layoutCache) fitCamera(cam, layoutCache.play);
-    clampCamera(cam);
+    clampCam();
   });
 }
 if (els.btnRoof) {
@@ -461,11 +561,19 @@ canvas.addEventListener('pointerdown', onDown);
 canvas.addEventListener('pointermove', onMove);
 canvas.addEventListener('pointerup', onUp);
 canvas.addEventListener('pointercancel', onUp);
+canvas.addEventListener('lostpointercapture', onLostPointerCapture);
+window.addEventListener('pointerup', onGlobalPointerEnd);
+window.addEventListener('pointercancel', onGlobalPointerEnd);
+window.addEventListener('blur', onWindowBlur);
+window.addEventListener('resize', onWindowResize);
+document.addEventListener('visibilitychange', onVisibilityChange);
 
 function loop(now) {
   const dt = Math.min(0.05, (now - last) / 1000);
   last = now;
   layoutCache = layout();
+  lastPlayW = layoutCache.play.w;
+  lastPlayH = layoutCache.play.h;
   const prevEnd = sim.endState;
   sim.tick(dt);
   if (sim.endState && !prevEnd) showEnd();
@@ -476,8 +584,11 @@ function loop(now) {
     const b = renderer.toScreen(airDraw.x1, airDraw.y1, lastTf);
     airPreview = { x0: a.x, y0: a.y, x1: b.x, y1: b.y };
   }
+  clampCam();
+
   const ui = {
     cam,
+    selectedId,
     drag: { active: drag.active, sx: drag.sx, sy: drag.sy, wx: drag.wx, wy: drag.wy },
     trenchPts: trenchDraw.points,
     trenchScreen: trenchDraw.screen,
@@ -516,7 +627,14 @@ window.__IRON_SECTOR__ = {
     if (patch.x != null) cam.x = patch.x;
     if (patch.y != null) cam.y = patch.y;
     if (patch.zoom != null) cam.zoom = patch.zoom;
-    clampCamera(cam);
+    clampCam();
+  },
+  getSelectedId: () => selectedId,
+  getPointerStoreSize: () => ptrStore.size,
+  testSeedStalePointers: () => {
+    const t = performance.now() - STALE_PTR_MS - 100;
+    ptrStore.set(9001, { x: 0, y: 0, t });
+    ptrStore.set(9002, { x: 1, y: 1, t });
   },
   worldToScreen: (wx, wy) => worldToScreen(wx, wy),
   screenToWorld: (sx, sy) => (lastTf ? renderer.toWorld(sx, sy, lastTf) : null),
