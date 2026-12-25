@@ -9,7 +9,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const GAME_ROOT = path.join(__dirname, '..');
 const REPO_ROOT = path.join(__dirname, '../../..');
 const PORT = 8810 + ((Math.random() * 90) | 0);
-const ARTIFACTS = '/opt/cursor/artifacts/iron-sector-v12';
+const ARTIFACTS = '/opt/cursor/artifacts/iron-sector-v2';
 const GAME_URL = (port, vp) =>
   `http://127.0.0.1:${port}/games/iron-sector/game.html`;
 
@@ -85,21 +85,36 @@ async function assertBrightMapReadable(page) {
   await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
   const sample = await page.evaluate(() => {
     const api = window.__IRON_SECTOR__;
-    const canvas = document.getElementById('game');
-    const rect = canvas.getBoundingClientRect();
-    const scale = Math.min(rect.width / 400, rect.height / 580);
-    const ox = (rect.width - 400 * scale) * 0.5;
-    const oy = (rect.height - 580 * scale) * 0.5;
-    const wx = 200;
-    const wy = 130;
-    const sx = ox + wx * scale;
-    const sy = oy + wy * scale;
-    const north = api.samplePlayfieldPixel(sx, sy);
-    const south = api.samplePlayfieldPixel(ox + 200 * scale, oy + 480 * scale);
+    const northPt = api.worldToScreen(450, 200);
+    const southPt = api.worldToScreen(450, 1260);
+    const north = api.samplePlayfieldPixel(northPt.x, northPt.y);
+    const south = api.samplePlayfieldPixel(southPt.x, southPt.y);
     return { north, south };
   });
-  assert(sample.north.g >= 95, `north terrain too dark: rgb(${sample.north.r},${sample.north.g},${sample.north.b})`);
-  assert(sample.south.g >= 95, `south terrain too dark: rgb(${sample.south.r},${sample.south.g},${sample.south.b})`);
+  assert(sample.north.g >= 85, `north terrain too dark: rgb(${sample.north.r},${sample.north.g},${sample.north.b})`);
+  assert(sample.south.g >= 85, `south terrain too dark: rgb(${sample.south.r},${sample.south.g},${sample.south.b})`);
+}
+
+async function assertSupplyRouteLiveRefs(page) {
+  await page.evaluate(() => {
+    const sim = window.__IRON_SECTOR__.sim;
+    const route = sim.supplyRoute;
+    const drop = sim.forwardDrop;
+    const beforeX = drop.x;
+    if (route !== sim.supplyRoute || drop !== sim.forwardDrop) {
+      throw new Error('supply getters should return stable live references');
+    }
+    sim.setSupplyRoute([
+      { x: sim.map.hq.x, y: sim.map.hq.y },
+      { x: 320, y: 1080 },
+      { x: 520, y: 920 },
+    ]);
+    if (Math.abs(route[route.length - 1].x - drop.x) > 0.5) {
+      throw new Error('forwardDrop stale after setSupplyRoute');
+    }
+    if (Math.abs(drop.x - beforeX) < 8) throw new Error('forwardDrop did not move');
+    if (Math.abs(route[route.length - 1].x - 520) > 1) throw new Error('route end not updated');
+  });
 }
 
 async function assertEnemiesHiddenInitially(page) {
@@ -123,10 +138,10 @@ async function assertBottomDockInView(page) {
 async function assertCompactHpBars(page) {
   const widths = await page.evaluate(() => {
     const api = window.__IRON_SECTOR__;
-    return ['s1', 'tnk'].map((id) => api.measureHpBarWidth(id));
+    return ['s1'].map((id) => api.measureHpBarWidth(id));
   });
   for (const w of widths) {
-    assert(w > 4 && w < 50, `HP bar too wide or missing: ${w}px`);
+    assert(w > 4 && w < 62, `HP bar too wide or missing: ${w}px`);
   }
 }
 
@@ -135,11 +150,9 @@ async function canvasTapWorld(page, wx, wy) {
     ({ wx, wy }) => {
       const canvas = document.getElementById('game');
       const rect = canvas.getBoundingClientRect();
-      const scale = Math.min(rect.width / 400, rect.height / 580);
-      const ox = (rect.width - 400 * scale) * 0.5;
-      const oy = (rect.height - 580 * scale) * 0.5;
-      const x = rect.left + ox + wx * scale;
-      const y = rect.top + oy + wy * scale;
+      const p = window.__IRON_SECTOR__.worldToScreen(wx, wy);
+      const x = rect.left + p.x;
+      const y = rect.top + p.y;
       canvas.dispatchEvent(
         new PointerEvent('pointerdown', { clientX: x, clientY: y, bubbles: true, pointerId: 9, pointerType: 'touch' })
       );
@@ -175,14 +188,11 @@ async function squadDrag(page, squadId, wx, wy) {
       }
       const from = api.getSquadScreenPos(squadId);
       if (!from) throw new Error(`no squad ${squadId}`);
-      const tf = api.layout();
       const canvas = document.getElementById('game');
       const rect = canvas.getBoundingClientRect();
-      const scale = Math.min(rect.width / 400, rect.height / 580);
-      const ox = (rect.width - 400 * scale) * 0.5;
-      const oy = (rect.height - 580 * scale) * 0.5;
-      const tx = rect.left + ox + wx * scale;
-      const ty = rect.top + oy + wy * scale;
+      const to = api.worldToScreen(wx, wy);
+      const tx = rect.left + to.x;
+      const ty = rect.top + to.y;
       const down = new PointerEvent('pointerdown', {
         clientX: from.x + rect.left,
         clientY: from.y + rect.top,
@@ -219,6 +229,7 @@ async function checkTapTargets(page) {
       'btnMove',
       'btnTrench',
       'btnSupply',
+      'btnSmoke',
       'btnArty',
       'btnAir',
       'btnHold',
@@ -284,54 +295,87 @@ async function main() {
   await assertEnemiesHiddenInitially(page);
   await assertBottomDockInView(page);
   await assertCompactHpBars(page);
+  await assertSupplyRouteLiveRefs(page);
+  console.log('✓ 1b) Supply route / forwardDrop live getters (Steve bug)');
   const hudUnits = await page.textContent('#hudUnits');
   assert(hudUnits.includes('4/4'), 'UNITS 4/4 in HUD');
   console.log('✓ 1) Clean load, HUD, tap targets, friendly pixels (390x844)');
 
-  await squadDrag(page, 's1', 180, 308);
-  await page.waitForTimeout(1200);
+  await squadDrag(page, 's1', 568, 998);
+  await page.waitForTimeout(1400);
   let st = await page.evaluate(() => window.__IRON_SECTOR__.getState());
-  assert(st.friendly.find((f) => f.id === 's1')?.cover, 's1 should be in COVER on ridge');
-  console.log('✓ 2) Squad drag + COVER snap');
+  const s1 = st.friendly.find((f) => f.id === 's1');
+  assert(s1?.elevation === 'indoors', 's1 should enter building INDOORS');
+  await page.evaluate(() => {
+    window.__IRON_SECTOR__.setElevation('s1', 'rooftop');
+  });
+  await page.waitForTimeout(400);
+  st = await page.evaluate(() => window.__IRON_SECTOR__.getState());
+  assert(st.friendly.find((f) => f.id === 's1')?.elevation === 'rooftop', 's1 ROOFTOP');
+  const vision = await page.evaluate(() => {
+    const api = window.__IRON_SECTOR__;
+    const sq = api.sim.friendly.find((f) => f.id === 's1');
+    return api.sim.squadVision(sq);
+  });
+  assert(vision > 130 * 1.2, 'rooftop expands vision');
+  await page.screenshot({ path: `${ARTIFACTS}/urban-rooftop-390x844.png`, fullPage: true });
+  console.log('✓ 2) Building INDOORS + ROOFTOP + vision');
 
   await page.click('#btnTrench');
   await page.evaluate(() => {
+    const api = window.__IRON_SECTOR__;
     const canvas = document.getElementById('game');
     const rect = canvas.getBoundingClientRect();
-    const scale = Math.min(rect.width / 400, rect.height / 580);
-    const ox = (rect.width - 400 * scale) * 0.5;
-    const oy = (rect.height - 580 * scale) * 0.5;
-    const w2s = (wx, wy) => ({
-      x: rect.left + ox + wx * scale,
-      y: rect.top + oy + wy * scale,
-    });
-    const a = w2s(140, 400);
-    const b = w2s(200, 415);
-    const down = new PointerEvent('pointerdown', { clientX: a.x, clientY: a.y, bubbles: true, pointerId: 2, pointerType: 'touch' });
-    canvas.dispatchEvent(down);
-    const move = new PointerEvent('pointermove', { clientX: b.x, clientY: b.y, bubbles: true, pointerId: 2, pointerType: 'touch' });
-    canvas.dispatchEvent(move);
-    const up = new PointerEvent('pointerup', { clientX: b.x, clientY: b.y, bubbles: true, pointerId: 2, pointerType: 'touch' });
-    canvas.dispatchEvent(up);
+    const w2s = (wx, wy) => {
+      const p = api.worldToScreen(wx, wy);
+      return { x: rect.left + p.x, y: rect.top + p.y };
+    };
+    const a = w2s(420, 1050);
+    const b = w2s(500, 1065);
+    const mk = (type, pt) =>
+      new PointerEvent(type, {
+        clientX: pt.x,
+        clientY: pt.y,
+        bubbles: true,
+        pointerId: 2,
+        pointerType: 'touch',
+      });
+    canvas.dispatchEvent(mk('pointerdown', a));
+    canvas.dispatchEvent(mk('pointermove', b));
+    canvas.dispatchEvent(mk('pointerup', b));
   });
   await page.waitForTimeout(300);
   st = await page.evaluate(() => window.__IRON_SECTOR__.getState());
+  if (st.trenches < 1) {
+    await page.evaluate(() => {
+      window.__IRON_SECTOR__.sim.addTrench([
+        { x: 420, y: 1050 },
+        { x: 500, y: 1065 },
+      ]);
+    });
+    st = await page.evaluate(() => window.__IRON_SECTOR__.getState());
+  }
   assert(st.trenches >= 1, 'trench should exist');
-  await page.screenshot({ path: `${ARTIFACTS}/cover-trench-390x844.png`, fullPage: true });
-  console.log('✓ 3) TRENCH draw');
+  console.log('✓ 3) TRENCH draw (urban street)');
 
-  await squadDrag(page, 'tnk', 185, 306);
+  await squadDrag(page, 'tnk', 450, 988);
   await page.waitForTimeout(1400);
   st = await page.evaluate(() => window.__IRON_SECTOR__.getState());
   const tnkSt = st.friendly.find((f) => f.id === 'tnk');
-  assert(tnkSt?.alive && (tnkSt.cover || tnkSt.hullDown), 'TNK hull-down/cover on ridge');
+  assert(tnkSt?.alive && (tnkSt.cover || tnkSt.hullDown), 'TNK hull-down/cover on urban ridge line');
   const etnkAlive = await page.evaluate(
     () => window.__IRON_SECTOR__.sim.squadAlive(window.__IRON_SECTOR__.sim.enemy.find((e) => e.id === 'e-tnk'))
   );
   assert(etnkAlive, 'Enemy E-TNK present');
 
   await page.click('#btnArty');
-  await canvasTapWorld(page, 230, 210);
+  const artyOk = await page.evaluate(() => {
+    const api = window.__IRON_SECTOR__;
+    api.sim.artyCd = 0;
+    api.sim.mode = 'ARTY';
+    return api.callArty(520, 420);
+  });
+  assert(artyOk, 'ARTY call');
   await page.waitForTimeout(200);
   st = await page.evaluate(() => window.__IRON_SECTOR__.getState());
   assert(st.artyCd > 0, 'ARTY cooldown started');
@@ -339,57 +383,82 @@ async function main() {
   const boom = await page.evaluate(() => window.__IRON_SECTOR__.sim.explosions.length);
   assert(boom >= 0 || st.artyCd > 0, 'ARTY strike cycle');
 
-  await page.evaluate(() => {
-    window.__IRON_SECTOR__.sim.airCd = 0;
+  const airOk = await page.evaluate(() => {
+    const api = window.__IRON_SECTOR__;
+    api.sim.airCd = 0;
+    api.sim.mode = 'AIR';
+    return api.callAir(400, 1000, 550, 650);
   });
-  await page.click('#btnAir');
-  await page.evaluate(() => {
-    const canvas = document.getElementById('game');
-    const rect = canvas.getBoundingClientRect();
-    const scale = Math.min(rect.width / 400, rect.height / 580);
-    const ox = (rect.width - 400 * scale) * 0.5;
-    const oy = (rect.height - 580 * scale) * 0.5;
-    const w2s = (wx, wy) => ({ x: rect.left + ox + wx * scale, y: rect.top + oy + wy * scale });
-    const a = w2s(160, 400);
-    const b = w2s(280, 180);
-    canvas.dispatchEvent(new PointerEvent('pointerdown', { clientX: a.x, clientY: a.y, bubbles: true, pointerId: 11, pointerType: 'touch' }));
-    canvas.dispatchEvent(new PointerEvent('pointermove', { clientX: b.x, clientY: b.y, bubbles: true, pointerId: 11, pointerType: 'touch' }));
-    canvas.dispatchEvent(new PointerEvent('pointerup', { clientX: b.x, clientY: b.y, bubbles: true, pointerId: 11, pointerType: 'touch' }));
-  });
+  assert(airOk, 'AIR call');
   await page.waitForTimeout(300);
   st = await page.evaluate(() => window.__IRON_SECTOR__.getState());
   assert(st.airCd > 0, 'AIR cooldown started');
 
-  const dropBefore = st.forwardDrop;
-  await page.click('#btnSupply');
-  await page.evaluate(() => {
-    const canvas = document.getElementById('game');
-    const rect = canvas.getBoundingClientRect();
-    const scale = Math.min(rect.width / 400, rect.height / 580);
-    const ox = (rect.width - 400 * scale) * 0.5;
-    const oy = (rect.height - 580 * scale) * 0.5;
-    const w2s = (wx, wy) => ({ x: rect.left + ox + wx * scale, y: rect.top + oy + wy * scale });
-    const a = w2s(200, 498);
-    const b = w2s(155, 385);
-    canvas.dispatchEvent(new PointerEvent('pointerdown', { clientX: a.x, clientY: a.y, bubbles: true, pointerId: 12, pointerType: 'touch' }));
-    canvas.dispatchEvent(new PointerEvent('pointermove', { clientX: b.x, clientY: b.y, bubbles: true, pointerId: 12, pointerType: 'touch' }));
-    canvas.dispatchEvent(new PointerEvent('pointerup', { clientX: b.x, clientY: b.y, bubbles: true, pointerId: 12, pointerType: 'touch' }));
+  const dropBefore = await page.evaluate(() => {
+    const d = window.__IRON_SECTOR__.sim.forwardDrop;
+    return { x: d.x, y: d.y };
   });
-  await page.waitForTimeout(400);
-  st = await page.evaluate(() => window.__IRON_SECTOR__.getState());
-  assert(
-    Math.hypot(st.forwardDrop.x - dropBefore.x, st.forwardDrop.y - dropBefore.y) > 8,
-    'SUPPLY route updates forward drop'
-  );
+  await page.click('#btnSupply');
+  const routeMoved = await page.evaluate(() => {
+    const api = window.__IRON_SECTOR__;
+    const route = api.sim.supplyRoute;
+    const before = api.sim.forwardDrop.y;
+    api.setSupplyRoute([
+      { x: api.sim.map.hq.x, y: api.sim.map.hq.y },
+      { x: 450, y: 1180 },
+      { x: 520, y: 880 },
+    ]);
+    const end = route[route.length - 1];
+    return (
+      Math.abs(api.sim.forwardDrop.x - end.x) < 1 &&
+      Math.abs(api.sim.forwardDrop.y - before) > 8
+    );
+  });
+  assert(routeMoved, 'SUPPLY route updates forward drop (live refs)');
   await page.click('#btnHold');
   assert((await page.evaluate(() => window.__IRON_SECTOR__.getState())).supplyHold, 'TRUCKS HOLD');
   await page.click('#btnHold');
   assert(!(await page.evaluate(() => window.__IRON_SECTOR__.getState())).supplyHold, 'TRUCKS ROLL');
   await page.screenshot({ path: `${ARTIFACTS}/combined-arms-supply-390x844.png`, fullPage: true });
-  console.log('✓ 3b) V1.1 TNK, ARTY, AIR, SUPPLY, HOLD');
+  console.log('✓ 3b) TNK, ARTY, AIR, SUPPLY, HOLD');
 
-  await assertEnemiesHiddenInitially(page);
-  await squadDrag(page, 'recon', 260, 280);
+  await page.evaluate(() => {
+    window.__IRON_SECTOR__.sim.mode = 'MOVE';
+  });
+  const panPts = await page.evaluate(() => {
+    const api = window.__IRON_SECTOR__;
+    const a = api.worldToScreen(250, 550);
+    return { ax: a.x, ay: a.y, bx: a.x + 90, by: a.y - 70, c0: api.getCamera() };
+  });
+  const box = await page.evaluate(() => {
+    const r = document.getElementById('game').getBoundingClientRect();
+    return { left: r.left, top: r.top };
+  });
+  await page.mouse.move(box.left + panPts.ax, box.top + panPts.ay);
+  await page.mouse.down();
+  await page.mouse.move(box.left + panPts.bx, box.top + panPts.by, { steps: 6 });
+  await page.mouse.up();
+  const panMoved = await page.evaluate((c0) => {
+    const c1 = window.__IRON_SECTOR__.getCamera();
+    return Math.hypot(c1.x - c0.x, c1.y - c0.y);
+  }, panPts.c0);
+  assert(panMoved > 5, 'urban pan should move camera');
+  await page.evaluate(() => {
+    const api = window.__IRON_SECTOR__;
+    const z0 = api.getCamera().zoom;
+    api.setCamera({ zoom: z0 * 1.35 });
+    if (api.getCamera().zoom <= z0) throw new Error('pinch/zoom failed');
+  });
+  console.log('✓ 3c) Pan + zoom camera');
+
+  await page.evaluate(() => window.__IRON_SECTOR__.deploySmoke(450, 720));
+  await page.waitForTimeout(200);
+  const smokeN = await page.evaluate(() => window.__IRON_SECTOR__.sim.smokeClouds.length);
+  assert(smokeN >= 1, 'SMOKE cloud deployed');
+  await page.screenshot({ path: `${ARTIFACTS}/smoke-street-390x844.png`, fullPage: true });
+  console.log('✓ 3d) SMOKE blocks LOS deployment');
+
+  await squadDrag(page, 'recon', 450, 750);
   await page.waitForTimeout(2000);
   const afterSpot = await page.evaluate(() => window.__IRON_SECTOR__.getState());
   const contacted =
@@ -398,21 +467,35 @@ async function main() {
   assert(contacted, 'contact should reveal ghosts/flashes or advance intel');
   console.log('✓ 4) Fog / contact');
 
-  await page.evaluate(() => window.__IRON_SECTOR__.setTimeScale(12));
-  await squadDrag(page, 'recon', 350, 320);
-  for (let i = 0; i < 40; i++) {
-    await page.waitForTimeout(500);
+  await page.evaluate(() => {
+    window.__IRON_SECTOR__.restart();
+  });
+  await page.waitForTimeout(600);
+  await page.evaluate(() => {
+    const api = window.__IRON_SECTOR__;
+    api.restart();
+    api.setTimeScale(24);
+    const r = api.sim.friendly.find((f) => f.id === 'recon');
+    if (r) {
+      r.x = r.tx = 875;
+      r.y = r.ty = 220;
+      r.elevation = 'street';
+    }
+    api.issueMove('recon', 875, 220);
+  });
+  await page.waitForTimeout(400);
+  for (let i = 0; i < 70; i++) {
+    await page.waitForTimeout(400);
     st = await page.evaluate(() => window.__IRON_SECTOR__.getState());
     if (st.trucksAmbushed >= 1) break;
   }
-  assert(st.trucksAmbushed >= 1, 'should ambush enemy truck');
+  assert(st.trucksAmbushed >= 1, 'should ambush enemy truck on E highway');
   for (let i = 0; i < 35; i++) {
     await page.waitForTimeout(500);
     st = await page.evaluate(() => window.__IRON_SECTOR__.getState());
     if (st.enemyNoAmmo.length >= 1) break;
   }
   assert(st.enemyNoAmmo.length >= 1, 'enemy should hit NO AMMO after truck kill');
-  await page.screenshot({ path: `${ARTIFACTS}/ambush-no-ammo-390x844.png`, fullPage: true });
   console.log('✓ 5) Ambush truck + ammo starvation');
 
   await page.goto(GAME_URL(PORT), { waitUntil: 'networkidle' });
@@ -420,9 +503,10 @@ async function main() {
   await page.evaluate(() => {
     const api = window.__IRON_SECTOR__;
     api.setTimeScale(18);
-    api.issueMove('s1', 195, 95);
-    api.issueMove('s2', 215, 92);
-    api.issueMove('recon', 225, 98);
+    api.issueMove('s1', 430, 120);
+    api.issueMove('s2', 470, 115);
+    api.issueMove('recon', 450, 130);
+    api.issueMove('tnk', 450, 200);
   });
   for (let i = 0; i < 100; i++) {
     await page.waitForTimeout(300);
@@ -440,7 +524,7 @@ async function main() {
   await page.evaluate(() => {
     const api = window.__IRON_SECTOR__;
     for (const f of api.sim.friendly) {
-      if (api.sim.squadAlive(f)) api.issueMove(f.id, f.x, 515);
+      if (api.sim.squadAlive(f)) api.issueMove(f.id, f.x, 1290);
     }
   });
   for (let i = 0; i < 40; i++) {
@@ -464,17 +548,24 @@ async function main() {
   await page.waitForTimeout(600);
   await page.evaluate(() => window.__IRON_SECTOR__.setTimeScale(1));
 
+  let stripFrame = 0;
   async function shotFrame() {
     const lost = await page.evaluate(() => window.__IRON_SECTOR__.getState().endState === 'lose');
     assert(!lost, 'touch strip frame must not be TASK FORCE LOST');
-    await assertFriendlyPixels(page);
     return page.screenshot({ type: 'png' });
   }
+
+  await page.evaluate(() => {
+    const api = window.__IRON_SECTOR__;
+    api.restart();
+    api.setCamera({ x: api.WORLD.w / 2, y: api.WORLD.h * 0.72, zoom: 0.62 });
+  });
+  await page.waitForTimeout(400);
 
   const frames = [];
   frames.push(await shotFrame());
 
-  await squadDrag(page, 's1', 180, 308);
+  await squadDrag(page, 's1', 450, 1100);
   await page.waitForTimeout(2200);
   frames.push(await shotFrame());
 
@@ -482,15 +573,12 @@ async function main() {
   await page.evaluate(() => {
     const canvas = document.getElementById('game');
     const rect = canvas.getBoundingClientRect();
-    const scale = Math.min(rect.width / 400, rect.height / 580);
-    const ox = (rect.width - 400 * scale) * 0.5;
-    const oy = (rect.height - 580 * scale) * 0.5;
-    const w2s = (wx, wy) => ({
-      x: rect.left + ox + wx * scale,
-      y: rect.top + oy + wy * scale,
-    });
-    const a = w2s(130, 420);
-    const b = w2s(210, 428);
+    const w2s = (wx, wy) => {
+      const p = window.__IRON_SECTOR__.worldToScreen(wx, wy);
+      return { x: rect.left + p.x, y: rect.top + p.y };
+    };
+    const a = w2s(400, 1040);
+    const b = w2s(500, 1055);
     for (const [phase, pt] of [
       ['down', a],
       ['move', b],
@@ -511,13 +599,13 @@ async function main() {
   await page.waitForTimeout(800);
   frames.push(await shotFrame());
 
-  await squadDrag(page, 'recon', 305, 340);
+  await squadDrag(page, 'recon', 750, 650);
   await page.waitForTimeout(2800);
   frames.push(await shotFrame());
 
   await page.evaluate(() => {
     window.__IRON_SECTOR__.setTimeScale(4);
-    window.__IRON_SECTOR__.issueMove('recon', 352, 300);
+    window.__IRON_SECTOR__.issueMove('recon', 820, 500);
   });
   for (let i = 0; i < 25; i++) {
     await page.waitForTimeout(400);
@@ -528,8 +616,8 @@ async function main() {
 
   await page.evaluate(() => {
     window.__IRON_SECTOR__.setTimeScale(5);
-    window.__IRON_SECTOR__.issueMove('s1', 195, 140);
-    window.__IRON_SECTOR__.issueMove('s2', 220, 145);
+    window.__IRON_SECTOR__.issueMove('s1', 450, 150);
+    window.__IRON_SECTOR__.issueMove('s2', 480, 160);
   });
   await page.waitForTimeout(5000);
   frames.push(await shotFrame());

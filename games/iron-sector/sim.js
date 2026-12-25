@@ -1,5 +1,13 @@
-/** IRON SECTOR — 2D tactical sector simulation (world units) */
-export const WORLD = { w: 400, h: 580 };
+/** IRON SECTOR — Urban V2 tactical simulation */
+import {
+  WORLD,
+  createUrbanMap,
+  buildingAt,
+  buildingCenter,
+  nearestStreetPoint,
+} from './urban-map.js';
+
+export { WORLD };
 
 const COVER_DR = 0.3;
 const SNAP_DIST = 42;
@@ -15,36 +23,8 @@ function clamp(v, a, b) {
   return Math.max(a, Math.min(b, v));
 }
 
-/** Static map cover segments */
 export function createMap() {
-  return {
-    ridge: { y: 300, x0: 70, x1: 330, thick: 14 },
-    ruins: [
-      { x: 155, y: 335, w: 35, h: 28 },
-      { x: 210, y: 328, w: 40, h: 32 },
-      { x: 175, y: 365, w: 50, h: 22 },
-    ],
-    woods: { x: 285, y: 120, w: 58, h: 420 },
-    hq: { x: 200, y: 498, r: 22 },
-    extractY: 430,
-    mainRoad: [
-      { x: 95, y: 510 },
-      { x: 88, y: 400 },
-      { x: 92, y: 300 },
-      { x: 100, y: 180 },
-    ],
-    backRoad: [
-      { x: 55, y: 510 },
-      { x: 48, y: 380 },
-      { x: 42, y: 260 },
-      { x: 50, y: 140 },
-    ],
-    eastHighway: [
-      { x: 358, y: 40 },
-      { x: 358, y: 520 },
-    ],
-    hub: { x: 200, y: 75, r: 28, hp: 70, maxHp: 70 },
-  };
+  return createUrbanMap();
 }
 
 function soldierOffsets(n, along, perp, span) {
@@ -83,6 +63,8 @@ function makeTank(cfg) {
     fireCd: 0,
     facing: cfg.enemy ? Math.PI / 2 : -Math.PI / 2,
     label: cfg.label,
+    elevation: 'street',
+    buildingId: null,
   };
 }
 
@@ -111,6 +93,8 @@ function makeSquad(cfg) {
     fireCd: 0,
     facing: -Math.PI / 2,
     label: cfg.label,
+    elevation: 'street',
+    buildingId: null,
   };
 }
 
@@ -128,6 +112,8 @@ export function createSim() {
   let trenchCharges = 3;
   let artyCd = 0;
   let airCd = 0;
+  let smokeCd = 0;
+  const smokeClouds = [];
   const artyPending = [];
   const airRuns = [];
   const ammoPulses = [];
@@ -146,13 +132,17 @@ export function createSim() {
   function defaultSupplyRoute() {
     return [
       { x: map.hq.x, y: map.hq.y },
-      { x: 115, y: 440 },
-      { x: 145, y: 365 },
-      { x: 178, y: 322 },
+      { x: 450, y: 1180 },
+      { x: 450, y: 1080 },
+      { x: 450, y: 1020 },
     ];
   }
-  let supplyRoute = defaultSupplyRoute();
-  let forwardDrop = { x: 178, y: 322, r: 40 };
+  const supplyRoute = defaultSupplyRoute();
+  const forwardDrop = {
+    x: supplyRoute[supplyRoute.length - 1].x,
+    y: supplyRoute[supplyRoute.length - 1].y,
+    r: 44,
+  };
   let supplyTrucksHold = false;
   const supplyTrucks = [
     { id: 0, hp: 55, maxHp: 55, seg: 0, t: 0, leg: 'out', alive: true, stagger: 0 },
@@ -166,8 +156,8 @@ export function createSim() {
       id: 's1',
       label: '1st',
       count: 5,
-      x: 165,
-      y: 468,
+      x: 380,
+      y: 1260,
       speed: 48,
       vision: 130,
       range: 95,
@@ -178,8 +168,8 @@ export function createSim() {
       id: 's2',
       label: '2nd',
       count: 5,
-      x: 235,
-      y: 468,
+      x: 520,
+      y: 1260,
       speed: 52,
       vision: 125,
       range: 92,
@@ -190,8 +180,8 @@ export function createSim() {
       id: 'recon',
       label: 'Recon',
       count: 3,
-      x: 200,
-      y: 485,
+      x: 450,
+      y: 1275,
       speed: 68,
       vision: 175,
       range: 88,
@@ -202,8 +192,8 @@ export function createSim() {
     makeTank({
       id: 'tnk',
       label: 'TNK',
-      x: 200,
-      y: 455,
+      x: 450,
+      y: 1235,
       speed: 36,
       vision: 140,
       range: 115,
@@ -218,8 +208,8 @@ export function createSim() {
       id: 'e1',
       label: 'E-Alpha',
       count: 5,
-      x: 190,
-      y: 255,
+      x: 420,
+      y: 480,
       speed: 40,
       vision: 110,
       range: 90,
@@ -231,8 +221,8 @@ export function createSim() {
       id: 'e2',
       label: 'E-Bravo',
       count: 5,
-      x: 250,
-      y: 245,
+      x: 520,
+      y: 460,
       speed: 40,
       vision: 110,
       range: 90,
@@ -258,8 +248,8 @@ export function createSim() {
       id: 'e-tnk',
       label: 'E-TNK',
       enemy: true,
-      x: 235,
-      y: 185,
+      x: 600,
+      y: 380,
       speed: 28,
       vision: 125,
       range: 105,
@@ -267,10 +257,10 @@ export function createSim() {
       fireRate: 0.62,
       maxHp: 58,
       patrol: [
-        { x: 210, y: 175 },
-        { x: 265, y: 195 },
-        { x: 240, y: 225 },
-        { x: 195, y: 205 },
+        { x: 520, y: 400 },
+        { x: 620, y: 360 },
+        { x: 580, y: 300 },
+        { x: 500, y: 340 },
       ],
       patrolI: 0,
     }),
@@ -319,9 +309,11 @@ export function createSim() {
     return segIntersectsRect(x0, y0, x1, y1, w.x, w.y, w.w, w.h);
   }
 
-  function hasLOS(x0, y0, x1, y1) {
+  function hasLOS(x0, y0, x1, y1, elev0 = 'street', elev1 = 'street') {
     if (blockedByRidge(x0, y0, x1, y1)) return false;
     if (blockedByWoods(x0, y0, x1, y1)) return false;
+    if (blockedByBuildings(x0, y0, x1, y1, elev0, elev1)) return false;
+    if (blockedBySmoke(x0, y0, x1, y1)) return false;
     return true;
   }
 
@@ -373,13 +365,26 @@ export function createSim() {
         }
       }
     }
+    for (const bc of map.barricades || []) {
+      const cx = bc.x + bc.w / 2;
+      const cy = bc.y + bc.h / 2;
+      const d = dist(x, y, cx, cy);
+      if (d < bestD && d <= SNAP_DIST + 8) {
+        bestD = d;
+        best = { x: cx, y: cy, type: 'barricade', nx: 0, ny: 1 };
+      }
+    }
     return best;
   }
 
   function squadInCover(sq) {
+    if (sq.elevation === 'indoors') return true;
+    if (sq.elevation === 'rooftop') return false;
     const c = snapCover(sq.x, sq.y);
     if (c) return true;
     if (pointInWoods(sq.x, sq.y) && sq.recon) return true;
+    const rb = buildingAt(map, sq.x, sq.y);
+    if (rb?.rubble) return true;
     return false;
   }
 
@@ -404,12 +409,15 @@ export function createSim() {
       if (!squadAlive(f)) continue;
       for (const e of enemy) {
         if (!squadAlive(e)) continue;
-        if (hasLOS(f.x, f.y, e.x, e.y) && dist(f.x, f.y, e.x, e.y) <= f.vision) {
+        if (
+          hasLOS(f.x, f.y, e.x, e.y, f.elevation, e.elevation) &&
+          dist(f.x, f.y, e.x, e.y) <= squadVision(f)
+        ) {
           vis.add(e.id);
         }
       }
       if (phase === 'destroy' && hub.hp > 0) {
-        if (hasLOS(f.x, f.y, hub.x, hub.y) && dist(f.x, f.y, hub.x, hub.y) <= f.vision) {
+        if (hasLOS(f.x, f.y, hub.x, hub.y, f.elevation, 'street') && dist(f.x, f.y, hub.x, hub.y) <= squadVision(f)) {
           vis.add('hub');
         }
       }
@@ -515,18 +523,120 @@ export function createSim() {
     }
   }
 
+  function syncForwardDropFromRoute() {
+    const end = supplyRoute[supplyRoute.length - 1];
+    forwardDrop.x = end.x;
+    forwardDrop.y = end.y;
+  }
+
   function setSupplyRoute(points) {
     if (points.length < 2) return false;
-    supplyRoute = [{ x: map.hq.x, y: map.hq.y }, ...points.slice(1)];
-    const end = supplyRoute[supplyRoute.length - 1];
-    forwardDrop = { x: end.x, y: end.y, r: 40 };
+    supplyRoute.length = 0;
+    supplyRoute.push({ x: map.hq.x, y: map.hq.y });
+    for (let i = 1; i < points.length; i++) {
+      supplyRoute.push({ x: points[i].x, y: points[i].y });
+    }
+    syncForwardDropFromRoute();
     for (const st of supplyTrucks) {
       st.seg = 0;
       st.t = 0.05 * st.id;
       st.leg = 'out';
     }
+    mode = 'MOVE';
     commandsIssued++;
     return true;
+  }
+
+  function setForwardDrop(wx, wy) {
+    const end = supplyRoute[supplyRoute.length - 1];
+    end.x = clamp(wx, 40, WORLD.w - 40);
+    end.y = clamp(wy, 40, WORLD.h - 40);
+    forwardDrop.x = end.x;
+    forwardDrop.y = end.y;
+    for (const st of supplyTrucks) {
+      st.seg = 0;
+      st.t = 0.05 * st.id;
+      st.leg = 'out';
+    }
+    mode = 'MOVE';
+    commandsIssued++;
+    return true;
+  }
+
+  function deploySmoke(wx, wy) {
+    if (smokeCd > 0) return false;
+    smokeClouds.push({ x: wx, y: wy, r: 58, t: 12 });
+    smokeCd = 16;
+    mode = 'MOVE';
+    commandsIssued++;
+    return true;
+  }
+
+  function setElevation(squadId, elevation) {
+    const sq = friendly.find((f) => f.id === squadId);
+    if (!sq || sq.isTank || !squadAlive(sq) || !sq.buildingId) return false;
+    const b = map.buildings.find((x) => x.id === sq.buildingId);
+    if (!b || b.rubble) return false;
+    const c = buildingCenter(b);
+    if (elevation === 'rooftop') {
+      sq.elevation = 'rooftop';
+      sq.x = c.x;
+      sq.y = c.y;
+      sq.tx = c.x;
+      sq.ty = c.y;
+    } else if (elevation === 'indoors') {
+      sq.elevation = 'indoors';
+      sq.x = c.x;
+      sq.y = c.y;
+      sq.tx = c.x;
+      sq.ty = c.y;
+    }
+    return true;
+  }
+
+  function squadVision(sq) {
+    let v = sq.vision;
+    if (sq.elevation === 'rooftop') v *= 1.38;
+    if (sq.elevation === 'indoors') v *= 0.72;
+    return v;
+  }
+
+  function blockedByBuildings(x0, y0, x1, y1, viewerElev, targetElev) {
+    for (const b of map.buildings) {
+      if (b.rubble) continue;
+      if (
+        segIntersectsRect(x0, y0, x1, y1, b.x, b.y, b.w, b.h) &&
+        !(viewerElev === 'rooftop' && targetElev === 'street' && y1 > b.y + b.h * 0.5)
+      ) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  function blockedBySmoke(x0, y0, x1, y1) {
+    const midX = (x0 + x1) * 0.5;
+    const midY = (y0 + y1) * 0.5;
+    for (const s of smokeClouds) {
+      if (dist(midX, midY, s.x, s.y) < s.r) return true;
+    }
+    return false;
+  }
+
+  function damageBuildingAt(x, y, amount) {
+    const b = buildingAt(map, x, y);
+    if (!b || b.rubble) return;
+    b.hp -= amount;
+    if (b.hp <= 0) {
+      b.rubble = true;
+      for (const sq of [...friendly, ...enemy]) {
+        if (sq.buildingId === b.id && sq.elevation === 'rooftop') {
+          sq.elevation = 'street';
+          sq.buildingId = null;
+          sq.y = b.y + b.h + 16;
+        }
+      }
+    }
   }
 
   function spawnEnemyTruck() {
@@ -626,7 +736,12 @@ export function createSim() {
       if (!squadAlive(e)) continue;
       for (const f of friendly) {
         if (!squadAlive(f)) continue;
-        if (hasLOS(e.x, e.y, f.x, f.y) && dist(e.x, e.y, f.x, f.y) <= e.vision) enemySees.add(f.id);
+        if (
+          hasLOS(e.x, e.y, f.x, f.y, e.elevation, f.elevation) &&
+          dist(e.x, e.y, f.x, f.y) <= e.vision
+        ) {
+          enemySees.add(f.id);
+        }
       }
     }
 
@@ -651,13 +766,15 @@ export function createSim() {
       for (const t of targets) {
         const d = dist(sq.x, sq.y, t.x, t.y);
         let maxR = sq.range + (sq.isTank ? 25 : 0);
+        if (sq.elevation === 'rooftop' && !sq.isTank) maxR += 14;
         if (d > maxR) continue;
         const los =
           sq.enemy
-            ? hasLOS(sq.x, sq.y, t.x, t.y)
-            : (vis.has(t.id) || t.isTank) && hasLOS(sq.x, sq.y, t.x, t.y);
+            ? hasLOS(sq.x, sq.y, t.x, t.y, sq.elevation, t.elevation)
+            : (vis.has(t.id) || t.isTank) &&
+              hasLOS(sq.x, sq.y, t.x, t.y, sq.elevation, t.elevation);
         if (!los && !sq.enemy) continue;
-        if (sq.enemy && !hasLOS(sq.x, sq.y, t.x, t.y)) continue;
+        if (sq.enemy && !hasLOS(sq.x, sq.y, t.x, t.y, sq.elevation, t.elevation)) continue;
         if (d < bestD) {
           bestD = d;
           best = t;
@@ -669,7 +786,10 @@ export function createSim() {
         for (const tr of trucks) {
           if (tr.team !== 'enemy' || tr.hp <= 0) continue;
           const p = truckPos(tr);
-          if (dist(sq.x, sq.y, p.x, p.y) <= sq.range + 20 && hasLOS(sq.x, sq.y, p.x, p.y)) {
+          if (
+            dist(sq.x, sq.y, p.x, p.y) <= sq.range + 20 &&
+            hasLOS(sq.x, sq.y, p.x, p.y, sq.elevation, 'street')
+          ) {
             truckTgt = tr;
             break;
           }
@@ -695,7 +815,7 @@ export function createSim() {
 
       if (phase === 'destroy' && hub.hp > 0 && !sq.enemy && vis.has('hub')) {
         const d = dist(sq.x, sq.y, hub.x, hub.y);
-        if (d <= sq.range + 30 && hasLOS(sq.x, sq.y, hub.x, hub.y)) {
+        if (d <= sq.range + 30 && hasLOS(sq.x, sq.y, hub.x, hub.y, sq.elevation, 'street')) {
           sq.facing = Math.atan2(hub.y - sq.y, hub.x - sq.x);
           fireBullet(sq, hub.x, hub.y, 6, 'friendly', false);
           hub.hp -= sq.isTank ? 22 : 16;
@@ -742,7 +862,10 @@ export function createSim() {
     if (hubStrikeT > 0) return;
     hubStrikeT = 14 + Math.random() * 5;
     const spotted = friendly.filter(
-      (f) => squadAlive(f) && f.y < map.ridge.y - 8 && hasLOS(hub.x, hub.y, f.x, f.y)
+      (f) =>
+        squadAlive(f) &&
+        f.y < map.hub.y + 220 &&
+        hasLOS(hub.x, hub.y, f.x, f.y, 'street', f.elevation)
     );
     if (!spotted.length) return;
     const tgt = spotted[(Math.random() * spotted.length) | 0];
@@ -793,6 +916,7 @@ export function createSim() {
         }
       }
     }
+    damageBuildingAt(x, y, amount * 1.8);
   }
 
   function callArty(wx, wy) {
@@ -800,7 +924,9 @@ export function createSim() {
     let spotted = false;
     for (const f of friendly) {
       if (!squadAlive(f)) continue;
-      if (hasLOS(f.x, f.y, wx, wy) && dist(f.x, f.y, wx, wy) <= f.vision) spotted = true;
+      if (hasLOS(f.x, f.y, wx, wy, f.elevation, 'street') && dist(f.x, f.y, wx, wy) <= squadVision(f)) {
+        spotted = true;
+      }
     }
     artyPending.push({
       x: wx,
@@ -843,6 +969,11 @@ export function createSim() {
   function updateArtyAir(dt) {
     if (artyCd > 0) artyCd = Math.max(0, artyCd - dt);
     if (airCd > 0) airCd = Math.max(0, airCd - dt);
+    if (smokeCd > 0) smokeCd = Math.max(0, smokeCd - dt);
+    for (let i = smokeClouds.length - 1; i >= 0; i--) {
+      smokeClouds[i].t -= dt;
+      if (smokeClouds[i].t <= 0) smokeClouds.splice(i, 1);
+    }
 
     for (let i = artyPending.length - 1; i >= 0; i--) {
       const a = artyPending[i];
@@ -971,13 +1102,39 @@ export function createSim() {
   function issueMove(squadId, wx, wy) {
     const sq = friendly.find((f) => f.id === squadId);
     if (!sq || !squadAlive(sq)) return;
-    const snap = snapCover(wx, wy);
-    if (snap) {
+    let tx = clamp(wx, 20, WORLD.w - 20);
+    let ty = clamp(wy, 20, WORLD.h - 20);
+    if (sq.isTank) {
+      const b = buildingAt(map, tx, ty);
+      if (b && !b.rubble) {
+        const st = nearestStreetPoint(map, tx, ty);
+        tx = st.x;
+        ty = st.y;
+      }
+      sq.buildingId = null;
+      sq.elevation = 'street';
+    } else if (sq.elevation === 'rooftop') {
+      /* rooftop hold position unless stair UI */
+    } else {
+      const b = buildingAt(map, tx, ty);
+      if (b && !b.rubble) {
+        const c = buildingCenter(b);
+        tx = c.x;
+        ty = c.y;
+        sq.buildingId = b.id;
+        sq.elevation = 'indoors';
+      } else {
+        sq.buildingId = null;
+        sq.elevation = 'street';
+      }
+    }
+    const snap = snapCover(tx, ty);
+    if (snap && sq.elevation === 'street') {
       sq.tx = snap.x;
       sq.ty = snap.y;
     } else {
-      sq.tx = clamp(wx, 20, WORLD.w - 20);
-      sq.ty = clamp(wy, 20, WORLD.h - 20);
+      sq.tx = tx;
+      sq.ty = ty;
     }
     commandsIssued++;
   }
@@ -992,7 +1149,15 @@ export function createSim() {
   }
 
   function reset() {
-    Object.assign(hub, createMap().hub);
+    const freshMap = createMap();
+    Object.assign(hub, freshMap.hub);
+    for (const b of map.buildings) {
+      const src = freshMap.buildings.find((x) => x.id === b.id);
+      if (src) {
+        b.hp = src.hp;
+        b.rubble = false;
+      }
+    }
     elapsed = 0;
     phase = 'destroy';
     endState = null;
@@ -1016,8 +1181,12 @@ export function createSim() {
     artyPending.length = 0;
     airRuns.length = 0;
     ammoPulses.length = 0;
-    supplyRoute = defaultSupplyRoute();
-    forwardDrop = { x: supplyRoute[supplyRoute.length - 1].x, y: supplyRoute[supplyRoute.length - 1].y, r: 40 };
+    const routeFresh = defaultSupplyRoute();
+    supplyRoute.length = 0;
+    for (const p of routeFresh) supplyRoute.push({ ...p });
+    syncForwardDropFromRoute();
+    smokeCd = 0;
+    smokeClouds.length = 0;
     supplyTrucksHold = false;
     for (const st of supplyTrucks) {
       st.hp = st.maxHp;
@@ -1028,10 +1197,10 @@ export function createSim() {
     }
 
     const initFriendly = [
-      { id: 's1', x: 165, y: 468, count: 5, ammoMax: 120 },
-      { id: 's2', x: 235, y: 468, count: 5, ammoMax: 110 },
-      { id: 'recon', x: 200, y: 485, count: 3, ammoMax: 90, recon: true },
-      { id: 'tnk', x: 200, y: 455, tank: true },
+      { id: 's1', x: 380, y: 1260, count: 5, ammoMax: 120 },
+      { id: 's2', x: 520, y: 1260, count: 5, ammoMax: 110 },
+      { id: 'recon', x: 450, y: 1275, count: 3, ammoMax: 90, recon: true },
+      { id: 'tnk', x: 450, y: 1235, tank: true },
     ];
     for (const cfg of initFriendly) {
       const prev = friendly.find((f) => f.id === cfg.id);
@@ -1069,10 +1238,10 @@ export function createSim() {
       Object.assign(prev, sq);
     }
     const initEnemy = {
-      e1: [190, 255, 5],
-      e2: [250, 245, 5],
+      e1: [420, 480, 5],
+      e2: [520, 460, 5],
       guard: [map.hub.x + 35, map.hub.y + 10, 4],
-      'e-tnk': [235, 185, 1],
+      'e-tnk': [600, 380, 1],
     };
     for (const e of enemy) {
       if (e.id === 'e-tnk') {
@@ -1082,8 +1251,8 @@ export function createSim() {
             id: 'e-tnk',
             label: 'E-TNK',
             enemy: true,
-            x: 235,
-            y: 185,
+            x: 600,
+            y: 380,
             speed: e.speed,
             vision: e.vision,
             range: e.range,
@@ -1128,7 +1297,6 @@ export function createSim() {
       airCd,
       supplyHold: supplyTrucksHold,
       supplyTrucksAlive: livingSupplyTrucks().length,
-      forwardDrop,
       commandsIssued,
       trucksAmbushed,
       hubHp: hub.hp,
@@ -1141,6 +1309,8 @@ export function createSim() {
         hullDown: !!f.hullDown,
         pinned: f.pinned,
         isTank: !!f.isTank,
+        elevation: f.elevation,
+        buildingId: f.buildingId,
       })),
       enemyTankAlive: squadAlive(enemy.find((e) => e.id === 'e-tnk') || {}),
       forwardDrop: { ...forwardDrop },
@@ -1157,8 +1327,13 @@ export function createSim() {
     trenches,
     trucks,
     supplyTrucks,
-    supplyRoute,
-    forwardDrop,
+    smokeClouds,
+    get supplyRoute() {
+      return supplyRoute;
+    },
+    get forwardDrop() {
+      return forwardDrop;
+    },
     artyPending,
     airRuns,
     ammoPulses,
@@ -1194,7 +1369,13 @@ export function createSim() {
     },
     callArty,
     callAir,
+    deploySmoke,
     setSupplyRoute,
+    setForwardDrop,
+    setElevation,
+    get smokeCd() {
+      return smokeCd;
+    },
     get muteAudio() {
       return muteAudio;
     },
@@ -1209,6 +1390,7 @@ export function createSim() {
     visibleEnemyToFriendly,
     isEnemyTruckVisible,
     squadAlive,
+    squadVision,
     livingSoldiers,
     livingFriendlyCount() {
       return friendly.filter(squadAlive).length;

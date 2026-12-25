@@ -1,9 +1,11 @@
 import { createSim, WORLD } from './sim.js';
 import { createRenderer } from './render.js';
+import { createCamera, fitCamera, clampCamera } from './camera.js';
 
 const sim = createSim();
 const canvas = document.getElementById('game');
 const renderer = createRenderer(canvas);
+const cam = createCamera();
 
 const els = {
   obj: document.getElementById('hudObjective'),
@@ -14,10 +16,16 @@ const els = {
   btnMove: document.getElementById('btnMove'),
   btnTrench: document.getElementById('btnTrench'),
   btnSupply: document.getElementById('btnSupply'),
+  btnSmoke: document.getElementById('btnSmoke'),
   btnArty: document.getElementById('btnArty'),
   btnAir: document.getElementById('btnAir'),
   btnHold: document.getElementById('btnHold'),
   btnMute: document.getElementById('btnMute'),
+  btnZoomIn: document.getElementById('btnZoomIn'),
+  btnZoomOut: document.getElementById('btnZoomOut'),
+  btnZoomFit: document.getElementById('btnZoomFit'),
+  btnRoof: document.getElementById('btnRoof'),
+  btnGround: document.getElementById('btnGround'),
   tip: document.getElementById('starterTip'),
   endCard: document.getElementById('endCard'),
   endTitle: document.getElementById('endTitle'),
@@ -27,10 +35,16 @@ const els = {
 
 let lastTf = null;
 let layoutCache = null;
+let selectedId = 's1';
 let drag = { active: false, squadId: null, sx: 0, sy: 0, wx: 0, wy: 0 };
+let pan = { active: false, moved: false, startX: 0, startY: 0, camX: 0, camY: 0 };
+let dropDrag = { active: false };
+let pinch = { active: false, dist0: 0, zoom0: cam.zoom };
+let ptrStore = new Map();
 let trenchDraw = { active: false, points: [], screen: [] };
 let supplyDraw = { active: false, points: [], screen: [] };
 let airDraw = { active: false, sx: 0, sy: 0, x0: 0, y0: 0, x1: 0, y1: 0 };
+let ptrDownPt = { x: 0, y: 0 };
 let last = performance.now();
 let audioCtx = null;
 
@@ -38,7 +52,7 @@ function layout() {
   const w = window.innerWidth;
   const h = window.innerHeight;
   const topH = Math.min(44, Math.max(36, Math.floor(h * 0.052)));
-  const botH = Math.min(90, Math.max(88, Math.floor(h * 0.1)));
+  const botH = Math.min(96, Math.max(92, Math.floor(h * 0.105)));
   const playH = h - topH - botH;
   const play = { x: 0, y: 0, w, h: playH };
   document.documentElement.style.setProperty('--top-hud', `${topH}px`);
@@ -57,21 +71,40 @@ function fmtCd(sec) {
   return n > 0 ? `${n}s` : 'RDY';
 }
 
+function selectedSquad() {
+  return sim.friendly.find((f) => f.id === selectedId);
+}
+
+function updateFloorBtns() {
+  const sq = selectedSquad();
+  const inf = sq && sim.squadAlive(sq) && !sq.isTank;
+  const indoors = inf && sq.elevation === 'indoors' && sq.buildingId;
+  const roof = inf && sq.elevation === 'rooftop' && sq.buildingId;
+  if (els.btnRoof) els.btnRoof.hidden = !indoors;
+  if (els.btnGround) els.btnGround.hidden = !roof;
+}
+
 function updateHud() {
   els.obj.textContent = sim.phase === 'destroy' ? 'OBJ: DESTROY HUB' : 'OBJ: EXTRACT SOUTH';
   els.units.textContent = `UNITS ${sim.livingFriendlyCount()}/4`;
   els.trucks.textContent = `TRK ${sim.supplyTrucks.filter((t) => t.alive && t.hp > 0).length}/2`;
   els.timer.textContent = fmtTime(sim.elapsed);
   els.btnTrench.textContent = `TRENCH ${sim.trenchCharges}`;
+  if (els.btnSmoke) {
+    els.btnSmoke.textContent = sim.smokeCd > 0 ? `SMOKE ${fmtCd(sim.smokeCd)}` : 'SMOKE';
+    els.btnSmoke.disabled = sim.smokeCd > 0;
+  }
   els.btnArty.textContent = sim.artyCd > 0 ? `ARTY ${fmtCd(sim.artyCd)}` : 'ARTY';
   els.btnAir.textContent = sim.airCd > 0 ? `AIR ${fmtCd(sim.airCd)}` : 'AIR';
   els.btnHold.textContent = sim.supplyTrucksHold ? 'TRUCKS: HOLD' : 'TRUCKS: ROLL';
   els.btnMove.classList.toggle('active', sim.mode === 'MOVE');
   els.btnTrench.classList.toggle('active', sim.mode === 'TRENCH');
   els.btnSupply.classList.toggle('active', sim.mode === 'SUPPLY');
+  if (els.btnSmoke) els.btnSmoke.classList.toggle('active', sim.mode === 'SMOKE');
   els.btnArty.classList.toggle('active', sim.mode === 'ARTY');
   els.btnAir.classList.toggle('active', sim.mode === 'AIR');
   if (sim.commandsIssued >= 2) els.tip.hidden = true;
+  updateFloorBtns();
 }
 
 function ensureAudio() {
@@ -107,21 +140,27 @@ function hideEnd() {
 
 function restart() {
   sim.reset();
+  cam.x = WORLD.w / 2;
+  cam.y = WORLD.h * 0.72;
+  cam.zoom = 0.62;
   hideEnd();
   drag.active = false;
+  pan.active = false;
+  dropDrag.active = false;
   trenchDraw.active = false;
   supplyDraw.active = false;
   airDraw.active = false;
+  ptrStore.clear();
   updateHud();
 }
 
 function pickSquad(screenX, screenY, tf) {
   let best = null;
-  let bestD = 48;
+  let bestD = 52;
   for (const f of sim.friendly) {
     if (!sim.squadAlive(f)) continue;
     const p = renderer.toScreen(f.x, f.y, tf);
-    const rad = f.isTank ? 56 : 48;
+    const rad = f.isTank ? 58 : 50;
     const d = Math.hypot(p.x - screenX, p.y - screenY);
     if (d < Math.min(bestD, rad)) {
       bestD = d;
@@ -131,18 +170,56 @@ function pickSquad(screenX, screenY, tf) {
   return best;
 }
 
+function pickForwardDrop(screenX, screenY, tf) {
+  const fd = sim.forwardDrop;
+  const p = renderer.toScreen(fd.x, fd.y, tf);
+  const touchR = Math.max(36, fd.r * tf.s + 14);
+  return Math.hypot(p.x - screenX, p.y - screenY) < touchR;
+}
+
 function pointerPos(e) {
   const rect = canvas.getBoundingClientRect();
   return { x: e.clientX - rect.left, y: e.clientY - rect.top };
 }
 
+function refreshPinch() {
+  if (ptrStore.size < 2) {
+    pinch.active = false;
+    return;
+  }
+  const pts = [...ptrStore.values()];
+  const dx = pts[0].x - pts[1].x;
+  const dy = pts[0].y - pts[1].y;
+  const dist = Math.hypot(dx, dy);
+  if (!pinch.active) {
+    pinch.active = true;
+    pinch.dist0 = dist;
+    pinch.zoom0 = cam.zoom;
+    return;
+  }
+  const ratio = dist / (pinch.dist0 || 1);
+  cam.zoom = pinch.zoom0 * ratio;
+  clampCamera(cam);
+}
+
 function onDown(e) {
   e.preventDefault();
+  canvas.setPointerCapture?.(e.pointerId);
   ensureAudio();
   if (sim.endState || !lastTf) return;
   const { x, y } = pointerPos(e);
+  ptrStore.set(e.pointerId, { x, y });
+  ptrDownPt = { x, y };
+  refreshPinch();
+  if (ptrStore.size >= 2) return;
+
   const w = renderer.toWorld(x, y, lastTf);
 
+  if (sim.mode === 'SMOKE') {
+    if (sim.deploySmoke(w.x, w.y)) blip(240, 0.1);
+    updateHud();
+    return;
+  }
   if (sim.mode === 'ARTY') {
     if (sim.callArty(w.x, w.y)) blip(120, 0.15);
     updateHud();
@@ -159,6 +236,10 @@ function onDown(e) {
     return;
   }
   if (sim.mode === 'SUPPLY') {
+    if (pickForwardDrop(x, y, lastTf)) {
+      dropDrag.active = true;
+      return;
+    }
     supplyDraw.active = true;
     supplyDraw.points = [{ x: sim.map.hq.x, y: sim.map.hq.y }, w];
     supplyDraw.screen = [renderer.toScreen(sim.map.hq.x, sim.map.hq.y, lastTf), { x, y }];
@@ -171,20 +252,51 @@ function onDown(e) {
     return;
   }
   const sq = pickSquad(x, y, lastTf);
-  if (!sq) return;
-  drag.active = true;
-  drag.squadId = sq.id;
-  const p = renderer.toScreen(sq.x, sq.y, lastTf);
-  drag.sx = p.x;
-  drag.sy = p.y;
-  drag.wx = sq.x;
-  drag.wy = sq.y;
+  if (sq) {
+    drag.active = true;
+    drag.squadId = sq.id;
+    selectedId = sq.id;
+    const p = renderer.toScreen(sq.x, sq.y, lastTf);
+    drag.sx = p.x;
+    drag.sy = p.y;
+    drag.wx = sq.x;
+    drag.wy = sq.y;
+    updateFloorBtns();
+    return;
+  }
+  if (pickForwardDrop(x, y, lastTf)) {
+    dropDrag.active = true;
+    return;
+  }
+  pan.active = true;
+  pan.moved = false;
+  pan.startX = x;
+  pan.startY = y;
+  pan.camX = cam.x;
+  pan.camY = cam.y;
 }
 
 function onMove(e) {
   if (!lastTf) return;
   const { x, y } = pointerPos(e);
+  if (ptrStore.has(e.pointerId)) ptrStore.set(e.pointerId, { x, y });
+  if (ptrStore.size >= 2) {
+    refreshPinch();
+    return;
+  }
   const w = renderer.toWorld(x, y, lastTf);
+  if (dropDrag.active) {
+    sim.setForwardDrop(w.x, w.y);
+    return;
+  }
+  if (pan.active) {
+    const dx = (x - pan.startX) / lastTf.s;
+    const dy = (y - pan.startY) / lastTf.s;
+    if (Math.hypot(x - pan.startX, y - pan.startY) > 6) pan.moved = true;
+    cam.x = pan.camX - dx;
+    cam.y = pan.camY - dy;
+    return;
+  }
   if (airDraw.active) {
     airDraw.x1 = w.x;
     airDraw.y1 = w.y;
@@ -211,7 +323,21 @@ function onMove(e) {
   drag.wy = w.y;
 }
 
-function onUp() {
+function onUp(e) {
+  if (e?.pointerId != null) ptrStore.delete(e.pointerId);
+  pinch.active = false;
+
+  if (dropDrag.active) {
+    dropDrag.active = false;
+    sim.mode = 'MOVE';
+    blip(300, 0.06);
+    updateHud();
+    return;
+  }
+  if (pan.active) {
+    pan.active = false;
+    return;
+  }
   if (airDraw.active) {
     const { x0, y0, x1, y1 } = airDraw;
     airDraw.active = false;
@@ -221,11 +347,20 @@ function onUp() {
   }
   if (supplyDraw.active) {
     supplyDraw.active = false;
+    const end = supplyDraw.points[supplyDraw.points.length - 1];
+  const screenMove =
+      supplyDraw.screen.length >= 2
+        ? Math.hypot(
+            supplyDraw.screen[supplyDraw.screen.length - 1].x - supplyDraw.screen[0].x,
+            supplyDraw.screen[supplyDraw.screen.length - 1].y - supplyDraw.screen[0].y
+          )
+        : 0;
     if (supplyDraw.points.length >= 2) {
-      sim.setSupplyRoute(supplyDraw.points.map((p) => ({ ...p })));
-      sim.mode = 'MOVE';
-      blip(300, 0.08);
+      if (screenMove < 24) sim.setForwardDrop(end.x, end.y);
+      else sim.setSupplyRoute(supplyDraw.points.map((p) => ({ ...p })));
     }
+    sim.mode = 'MOVE';
+    blip(300, 0.08);
     supplyDraw.points = [];
     supplyDraw.screen = [];
     updateHud();
@@ -245,11 +380,17 @@ function onUp() {
   }
   if (drag.active && drag.squadId) {
     sim.issueMove(drag.squadId, drag.wx, drag.wy);
+    selectedId = drag.squadId;
     blip(400, 0.05);
     updateHud();
   }
   drag.active = false;
   drag.squadId = null;
+}
+
+function zoomBy(factor) {
+  cam.zoom *= factor;
+  clampCamera(cam);
 }
 
 els.btnRestart.addEventListener('click', restart);
@@ -267,6 +408,13 @@ els.btnSupply.addEventListener('click', () => {
   sim.mode = 'SUPPLY';
   updateHud();
 });
+if (els.btnSmoke) {
+  els.btnSmoke.addEventListener('click', () => {
+    if (sim.smokeCd > 0) return;
+    sim.mode = 'SMOKE';
+    updateHud();
+  });
+}
 els.btnArty.addEventListener('click', () => {
   if (sim.artyCd > 0) return;
   sim.mode = 'ARTY';
@@ -285,6 +433,26 @@ els.btnMute.addEventListener('click', () => {
   sim.muteAudio = !sim.muteAudio;
   els.btnMute.classList.toggle('muted', sim.muteAudio);
 });
+if (els.btnZoomIn) els.btnZoomIn.addEventListener('click', () => zoomBy(1.22));
+if (els.btnZoomOut) els.btnZoomOut.addEventListener('click', () => zoomBy(1 / 1.22));
+if (els.btnZoomFit) {
+  els.btnZoomFit.addEventListener('click', () => {
+    if (layoutCache) fitCamera(cam, layoutCache.play);
+    clampCamera(cam);
+  });
+}
+if (els.btnRoof) {
+  els.btnRoof.addEventListener('click', () => {
+    sim.setElevation(selectedId, 'rooftop');
+    updateHud();
+  });
+}
+if (els.btnGround) {
+  els.btnGround.addEventListener('click', () => {
+    sim.setElevation(selectedId, 'indoors');
+    updateHud();
+  });
+}
 
 canvas.addEventListener('pointerdown', onDown);
 canvas.addEventListener('pointermove', onMove);
@@ -306,6 +474,7 @@ function loop(now) {
     airPreview = { x0: a.x, y0: a.y, x1: b.x, y1: b.y };
   }
   const ui = {
+    cam,
     drag: { active: drag.active, sx: drag.sx, sy: drag.sy, wx: drag.wx, wy: drag.wy },
     trenchPts: trenchDraw.points,
     trenchScreen: trenchDraw.screen,
@@ -324,19 +493,37 @@ function worldToScreen(wx, wy) {
 
 window.__IRON_SECTOR__ = {
   getState: () => sim.snapshot(),
-  issueMove: (id, x, y) => sim.issueMove(id, x, y),
+  issueMove: (id, x, y) => {
+    sim.issueMove(id, x, y);
+    selectedId = id;
+    updateFloorBtns();
+  },
   callArty: (x, y) => sim.callArty(x, y),
   callAir: (x0, y0, x1, y1) => sim.callAir(x0, y0, x1, y1),
+  deploySmoke: (x, y) => sim.deploySmoke(x, y),
   setSupplyRoute: (pts) => sim.setSupplyRoute(pts),
+  setForwardDrop: (x, y) => sim.setForwardDrop(x, y),
+  setElevation: (id, el) => sim.setElevation(id, el),
   setSupplyHold: (v) => {
     sim.supplyTrucksHold = v;
   },
   setTimeScale: (v) => sim.setTimeScale(v),
+  getCamera: () => ({ x: cam.x, y: cam.y, zoom: cam.zoom }),
+  setCamera: (patch) => {
+    if (patch.x != null) cam.x = patch.x;
+    if (patch.y != null) cam.y = patch.y;
+    if (patch.zoom != null) cam.zoom = patch.zoom;
+    clampCamera(cam);
+  },
+  worldToScreen: (wx, wy) => worldToScreen(wx, wy),
+  screenToWorld: (sx, sy) => (lastTf ? renderer.toWorld(sx, sy, lastTf) : null),
+  getWorldTransform: () => lastTf,
   getSquadScreenPos: (id) => {
     const sq = sim.friendly.find((f) => f.id === id);
     if (!sq || !sim.squadAlive(sq)) return null;
     return worldToScreen(sq.x, sq.y);
   },
+  getForwardDropScreen: () => worldToScreen(sim.forwardDrop.x, sim.forwardDrop.y),
   getHubScreenPos: () => worldToScreen(sim.map.hub.x, sim.map.hub.y),
   getEnemyTruckScreenPos: () => {
     const tr = sim.trucks.find((t) => t.team === 'enemy' && t.hp > 0);
@@ -350,15 +537,18 @@ window.__IRON_SECTOR__ = {
   },
   measureHpBarWidth: (id) => {
     const pos = window.__IRON_SECTOR__.getSquadScreenPos(id);
-    if (!pos) return 0;
-    const y = Math.floor(pos.y + 22 * (layoutCache.w / 400));
+    if (!pos || !lastTf) return 0;
+    const band = Math.max(18, 22 * lastTf.s);
     let minX = 9999;
     let maxX = -1;
-    for (let dx = -30; dx <= 30; dx++) {
-      const p = renderer.samplePixel(pos.x + dx, y, layoutCache);
-      if (p && p.g > 150 && p.g > p.r + 35 && p.r < 130) {
-        minX = Math.min(minX, pos.x + dx);
-        maxX = Math.max(maxX, pos.x + dx);
+    for (let dy = 0; dy <= 8; dy++) {
+      const y = Math.floor(pos.y + band + dy);
+      for (let dx = -35; dx <= 35; dx++) {
+        const p = renderer.samplePixel(pos.x + dx, y, layoutCache);
+        if (p && p.g > 140 && p.g > p.r + 25 && p.r < 140) {
+          minX = Math.min(minX, pos.x + dx);
+          maxX = Math.max(maxX, pos.x + dx);
+        }
       }
     }
     return maxX >= minX ? maxX - minX : 0;
@@ -366,6 +556,7 @@ window.__IRON_SECTOR__ = {
   layout: () => layoutCache,
   sim,
   restart,
+  WORLD,
 };
 
 requestAnimationFrame(loop);

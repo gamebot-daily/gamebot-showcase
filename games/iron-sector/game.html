@@ -45,6 +45,26 @@ html, body {
   position: fixed; left: 0; right: 0; top: var(--top-hud); bottom: var(--bot-hud);
   width: 100%; display: block; touch-action: none; z-index: 0;
 }
+#mapControls {
+  position: fixed; right: 6px; top: calc(var(--top-hud) + 6px); z-index: 9;
+  display: flex; flex-direction: column; gap: 4px;
+}
+#mapControls button {
+  min-width: 44px; min-height: 44px; border-radius: 8px;
+  border: 1px solid rgba(92,179,255,0.35); background: rgba(18,24,31,0.82);
+  color: #cde; font-weight: 800; font-size: 12px; cursor: pointer;
+}
+#floorNav {
+  position: fixed; left: 50%; transform: translateX(-50%);
+  bottom: calc(var(--bot-hud) + 6px); z-index: 9;
+  display: flex; gap: 6px;
+}
+#floorNav button {
+  min-height: 40px; padding: 0 14px; border-radius: 20px;
+  border: 1px solid var(--green); background: rgba(18,24,31,0.9);
+  color: var(--green); font-weight: 800; font-size: 10px; cursor: pointer;
+}
+#floorNav button[hidden] { display: none !important; }
 #bottomHud {
   position: fixed; left: 0; right: 0; bottom: 0; z-index: 10;
   height: var(--bot-hud); max-height: 90px;
@@ -61,7 +81,8 @@ html, body {
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 .mode-btn.active { border-color: var(--green); color: var(--green); }
-#btnHold { flex: 1.2 1 0; min-width: 72px; }
+.mode-btn:disabled { opacity: 0.45; }
+#btnHold { flex: 1.15 1 0; min-width: 68px; }
 #btnMute {
   min-width: 44px; width: 44px; min-height: 44px; border-radius: 7px;
   border: 1px solid rgba(120,140,160,0.4);
@@ -103,17 +124,27 @@ html, body {
   <span id="hudTimer">00:00</span>
   <button type="button" id="btnRestart" aria-label="Restart">↻</button>
 </header>
-<div id="starterTip">Drag squads to cover. Ambush enemy trucks.</div>
+<div id="starterTip">Pan empty ground · Pinch zoom · Buildings = hard cover</div>
 <canvas id="game"></canvas>
+<div id="mapControls" aria-label="Map zoom">
+  <button type="button" id="btnZoomIn" aria-label="Zoom in">+</button>
+  <button type="button" id="btnZoomOut" aria-label="Zoom out">−</button>
+  <button type="button" id="btnZoomFit" aria-label="Fit sector">FIT</button>
+</div>
+<div id="floorNav">
+  <button type="button" id="btnRoof" hidden>ROOF ↑</button>
+  <button type="button" id="btnGround" hidden>GROUND ↓</button>
+</div>
 <footer id="bottomHud">
   <div class="bot-row">
     <button type="button" class="mode-btn active" id="btnMove">MOVE</button>
     <button type="button" class="mode-btn" id="btnTrench">TRENCH 3</button>
     <button type="button" class="mode-btn" id="btnSupply">SUPPLY</button>
+    <button type="button" class="mode-btn" id="btnSmoke">SMOKE</button>
     <button type="button" class="mode-btn" id="btnArty">ARTY</button>
-    <button type="button" class="mode-btn" id="btnAir">AIR</button>
   </div>
   <div class="bot-row">
+    <button type="button" class="mode-btn" id="btnAir">AIR</button>
     <button type="button" class="mode-btn" id="btnHold">TRUCKS: ROLL</button>
     <button type="button" id="btnMute" aria-label="Mute">🔊</button>
   </div>

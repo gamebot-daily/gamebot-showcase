@@ -24,13 +24,21 @@ export function createRenderer(canvas) {
     return { dpr, ...layout };
   }
 
-  function worldTransform(play) {
-    const sx = play.w / WORLD.w;
-    const sy = play.h / WORLD.h;
-    const s = Math.min(sx, sy);
-    const ox = play.x + (play.w - WORLD.w * s) * 0.5;
-    const oy = play.y + (play.h - WORLD.h * s) * 0.5;
-    return { s, ox, oy };
+  function worldTransform(play, cam) {
+    if (!cam) {
+      const sx = play.w / WORLD.w;
+      const sy = play.h / WORLD.h;
+      const s = Math.min(sx, sy);
+      const ox = play.x + (play.w - WORLD.w * s) * 0.5;
+      const oy = play.y + (play.h - WORLD.h * s) * 0.5;
+      return { s, ox, oy };
+    }
+    const s = cam.zoom;
+    const cx = play.x + play.w / 2;
+    const cy = play.y + play.h / 2;
+    const ox = cx - cam.x * s;
+    const oy = cy - cam.y * s;
+    return { s, ox, oy, cam };
   }
 
   function toScreen(wx, wy, tf) {
@@ -51,51 +59,46 @@ export function createRenderer(canvas) {
 
   function drawMapTerrain(sim, tf) {
     const { map } = sim;
+    ctx.fillStyle = '#8f9d7a';
+    ctx.fillRect(tf.ox - 200, tf.oy - 200, WORLD.w * tf.s + 400, WORLD.h * tf.s + 400);
     ctx.fillStyle = GROUND;
     ctx.fillRect(tf.ox, tf.oy, WORLD.w * tf.s, WORLD.h * tf.s);
 
-    const r = map.ridge;
-    ctx.fillStyle = '#c4b896';
-    ctx.fillRect(tf.ox + r.x0 * tf.s, tf.oy + (r.y - 8) * tf.s, (r.x1 - r.x0) * tf.s, (r.thick + 16) * tf.s);
-    ctx.strokeStyle = '#8a7d5e';
-    ctx.lineWidth = 2;
-    for (let c = 0; c < 4; c++) {
+    const strokeLine = (x0, y0, x1, y1, color, width) => {
+      const a = toScreen(x0, y0, tf);
+      const b = toScreen(x1, y1, tf);
+      ctx.strokeStyle = color;
+      ctx.lineWidth = width * tf.s;
+      ctx.lineCap = 'butt';
       ctx.beginPath();
-      ctx.moveTo(tf.ox + r.x0 * tf.s, tf.oy + (r.y - 4 + c * 3) * tf.s);
-      ctx.lineTo(tf.ox + r.x1 * tf.s, tf.oy + (r.y - 2 + c * 3) * tf.s);
+      ctx.moveTo(a.x, a.y);
+      ctx.lineTo(b.x, b.y);
       ctx.stroke();
+    };
+    for (const sy of map.avenues.ew) {
+      strokeLine(40, sy, WORLD.w - 40, sy, '#4a4f55', 22);
+      strokeLine(40, sy, WORLD.w - 40, sy, '#5e656d', 14);
     }
-    ctx.strokeStyle = '#6e6250';
-    ctx.lineWidth = 2.5;
-    ctx.beginPath();
-    ctx.moveTo(tf.ox + r.x0 * tf.s, tf.oy + r.y * tf.s);
-    ctx.lineTo(tf.ox + r.x1 * tf.s, tf.oy + r.y * tf.s);
-    ctx.stroke();
+    for (const sx of map.avenues.ns) {
+      strokeLine(sx, 60, sx, WORLD.h - 60, '#4a4f55', 18);
+      strokeLine(sx, 60, sx, WORLD.h - 60, '#5e656d', 11);
+    }
 
-    ctx.fillStyle = '#4a7a52';
-    const w = map.woods;
-    ctx.fillRect(tf.ox + w.x * tf.s, tf.oy + w.y * tf.s, w.w * tf.s, w.h * tf.s);
-    ctx.strokeStyle = '#356040';
-    ctx.strokeRect(tf.ox + w.x * tf.s, tf.oy + w.y * tf.s, w.w * tf.s, w.h * tf.s);
-    for (let i = 0; i < 9; i++) {
-      ctx.fillStyle = `rgba(55,${110 + i * 3},68,0.9)`;
+    const pl = map.plaza;
+    ctx.fillStyle = '#7a8478';
+    ctx.fillRect(tf.ox + pl.x * tf.s, tf.oy + pl.y * tf.s, pl.w * tf.s, pl.h * tf.s);
+
+    const pk = map.park;
+    ctx.fillStyle = '#5a8a58';
+    ctx.fillRect(tf.ox + pk.x * tf.s, tf.oy + pk.y * tf.s, pk.w * tf.s, pk.h * tf.s);
+    for (let i = 0; i < 8; i++) {
+      const tx = pk.x + 18 + (i % 4) * 28;
+      const ty = pk.y + 20 + Math.floor(i / 4) * 40;
+      const p = toScreen(tx, ty, tf);
+      ctx.fillStyle = '#3d7040';
       ctx.beginPath();
-      ctx.arc(
-        tf.ox + (w.x + 10 + (i % 5) * 11) * tf.s,
-        tf.oy + (w.y + 60 + Math.floor(i / 5) * 120) * tf.s,
-        9 * tf.s,
-        0,
-        Math.PI * 2
-      );
+      ctx.arc(p.x, p.y, 7 * tf.s, 0, Math.PI * 2);
       ctx.fill();
-    }
-
-    ctx.fillStyle = '#8a8580';
-    for (const ru of map.ruins) {
-      ctx.fillRect(tf.ox + ru.x * tf.s, tf.oy + ru.y * tf.s, ru.w * tf.s, ru.h * tf.s);
-      ctx.strokeStyle = '#5c5652';
-      ctx.lineWidth = 1.5;
-      ctx.strokeRect(tf.ox + ru.x * tf.s, tf.oy + ru.y * tf.s, ru.w * tf.s, ru.h * tf.s);
     }
 
     const road = (pts, color, width = 10) => {
@@ -111,24 +114,65 @@ export function createRenderer(canvas) {
       }
       ctx.stroke();
     };
-    road(map.mainRoad, '#4a5258', 10);
-    road(map.backRoad, '#3d454b', 8);
-    road(map.eastHighway, '#5c5348', 11);
+    road(map.mainRoad, '#525a60', 12);
+    road(map.backRoad, '#454c52', 9);
+    road(map.eastHighway, '#5a5048', 10);
+
+    for (const bc of map.barricades || []) {
+      ctx.fillStyle = '#7a7a78';
+      ctx.fillRect(tf.ox + bc.x * tf.s, tf.oy + bc.y * tf.s, bc.w * tf.s, bc.h * tf.s);
+      ctx.strokeStyle = '#4a4a48';
+      ctx.strokeRect(tf.ox + bc.x * tf.s, tf.oy + bc.y * tf.s, bc.w * tf.s, bc.h * tf.s);
+    }
+
+    for (const b of map.buildings) {
+      const fill = b.rubble ? '#6a6560' : '#8c959e';
+      ctx.fillStyle = fill;
+      ctx.fillRect(tf.ox + b.x * tf.s, tf.oy + b.y * tf.s, b.w * tf.s, b.h * tf.s);
+      ctx.strokeStyle = b.rubble ? '#4a4540' : '#5a6470';
+      ctx.lineWidth = 1.5;
+      ctx.strokeRect(tf.ox + b.x * tf.s, tf.oy + b.y * tf.s, b.w * tf.s, b.h * tf.s);
+      if (!b.rubble) {
+        ctx.strokeStyle = '#6a7580';
+        ctx.setLineDash([4, 3]);
+        ctx.strokeRect(
+          tf.ox + (b.x + 4) * tf.s,
+          tf.oy + (b.y + 4) * tf.s,
+          (b.w - 8) * tf.s,
+          (b.h - 8) * tf.s
+        );
+        ctx.setLineDash([]);
+        const door = toScreen(b.x + b.w * 0.5, b.y + b.h - 4, tf);
+        ctx.fillStyle = '#3a4048';
+        ctx.fillRect(door.x - 6 * tf.s, door.y - 8 * tf.s, 12 * tf.s, 10 * tf.s);
+        const stairs = toScreen(b.x + b.w - 14, b.y + 14, tf);
+        ctx.fillStyle = 'rgba(180, 200, 220, 0.85)';
+        ctx.font = `bold ${Math.max(7, 8 * tf.s)}px system-ui`;
+        ctx.textAlign = 'center';
+        ctx.fillText('▲', stairs.x, stairs.y + 3);
+      }
+      mapLabel(b.x + b.w / 2, b.y + b.h / 2, b.label, tf);
+    }
+
+    const hq = map.hq;
+    const hqp = toScreen(hq.x, hq.y, tf);
+    ctx.fillStyle = 'rgba(70, 100, 140, 0.35)';
+    ctx.beginPath();
+    ctx.arc(hqp.x, hqp.y, (hq.r + 30) * tf.s, 0, Math.PI * 2);
+    ctx.fill();
+    mapLabel(hq.x, hq.y + hq.r + 18, 'FRIENDLY STAGING', tf);
 
     const hub = map.hub;
     const hp = toScreen(hub.x, hub.y, tf);
-    ctx.fillStyle = '#9a8880';
+    ctx.fillStyle = '#7a6868';
     ctx.fillRect(hp.x - hub.r * tf.s, hp.y - hub.r * 0.55 * tf.s, hub.r * 2 * tf.s, hub.r * 1.1 * tf.s);
-    ctx.strokeStyle = '#6a5858';
+    ctx.strokeStyle = '#5a4048';
+    ctx.lineWidth = 2;
     ctx.strokeRect(hp.x - hub.r * tf.s, hp.y - hub.r * 0.55 * tf.s, hub.r * 2 * tf.s, hub.r * 1.1 * tf.s);
     ctx.font = `bold ${Math.max(8, 9 * tf.s)}px system-ui`;
-    ctx.fillStyle = 'rgba(80, 55, 55, 0.75)';
+    ctx.fillStyle = 'rgba(60, 40, 40, 0.85)';
     ctx.textAlign = 'center';
-    ctx.fillText('ENEMY HUB', hp.x, hp.y + 4);
-
-    mapLabel(200, 296, 'RIDGE', tf);
-    mapLabel(315, 280, 'WOODS', tf);
-    mapLabel(372, 220, 'ENEMY HWY', tf);
+    ctx.fillText('SUPPLY HUB', hp.x, hp.y + 4);
 
     if (sim.phase === 'extract') {
       ctx.strokeStyle = 'rgba(100,220,140,0.7)';
@@ -315,8 +359,16 @@ export function createRenderer(canvas) {
 
     microBars(center, sq, tf, team);
 
+    if (sq.elevation === 'rooftop') {
+      ctx.fillStyle = 'rgba(0,0,0,0.2)';
+      ctx.beginPath();
+      ctx.ellipse(center.x, center.y + 14 * tf.s, 16 * tf.s, 6 * tf.s, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
     if (showPill && team === 'friendly') {
-      if (sq.cover) drawPill(center.x, center.y - 24 * tf.s, 'COVER', '#6fcf97');
+      if (sq.elevation === 'rooftop') drawPill(center.x, center.y - 28 * tf.s, 'ROOFTOP', '#9ad0ff');
+      else if (sq.elevation === 'indoors') drawPill(center.x, center.y - 28 * tf.s, 'INDOORS', '#6fcf97');
+      else if (sq.cover) drawPill(center.x, center.y - 24 * tf.s, 'COVER', '#6fcf97');
       else if (sq.pinned) drawPill(center.x, center.y - 24 * tf.s, 'PINNED', '#e9c46a');
     }
     if (team === 'enemy' && sq.noAmmo) {
@@ -403,7 +455,7 @@ export function createRenderer(canvas) {
     for (const f of sim.friendly) {
       if (!sim.squadAlive(f)) continue;
       const p = toScreen(f.x, f.y, tf);
-      const rad = f.vision * tf.s * 0.92;
+      const rad = sim.squadVision(f) * tf.s * 0.92;
       fogCtx.fillStyle = 'rgba(0,0,0,1)';
       fogCtx.beginPath();
       fogCtx.arc(p.x, p.y, rad, 0, Math.PI * 2);
@@ -420,7 +472,7 @@ export function createRenderer(canvas) {
     for (const f of sim.friendly) {
       if (!sim.squadAlive(f)) continue;
       const p = toScreen(f.x, f.y, tf);
-      const rad = f.vision * tf.s * 0.92;
+      const rad = sim.squadVision(f) * tf.s * 0.92;
       ctx.strokeStyle = 'rgba(92, 160, 210, 0.42)';
       ctx.lineWidth = 1.25;
       ctx.beginPath();
@@ -496,10 +548,23 @@ export function createRenderer(canvas) {
     ctx.stroke();
   }
 
+  function drawSmoke(sim, tf) {
+    for (const s of sim.smokeClouds || []) {
+      const p = toScreen(s.x, s.y, tf);
+      const grd = ctx.createRadialGradient(p.x, p.y, 4, p.x, p.y, s.r * tf.s);
+      grd.addColorStop(0, `rgba(245, 245, 245, ${Math.min(0.72, 0.35 + s.t / 24)})`);
+      grd.addColorStop(1, 'rgba(200, 205, 210, 0.02)');
+      ctx.fillStyle = grd;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, s.r * tf.s, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
   function frame(sim, layout, ui) {
     const play = layout.play;
     resize(layout);
-    const tf = worldTransform(play);
+    const tf = worldTransform(play, ui.cam);
 
     ctx.fillStyle = BG;
     ctx.fillRect(0, 0, layout.w, layout.h);
@@ -507,6 +572,7 @@ export function createRenderer(canvas) {
     const vis = sim.visibleEnemyToFriendly();
 
     drawMapTerrain(sim, tf);
+    drawSmoke(sim, tf);
     drawSupplyRoute(sim, tf);
     drawHub(sim, tf, vis);
     drawTrucks(sim, tf, 'enemy', vis);
@@ -549,10 +615,17 @@ export function createRenderer(canvas) {
     ctx.setLineDash([]);
     const fd = sim.forwardDrop;
     const c = toScreen(fd.x, fd.y, tf);
-    ctx.strokeStyle = 'rgba(255, 200, 80, 0.75)';
+    ctx.fillStyle = 'rgba(255, 220, 100, 0.25)';
     ctx.beginPath();
     ctx.arc(c.x, c.y, fd.r * tf.s, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(255, 200, 80, 0.85)';
+    ctx.lineWidth = 2;
     ctx.stroke();
+    ctx.fillStyle = 'rgba(255, 230, 140, 0.9)';
+    ctx.beginPath();
+    ctx.arc(c.x, c.y, 8 * tf.s, 0, Math.PI * 2);
+    ctx.fill();
     for (const p of sim.ammoPulses || []) {
       const s = toScreen(p.x, p.y, tf);
       ctx.fillStyle = `rgba(120,220,140,${p.t})`;
