@@ -60,7 +60,7 @@ function makeSquad(cfg) {
   const soldiers = [];
   for (let i = 0; i < cfg.count; i++) {
     soldiers.push({
-      hp: 1,
+      hp: cfg.enemy ? 3 : 5,
       ammo: cfg.ammoMax,
       ammoMax: cfg.ammoMax,
       suppression: 0,
@@ -511,7 +511,7 @@ export function createSim() {
       if (!best) continue;
       sq.facing = Math.atan2(best.y - sq.y, best.x - sq.x);
       const hitCover = best.cover;
-      const dmg = fireBullet(sq, best.x, best.y, sq.enemy ? 10 : 11, sq.enemy ? 'enemy' : 'friendly', false);
+      const dmg = fireBullet(sq, best.x, best.y, sq.enemy ? 6.5 : 11, sq.enemy ? 'enemy' : 'friendly', false);
       applyDamageToSquad(best, dmg, hitCover);
       flashes.push({ x: best.x, y: best.y, t: 0.18, big: false });
       for (const s of living) s.ammo = Math.max(0, s.ammo - 3);
@@ -534,9 +534,10 @@ export function createSim() {
     if (hub.hp <= 0) return;
     hubStrikeT -= dt;
     if (hubStrikeT > 0) return;
-    hubStrikeT = 9 + Math.random() * 4;
-    const vis = visibleEnemyToFriendly();
-    const spotted = friendly.filter((f) => squadAlive(f) && dist(f.x, f.y, hub.x, hub.y) < 400);
+    hubStrikeT = 14 + Math.random() * 5;
+    const spotted = friendly.filter(
+      (f) => squadAlive(f) && f.y < map.ridge.y - 8 && hasLOS(hub.x, hub.y, f.x, f.y)
+    );
     if (!spotted.length) return;
     const tgt = spotted[(Math.random() * spotted.length) | 0];
     strikes.push({ x: tgt.x, y: tgt.y, t: 2.2, x0: hub.x, y0: hub.y });
@@ -552,7 +553,7 @@ export function createSim() {
         explosions.push({ x: s.x, y: s.y, t: 0.6 });
         for (const f of friendly) {
           if (squadAlive(f) && dist(f.x, f.y, s.x, s.y) < 45) {
-            applyDamageToSquad(f, 22, squadInCover(f));
+            applyDamageToSquad(f, squadInCover(f) ? 7 : 14, squadInCover(f));
           }
         }
         strikes.splice(i, 1);
@@ -675,7 +676,7 @@ export function createSim() {
     friendlyTruckT = 4;
     enemyTruckT = 6;
     enemySupplyDeniedT = 0;
-    hubStrikeT = 8;
+    hubStrikeT = 18;
     mode = 'MOVE';
     roadRoute = 'MAIN';
 

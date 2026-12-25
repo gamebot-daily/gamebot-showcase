@@ -254,6 +254,10 @@ window.__IRON_SECTOR__ = {
     const p = sim.truckPos(tr);
     return worldToScreen(p.x, p.y);
   },
+  samplePlayfieldPixel: (sx, sy) => {
+    if (!layoutCache) return null;
+    return renderer.samplePixel(sx, sy, layoutCache);
+  },
   layout: () => layoutCache,
   sim,
   restart,

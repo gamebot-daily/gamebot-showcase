@@ -45,6 +45,41 @@ function assert(cond, msg) {
   if (!cond) throw new Error(msg);
 }
 
+/** Ensures fog overlay does not erase friendly squad cyan pixels */
+async function assertFriendlyPixels(page) {
+  await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+  const hits = await page.evaluate(() => {
+    const api = window.__IRON_SECTOR__;
+    const ids = ['s1', 's2', 'recon'];
+    const cyanAt = (sx, sy) => {
+      const p = api.samplePlayfieldPixel(sx, sy);
+      return p && p.b >= 95 && p.b > p.r + 10 && p.g >= 65;
+    };
+    return ids.map((id) => {
+      if (!api.sim.squadAlive(api.sim.friendly.find((f) => f.id === id))) {
+        return { id, ok: true, skipped: true };
+      }
+      const pos = api.getSquadScreenPos(id);
+      if (!pos) return { id, ok: false, reason: 'no pos' };
+      const offsets = [
+        [0, 0],
+        [-6, 2],
+        [6, -2],
+        [0, 6],
+        [-4, -4],
+        [4, 4],
+      ];
+      const ok = offsets.some(([dx, dy]) => cyanAt(pos.x + dx, pos.y + dy));
+      const center = api.samplePlayfieldPixel(pos.x, pos.y);
+      return { id, ok, r: center?.r, g: center?.g, b: center?.b };
+    });
+  });
+  for (const h of hits) {
+    if (h.skipped) continue;
+    assert(h.ok, `friendly squad ${h.id} missing cyan dots near (${h.r},${h.g},${h.b})`);
+  }
+}
+
 async function drag(page, x0, y0, x1, y1) {
   await page.touchscreen.tap(x0, y0);
   await page.touchscreen.touchStart(x0, y0);
@@ -164,7 +199,8 @@ async function main() {
   });
   assert(hudOverlap, 'HUD overlaps playfield');
   await page.screenshot({ path: `${ARTIFACTS}/initial-390x844.png`, fullPage: true });
-  console.log('✓ 1) Clean load, HUD, tap targets (390x844)');
+  await assertFriendlyPixels(page);
+  console.log('✓ 1) Clean load, HUD, tap targets, friendly pixels (390x844)');
 
   await squadDrag(page, 's1', 180, 308);
   await page.waitForTimeout(1200);
@@ -276,16 +312,78 @@ async function main() {
   console.log('✓ 8) landscape 844x390');
 
   await page.goto(GAME_URL(PORT), { waitUntil: 'networkidle' });
-  await page.evaluate(() => window.__IRON_SECTOR__.setTimeScale(6));
-  const frames = [];
-  for (let i = 0; i < 6; i++) {
-    if (i % 2 === 1) {
-      await squadDrag(page, i < 3 ? 's1' : 'recon', 160 + i * 15, 320 - i * 10);
-    }
-    await page.waitForTimeout(10000);
-    const buf = await page.screenshot({ type: 'png' });
-    frames.push(buf);
+  await page.waitForTimeout(600);
+  await page.evaluate(() => window.__IRON_SECTOR__.setTimeScale(1));
+
+  async function shotFrame() {
+    const lost = await page.evaluate(() => window.__IRON_SECTOR__.getState().endState === 'lose');
+    assert(!lost, 'touch strip frame must not be TASK FORCE LOST');
+    await assertFriendlyPixels(page);
+    return page.screenshot({ type: 'png' });
   }
+
+  const frames = [];
+  frames.push(await shotFrame());
+
+  await squadDrag(page, 's1', 180, 308);
+  await page.waitForTimeout(2200);
+  frames.push(await shotFrame());
+
+  await page.click('#btnTrench');
+  await page.evaluate(() => {
+    const canvas = document.getElementById('game');
+    const rect = canvas.getBoundingClientRect();
+    const scale = Math.min(rect.width / 400, rect.height / 580);
+    const ox = (rect.width - 400 * scale) * 0.5;
+    const oy = (rect.height - 580 * scale) * 0.5;
+    const w2s = (wx, wy) => ({
+      x: rect.left + ox + wx * scale,
+      y: rect.top + oy + wy * scale,
+    });
+    const a = w2s(130, 420);
+    const b = w2s(210, 428);
+    for (const [phase, pt] of [
+      ['down', a],
+      ['move', b],
+      ['up', b],
+    ]) {
+      const ev = phase === 'down' ? 'pointerdown' : phase === 'up' ? 'pointerup' : 'pointermove';
+      canvas.dispatchEvent(
+        new PointerEvent(ev, {
+          clientX: pt.x,
+          clientY: pt.y,
+          bubbles: true,
+          pointerId: 4,
+          pointerType: 'touch',
+        })
+      );
+    }
+  });
+  await page.waitForTimeout(800);
+  frames.push(await shotFrame());
+
+  await squadDrag(page, 'recon', 305, 340);
+  await page.waitForTimeout(2800);
+  frames.push(await shotFrame());
+
+  await page.evaluate(() => {
+    window.__IRON_SECTOR__.setTimeScale(4);
+    window.__IRON_SECTOR__.issueMove('recon', 352, 300);
+  });
+  for (let i = 0; i < 25; i++) {
+    await page.waitForTimeout(400);
+    const amb = await page.evaluate(() => window.__IRON_SECTOR__.getState().trucksAmbushed);
+    if (amb >= 1) break;
+  }
+  frames.push(await shotFrame());
+
+  await page.evaluate(() => {
+    window.__IRON_SECTOR__.setTimeScale(5);
+    window.__IRON_SECTOR__.issueMove('s1', 195, 140);
+    window.__IRON_SECTOR__.issueMove('s2', 220, 145);
+  });
+  await page.waitForTimeout(5000);
+  frames.push(await shotFrame());
   const strip = await page.evaluate(async ({ framesB64 }) => {
     const load = (b64) =>
       new Promise((res, rej) => {
