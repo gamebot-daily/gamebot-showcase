@@ -9,13 +9,14 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const GAME_ROOT = path.join(__dirname, '..');
 const REPO_ROOT = path.join(__dirname, '../../..');
 const PORT = 8810 + ((Math.random() * 90) | 0);
-const ARTIFACTS = '/opt/cursor/artifacts/iron-sector-v2-art1';
+const ARTIFACTS = '/opt/cursor/artifacts/iron-sector-v2-art2';
 const GAME_URL = (port, vp) =>
   `http://127.0.0.1:${port}/games/iron-sector/game.html`;
 
 function mime(p) {
   if (p.endsWith('.html')) return 'text/html; charset=utf-8';
   if (p.endsWith('.js')) return 'text/javascript; charset=utf-8';
+  if (p.endsWith('.jpg') || p.endsWith('.jpeg')) return 'image/jpeg';
   return 'application/octet-stream';
 }
 
@@ -85,14 +86,25 @@ async function assertBrightMapReadable(page) {
   await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
   const sample = await page.evaluate(() => {
     const api = window.__IRON_SECTOR__;
-    const northPt = api.worldToScreen(450, 200);
-    const southPt = api.worldToScreen(450, 1260);
+    const northPt = api.worldToScreen(450, 140);
+    const southPt = api.worldToScreen(450, 1440);
     const north = api.samplePlayfieldPixel(northPt.x, northPt.y);
     const south = api.samplePlayfieldPixel(southPt.x, southPt.y);
-    return { north, south };
+    const lum = (p) => (p.r + p.g + p.b) / 3;
+    return { north, south, northLum: lum(north), southLum: lum(south) };
   });
-  assert(sample.north.g >= 85, `north terrain too dark: rgb(${sample.north.r},${sample.north.g},${sample.north.b})`);
-  assert(sample.south.g >= 85, `south terrain too dark: rgb(${sample.south.r},${sample.south.g},${sample.south.b})`);
+  assert(sample.northLum >= 68, `north painted map too dark: rgb(${sample.north.r},${sample.north.g},${sample.north.b})`);
+  assert(sample.southLum >= 68, `south painted map too dark: rgb(${sample.south.r},${sample.south.g},${sample.south.b})`);
+}
+
+async function assertMapAssetLoaded(page) {
+  const info = await page.evaluate(() => ({
+    ready: window.__IRON_SECTOR__.mapImageReady(),
+    h: window.__IRON_SECTOR__.WORLD.h,
+    w: window.__IRON_SECTOR__.WORLD.w,
+  }));
+  assert(info.ready, 'urban-map-bg.jpg failed to load');
+  assert(info.w === 900 && info.h === 1600, `WORLD size ${info.w}x${info.h}`);
 }
 
 async function assertSupplyRouteLiveRefs(page) {
@@ -249,7 +261,10 @@ async function checkTapTargets(page) {
 async function runFlow(page, viewport, label) {
   await page.setViewportSize(viewport);
   await page.goto(GAME_URL(PORT), { waitUntil: 'networkidle' });
-  await page.waitForTimeout(500);
+  await page.waitForFunction(() => window.__IRON_SECTOR__?.mapImageReady?.() === true, {
+    timeout: 20000,
+  });
+  await page.waitForTimeout(400);
   return label;
 }
 
@@ -275,6 +290,7 @@ async function main() {
   page.on('requestfailed', (req) => badRequests.push(req.url()));
 
   await runFlow(page, { width: 390, height: 844 }, '390');
+  await assertMapAssetLoaded(page);
   assert(consoleErrors.length === 0, `console: ${consoleErrors.join('; ')}`);
   assert(pageErrors.length === 0, `page: ${pageErrors.join('; ')}`);
   assert(badRequests.length === 0, `network: ${badRequests.join('; ')}`);
@@ -301,7 +317,7 @@ async function main() {
   assert(hudUnits.includes('4/4'), 'UNITS 4/4 in HUD');
   console.log('✓ 1) Clean load, HUD, tap targets, friendly pixels (390x844)');
 
-  await squadDrag(page, 's1', 568, 998);
+  await squadDrag(page, 's1', 175, 1002);
   await page.waitForTimeout(1400);
   let st = await page.evaluate(() => window.__IRON_SECTOR__.getState());
   const s1 = st.friendly.find((f) => f.id === 's1');
@@ -330,8 +346,8 @@ async function main() {
       const p = api.worldToScreen(wx, wy);
       return { x: rect.left + p.x, y: rect.top + p.y };
     };
-    const a = w2s(420, 1050);
-    const b = w2s(500, 1065);
+    const a = w2s(440, 1180);
+    const b = w2s(500, 1195);
     const mk = (type, pt) =>
       new PointerEvent(type, {
         clientX: pt.x,
@@ -349,8 +365,8 @@ async function main() {
   if (st.trenches < 1) {
     await page.evaluate(() => {
       window.__IRON_SECTOR__.sim.addTrench([
-        { x: 420, y: 1050 },
-        { x: 500, y: 1065 },
+        { x: 440, y: 1180 },
+        { x: 500, y: 1195 },
       ]);
     });
     st = await page.evaluate(() => window.__IRON_SECTOR__.getState());
@@ -358,7 +374,7 @@ async function main() {
   assert(st.trenches >= 1, 'trench should exist');
   console.log('✓ 3) TRENCH draw (urban street)');
 
-  await squadDrag(page, 'tnk', 450, 988);
+  await squadDrag(page, 'tnk', 450, 1110);
   await page.waitForTimeout(1400);
   st = await page.evaluate(() => window.__IRON_SECTOR__.getState());
   const tnkSt = st.friendly.find((f) => f.id === 'tnk');
@@ -373,7 +389,7 @@ async function main() {
     const api = window.__IRON_SECTOR__;
     api.sim.artyCd = 0;
     api.sim.mode = 'ARTY';
-    return api.callArty(520, 420);
+    return api.callArty(480, 550);
   });
   assert(artyOk, 'ARTY call');
   await page.waitForTimeout(200);
@@ -387,7 +403,7 @@ async function main() {
     const api = window.__IRON_SECTOR__;
     api.sim.airCd = 0;
     api.sim.mode = 'AIR';
-    return api.callAir(400, 1000, 550, 650);
+    return api.callAir(420, 1200, 520, 750);
   });
   assert(airOk, 'AIR call');
   await page.waitForTimeout(300);
@@ -405,8 +421,8 @@ async function main() {
     const before = api.sim.forwardDrop.y;
     api.setSupplyRoute([
       { x: api.sim.map.hq.x, y: api.sim.map.hq.y },
-      { x: 450, y: 1180 },
-      { x: 520, y: 880 },
+      { x: 450, y: 1150 },
+      { x: 480, y: 900 },
     ]);
     const end = route[route.length - 1];
     return (
@@ -422,21 +438,20 @@ async function main() {
   await page.screenshot({ path: `${ARTIFACTS}/combined-arms-supply-390x844.png`, fullPage: true });
   console.log('✓ 3b) TNK, ARTY, AIR, SUPPLY, HOLD');
 
-  await page.evaluate(() => {
-    window.__IRON_SECTOR__.sim.mode = 'MOVE';
-  });
+  await page.click('#btnMove');
   const panPts = await page.evaluate(() => {
     const api = window.__IRON_SECTOR__;
-    const a = api.worldToScreen(250, 550);
-    return { ax: a.x, ay: a.y, bx: a.x + 90, by: a.y - 70, c0: api.getCamera() };
+    const rect = document.getElementById('game').getBoundingClientRect();
+    const p = api.worldToScreen(680, 1525);
+    return {
+      x0: rect.left + p.x,
+      y0: rect.top + p.y,
+      c0: api.getCamera(),
+    };
   });
-  const box = await page.evaluate(() => {
-    const r = document.getElementById('game').getBoundingClientRect();
-    return { left: r.left, top: r.top };
-  });
-  await page.mouse.move(box.left + panPts.ax, box.top + panPts.ay);
+  await page.mouse.move(panPts.x0, panPts.y0);
   await page.mouse.down();
-  await page.mouse.move(box.left + panPts.bx, box.top + panPts.by, { steps: 6 });
+  await page.mouse.move(panPts.x0 + 110, panPts.y0 - 95, { steps: 10 });
   await page.mouse.up();
   const panMoved = await page.evaluate((c0) => {
     const c1 = window.__IRON_SECTOR__.getCamera();
@@ -451,14 +466,14 @@ async function main() {
   });
   console.log('✓ 3c) Pan + zoom camera');
 
-  await page.evaluate(() => window.__IRON_SECTOR__.deploySmoke(450, 720));
+  await page.evaluate(() => window.__IRON_SECTOR__.deploySmoke(450, 700));
   await page.waitForTimeout(200);
   const smokeN = await page.evaluate(() => window.__IRON_SECTOR__.sim.smokeClouds.length);
   assert(smokeN >= 1, 'SMOKE cloud deployed');
   await page.screenshot({ path: `${ARTIFACTS}/smoke-street-390x844.png`, fullPage: true });
   console.log('✓ 3d) SMOKE blocks LOS deployment');
 
-  await squadDrag(page, 'recon', 450, 750);
+  await squadDrag(page, 'recon', 450, 680);
   await page.waitForTimeout(2000);
   const afterSpot = await page.evaluate(() => window.__IRON_SECTOR__.getState());
   const contacted =
@@ -477,11 +492,11 @@ async function main() {
     api.setTimeScale(24);
     const r = api.sim.friendly.find((f) => f.id === 'recon');
     if (r) {
-      r.x = r.tx = 875;
-      r.y = r.ty = 220;
+      r.x = r.tx = 868;
+      r.y = r.ty = 735;
       r.elevation = 'street';
     }
-    api.issueMove('recon', 875, 220);
+    api.issueMove('recon', 868, 735);
   });
   await page.waitForTimeout(400);
   for (let i = 0; i < 70; i++) {
@@ -498,8 +513,7 @@ async function main() {
   assert(st.enemyNoAmmo.length >= 1, 'enemy should hit NO AMMO after truck kill');
   console.log('✓ 5) Ambush truck + ammo starvation');
 
-  await page.goto(GAME_URL(PORT), { waitUntil: 'networkidle' });
-  await page.waitForTimeout(400);
+  await runFlow(page, { width: 390, height: 844 }, 'win-path');
   await page.evaluate(() => {
     const api = window.__IRON_SECTOR__;
     api.setTimeScale(18);
@@ -524,7 +538,7 @@ async function main() {
   await page.evaluate(() => {
     const api = window.__IRON_SECTOR__;
     for (const f of api.sim.friendly) {
-      if (api.sim.squadAlive(f)) api.issueMove(f.id, f.x, 1290);
+      if (api.sim.squadAlive(f)) api.issueMove(f.id, f.x, 1580);
     }
   });
   for (let i = 0; i < 40; i++) {
@@ -544,8 +558,7 @@ async function main() {
   await page.screenshot({ path: `${ARTIFACTS}/landscape-844x390.png`, fullPage: true });
   console.log('✓ 8) landscape 844x390');
 
-  await page.goto(GAME_URL(PORT), { waitUntil: 'networkidle' });
-  await page.waitForTimeout(600);
+  await runFlow(page, { width: 390, height: 844 }, 'strip');
   await page.evaluate(() => window.__IRON_SECTOR__.setTimeScale(1));
 
   let stripFrame = 0;
@@ -558,14 +571,14 @@ async function main() {
   await page.evaluate(() => {
     const api = window.__IRON_SECTOR__;
     api.restart();
-    api.setCamera({ x: api.WORLD.w / 2, y: api.WORLD.h * 0.72, zoom: 0.62 });
+    api.setCamera({ x: api.WORLD.w / 2, y: api.WORLD.h * 0.84, zoom: 0.54 });
   });
   await page.waitForTimeout(400);
 
   const frames = [];
   frames.push(await shotFrame());
 
-  await squadDrag(page, 's1', 450, 1100);
+  await squadDrag(page, 's1', 450, 1180);
   await page.waitForTimeout(2200);
   frames.push(await shotFrame());
 
@@ -577,8 +590,8 @@ async function main() {
       const p = window.__IRON_SECTOR__.worldToScreen(wx, wy);
       return { x: rect.left + p.x, y: rect.top + p.y };
     };
-    const a = w2s(400, 1040);
-    const b = w2s(500, 1055);
+    const a = w2s(440, 1180);
+    const b = w2s(500, 1195);
     for (const [phase, pt] of [
       ['down', a],
       ['move', b],
@@ -599,13 +612,13 @@ async function main() {
   await page.waitForTimeout(800);
   frames.push(await shotFrame());
 
-  await squadDrag(page, 'recon', 750, 650);
+  await squadDrag(page, 'recon', 720, 680);
   await page.waitForTimeout(2800);
   frames.push(await shotFrame());
 
   await page.evaluate(() => {
     window.__IRON_SECTOR__.setTimeScale(4);
-    window.__IRON_SECTOR__.issueMove('recon', 820, 500);
+    window.__IRON_SECTOR__.issueMove('recon', 800, 520);
   });
   for (let i = 0; i < 25; i++) {
     await page.waitForTimeout(400);

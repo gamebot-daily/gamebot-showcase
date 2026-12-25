@@ -3,8 +3,8 @@ import { WORLD } from './urban-map.js';
 export function createCamera() {
   return {
     x: WORLD.w / 2,
-    y: WORLD.h * 0.72,
-    zoom: 0.62,
+    y: WORLD.h * 0.84,
+    zoom: 0.54,
     minZoom: 0.28,
     maxZoom: 2.4,
   };

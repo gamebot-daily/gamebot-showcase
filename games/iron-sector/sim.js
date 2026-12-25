@@ -131,9 +131,7 @@ export function createSim() {
 
   function defaultSupplyRoute() {
     return [
-      { x: map.hq.x, y: map.hq.y },
-      { x: 450, y: 1180 },
-      { x: 450, y: 1080 },
+      { x: 450, y: 1470 },
       { x: 450, y: 1020 },
     ];
   }
@@ -156,8 +154,8 @@ export function createSim() {
       id: 's1',
       label: '1st',
       count: 5,
-      x: 380,
-      y: 1260,
+      x: 385,
+      y: 1410,
       speed: 48,
       vision: 130,
       range: 95,
@@ -168,8 +166,8 @@ export function createSim() {
       id: 's2',
       label: '2nd',
       count: 5,
-      x: 520,
-      y: 1260,
+      x: 515,
+      y: 1410,
       speed: 52,
       vision: 125,
       range: 92,
@@ -181,7 +179,7 @@ export function createSim() {
       label: 'Recon',
       count: 3,
       x: 450,
-      y: 1275,
+      y: 1445,
       speed: 68,
       vision: 175,
       range: 88,
@@ -193,7 +191,7 @@ export function createSim() {
       id: 'tnk',
       label: 'TNK',
       x: 450,
-      y: 1235,
+      y: 1320,
       speed: 36,
       vision: 140,
       range: 115,
@@ -208,8 +206,8 @@ export function createSim() {
       id: 'e1',
       label: 'E-Alpha',
       count: 5,
-      x: 420,
-      y: 480,
+      x: 380,
+      y: 520,
       speed: 40,
       vision: 110,
       range: 90,
@@ -221,8 +219,8 @@ export function createSim() {
       id: 'e2',
       label: 'E-Bravo',
       count: 5,
-      x: 520,
-      y: 460,
+      x: 620,
+      y: 505,
       speed: 40,
       vision: 110,
       range: 90,
@@ -248,8 +246,8 @@ export function createSim() {
       id: 'e-tnk',
       label: 'E-TNK',
       enemy: true,
-      x: 600,
-      y: 380,
+      x: 450,
+      y: 260,
       speed: 28,
       vision: 125,
       range: 105,
@@ -257,10 +255,10 @@ export function createSim() {
       fireRate: 0.62,
       maxHp: 58,
       patrol: [
-        { x: 520, y: 400 },
-        { x: 620, y: 360 },
-        { x: 580, y: 300 },
-        { x: 500, y: 340 },
+        { x: 450, y: 180 },
+        { x: 450, y: 420 },
+        { x: 345, y: 470 },
+        { x: 345, y: 200 },
       ],
       patrolI: 0,
     }),
@@ -642,7 +640,7 @@ export function createSim() {
   function spawnEnemyTruck() {
     trucks.push({
       team: 'enemy',
-      path: map.eastHighway,
+      path: map.enemyTruckRoute,
       seg: 0,
       t: 0,
       speed: 48,
@@ -1197,10 +1195,10 @@ export function createSim() {
     }
 
     const initFriendly = [
-      { id: 's1', x: 380, y: 1260, count: 5, ammoMax: 120 },
-      { id: 's2', x: 520, y: 1260, count: 5, ammoMax: 110 },
-      { id: 'recon', x: 450, y: 1275, count: 3, ammoMax: 90, recon: true },
-      { id: 'tnk', x: 450, y: 1235, tank: true },
+      { id: 's1', x: 385, y: 1410, count: 5, ammoMax: 120 },
+      { id: 's2', x: 515, y: 1410, count: 5, ammoMax: 110 },
+      { id: 'recon', x: 450, y: 1445, count: 3, ammoMax: 90, recon: true },
+      { id: 'tnk', x: 450, y: 1320, tank: true },
     ];
     for (const cfg of initFriendly) {
       const prev = friendly.find((f) => f.id === cfg.id);
@@ -1238,10 +1236,10 @@ export function createSim() {
       Object.assign(prev, sq);
     }
     const initEnemy = {
-      e1: [420, 480, 5],
-      e2: [520, 460, 5],
-      guard: [map.hub.x + 35, map.hub.y + 10, 4],
-      'e-tnk': [600, 380, 1],
+      e1: [380, 520, 5],
+      e2: [620, 505, 5],
+      guard: [map.hub.x + 28, map.hub.y + 18, 4],
+      'e-tnk': [450, 260, 1],
     };
     for (const e of enemy) {
       if (e.id === 'e-tnk') {
@@ -1251,8 +1249,8 @@ export function createSim() {
             id: 'e-tnk',
             label: 'E-TNK',
             enemy: true,
-            x: 600,
-            y: 380,
+            x: 450,
+            y: 260,
             speed: e.speed,
             vision: e.vision,
             range: e.range,

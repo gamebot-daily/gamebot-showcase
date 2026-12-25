@@ -1,49 +1,135 @@
-/** Urban Sector V2 — world layout (900×1400) */
-export const WORLD = { w: 900, h: 1400 };
+/** Urban Sector — layout aligned to painted Option A map (900×1600) */
+export const WORLD = { w: 900, h: 1600 };
 
 export function createUrbanMap() {
   const buildings = [
-    { id: 'b1', x: 120, y: 980, w: 100, h: 75, label: 'Apt A', hp: 85, rubble: false },
-    { id: 'b2', x: 280, y: 920, w: 110, h: 80, label: 'Offices', hp: 90, rubble: false },
-    { id: 'b3', x: 520, y: 960, w: 95, h: 70, label: 'Corner', hp: 80, rubble: false },
-    { id: 'b4', x: 680, y: 900, w: 120, h: 85, label: 'Warehouse', hp: 110, rubble: false },
-    { id: 'b5', x: 200, y: 620, w: 100, h: 78, label: 'Apt B', hp: 85, rubble: false },
-    { id: 'b6', x: 420, y: 580, w: 130, h: 90, label: 'Plaza Bldg', hp: 95, rubble: false },
-    { id: 'b7', x: 620, y: 640, w: 105, h: 72, label: 'Shop', hp: 75, rubble: false },
-    { id: 'b8', x: 350, y: 320, w: 140, h: 88, label: 'Factory', hp: 100, rubble: false },
+    {
+      id: 'nw-block',
+      label: 'NW Block',
+      x: 18,
+      y: 165,
+      w: 288,
+      h: 295,
+      door: { x: 306, y: 310 },
+      hp: 90,
+      rubble: false,
+      paintedCutaway: false,
+    },
+    {
+      id: 'n-center',
+      label: 'North Center',
+      x: 388,
+      y: 168,
+      w: 215,
+      h: 268,
+      door: { x: 495, y: 436 },
+      hp: 88,
+      rubble: false,
+    },
+    {
+      id: 'ne-block',
+      label: 'NE Block',
+      x: 648,
+      y: 168,
+      w: 245,
+      h: 292,
+      door: { x: 648, y: 310 },
+      hp: 90,
+      rubble: false,
+    },
+    {
+      id: 'east-annex',
+      label: 'East Annex',
+      x: 710,
+      y: 505,
+      w: 190,
+      h: 165,
+      door: { x: 710, y: 585 },
+      hp: 75,
+      rubble: false,
+    },
+    {
+      id: 'west-cutaway',
+      label: 'West Cutaway',
+      x: 12,
+      y: 805,
+      w: 325,
+      h: 395,
+      door: { x: 337, y: 1000 },
+      hp: 95,
+      rubble: false,
+      paintedCutaway: true,
+    },
+    {
+      id: 'east-corner',
+      label: 'East Corner',
+      x: 625,
+      y: 815,
+      w: 268,
+      h: 375,
+      door: { x: 625, y: 1000 },
+      hp: 92,
+      rubble: false,
+    },
+    {
+      id: 'sw-apt',
+      label: 'SW Apt',
+      x: 12,
+      y: 1300,
+      w: 260,
+      h: 270,
+      door: { x: 272, y: 1430 },
+      hp: 85,
+      rubble: false,
+    },
+    {
+      id: 'se-apt',
+      label: 'SE Apt',
+      x: 632,
+      y: 1290,
+      w: 260,
+      h: 275,
+      door: { x: 632, y: 1425 },
+      hp: 85,
+      rubble: false,
+    },
   ];
 
   return {
-    hq: { x: 450, y: 1310, r: 38 },
-    hub: { x: 450, y: 95, r: 42, hp: 70, maxHp: 70 },
-    extractY: 1185,
-    plaza: { x: 380, y: 730, w: 160, h: 100 },
-    park: { x: 700, y: 720, w: 130, h: 110 },
-    ridge: { y: 980, x0: 80, x1: 820, thick: 12 },
-    woods: { x: 70, y: 240, w: 75, h: 320 },
+    hq: { x: 450, y: 1470, r: 62 },
+    hub: { x: 450, y: 82, r: 58, hp: 70, maxHp: 70 },
+    extractY: 1570,
+    park: { x: 350, y: 465, w: 282, h: 222 },
+    ridge: { y: 1110, x0: 360, x1: 540, thick: 10 },
+    woods: { x: 0, y: 0, w: 1, h: 1 },
     ruins: [],
     avenues: {
-      ns: [150, 300, 450, 600, 750],
-      ew: [280, 420, 560, 720, 860, 1000, 1140],
+      ns: [345, 450, 660, 880],
+      ew: [140, 470, 710, 740, 1020, 1320],
     },
     barricades: [
-      { x: 430, y: 850, w: 40, h: 12 },
-      { x: 580, y: 500, w: 12, h: 40 },
+      { x: 420, y: 1085, w: 44, h: 12 },
+      { x: 528, y: 698, w: 12, h: 40 },
     ],
-    eastHighway: [
-      { x: 830, y: 80 },
-      { x: 830, y: 1320 },
+    enemyTruckRoute: [
+      { x: 345, y: 140 },
+      { x: 345, y: 470 },
+      { x: 350, y: 710 },
+      { x: 660, y: 740 },
+      { x: 880, y: 740 },
     ],
     mainRoad: [
-      { x: 450, y: 1310 },
-      { x: 450, y: 1100 },
-      { x: 450, y: 900 },
-      { x: 450, y: 700 },
+      { x: 450, y: 1470 },
+      { x: 450, y: 1020 },
+      { x: 450, y: 710 },
+    ],
+    eastHighway: [
+      { x: 880, y: 140 },
+      { x: 880, y: 740 },
     ],
     backRoad: [
-      { x: 120, y: 1310 },
-      { x: 120, y: 1000 },
-      { x: 140, y: 700 },
+      { x: 345, y: 140 },
+      { x: 345, y: 470 },
     ],
     buildings,
   };
@@ -65,7 +151,7 @@ export function buildingCenter(b) {
 }
 
 export function nearestStreetPoint(map, x, y) {
-  let best = { x, y };
+  let best = { x: 450, y };
   let bestD = Infinity;
   for (const sx of map.avenues.ns) {
     for (const sy of map.avenues.ew) {
@@ -76,5 +162,6 @@ export function nearestStreetPoint(map, x, y) {
       }
     }
   }
+  if (Math.abs(x - 450) < 40) best.x = 450;
   return best;
 }

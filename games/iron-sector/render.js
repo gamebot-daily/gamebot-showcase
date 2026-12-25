@@ -1,15 +1,22 @@
 /** Canvas renderer — Gritty Modern Ops (Urban V2) */
 import { WORLD } from './sim.js';
+import { buildingAt } from './urban-map.js';
 import { createGrittyTextures, SHADOW } from './textures.js';
 
-const BG = '#aeb6b0';
-const SKY_WASH = '#b8c0b8';
+const BG = '#1a1d21';
 
 export function createRenderer(canvas) {
   const ctx = canvas.getContext('2d');
   const fogCanvas = document.createElement('canvas');
   const fogCtx = fogCanvas.getContext('2d');
   const tex = createGrittyTextures(ctx);
+  const mapImg = new Image();
+  let mapImgLoaded = false;
+  mapImg.onload = () => {
+    mapImgLoaded = true;
+  };
+  mapImg.src = new URL('./assets/urban-map-bg.jpg', import.meta.url).href;
+  if (mapImg.complete && mapImg.naturalWidth > 0) mapImgLoaded = true;
 
   function resize(layout) {
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
@@ -306,90 +313,84 @@ export function createRenderer(canvas) {
     ctx.fillText('ENEMY HUB', p.x, p.y - hub.r * 0.55 * tf.s);
   }
 
-  function drawMapTerrain(sim, tf) {
-    const { map } = sim;
-    const cutaway = cutawayBuildingIds(sim);
-    ctx.fillStyle = SKY_WASH;
-    ctx.fillRect(tf.ox - 300, tf.oy - 300, WORLD.w * tf.s + 600, WORLD.h * tf.s + 600);
-    fillWorldPattern(tf, tex.grass, 0, 0, WORLD.w, WORLD.h);
-
-    const strokeRoad = (x0, y0, x1, y1, halfW) => {
-      const a = toScreen(x0, y0, tf);
-      const b = toScreen(x1, y1, tf);
-      const dx = b.x - a.x;
-      const dy = b.y - a.y;
-      const len = Math.hypot(dx, dy) || 1;
-      const nx = (-dy / len) * halfW * tf.s;
-      const ny = (dx / len) * halfW * tf.s;
-      ctx.fillStyle = tex.asphalt;
-      ctx.beginPath();
-      ctx.moveTo(a.x + nx, a.y + ny);
-      ctx.lineTo(b.x + nx, b.y + ny);
-      ctx.lineTo(b.x - nx, b.y - ny);
-      ctx.lineTo(a.x - nx, a.y - ny);
-      ctx.closePath();
-      ctx.fill();
-      ctx.strokeStyle = 'rgba(200,200,195,0.35)';
-      ctx.lineWidth = 1;
-      ctx.setLineDash([10 * tf.s, 14 * tf.s]);
-      ctx.beginPath();
-      ctx.moveTo((a.x + b.x) / 2, (a.y + b.y) / 2);
-      ctx.lineTo(b.x, b.y);
-      ctx.stroke();
-      ctx.setLineDash([]);
-    };
-
-    for (const sy of map.avenues.ew) {
-      strokeRoad(40, sy, WORLD.w - 40, sy, 11);
-      fillWorldPattern(tf, tex.concrete, 40, sy - 14, WORLD.w - 80, 3);
-      fillWorldPattern(tf, tex.concrete, 40, sy + 11, WORLD.w - 80, 3);
+  function drawPaintedMap(tf) {
+    const x = tf.ox;
+    const y = tf.oy;
+    const w = WORLD.w * tf.s;
+    const h = WORLD.h * tf.s;
+    ctx.fillStyle = BG;
+    ctx.fillRect(x - 4, y - 4, w + 8, h + 8);
+    if (mapImgLoaded && mapImg.naturalWidth > 0) {
+      ctx.drawImage(mapImg, 0, 0, mapImg.naturalWidth, mapImg.naturalHeight, x, y, w, h);
     }
-    for (const sx of map.avenues.ns) {
-      strokeRoad(sx, 60, sx, WORLD.h - 60, 9);
-      for (const sy of map.avenues.ew) drawCrosswalk(tf, sx, sy, tf.s);
+  }
+
+  function buildingHighlightIds(sim, ui) {
+    const ids = new Set(cutawayBuildingIds(sim));
+    for (const f of sim.friendly) {
+      if (sim.squadAlive(f) && f.elevation === 'rooftop' && f.buildingId) ids.add(f.buildingId);
     }
-
-    const pl = map.plaza;
-    fillWorldPattern(tf, tex.concrete, pl.x, pl.y, pl.w, pl.h);
-    const fcx = pl.x + pl.w / 2;
-    const fcy = pl.y + pl.h / 2;
-    const fp = toScreen(fcx, fcy, tf);
-    ctx.fillStyle = '#8a9094';
-    ctx.beginPath();
-    ctx.arc(fp.x, fp.y, 22 * tf.s, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = 'rgba(160,190,210,0.45)';
-    ctx.beginPath();
-    ctx.arc(fp.x, fp.y, 14 * tf.s, 0, Math.PI * 2);
-    ctx.fill();
-
-    const pk = map.park;
-    fillWorldPattern(tf, tex.grass, pk.x, pk.y, pk.w, pk.h);
-    fillWorldPattern(tf, tex.concrete, pk.x + 10, pk.y + pk.h - 18, pk.w - 20, 14);
-    for (let i = 0; i < 10; i++) {
-      drawTree(tf, pk.x + 15 + (i % 5) * 24, pk.y + 18 + Math.floor(i / 5) * 38, 9);
+    if (ui?.drag?.active) {
+      const b = buildingAt(sim.map, ui.drag.wx, ui.drag.wy);
+      if (b && !b.rubble) ids.add(b.id);
     }
+    return ids;
+  }
 
-    const roadPts = (pts, halfW) => {
-      for (let i = 0; i < pts.length - 1; i++) {
-        strokeRoad(pts[i].x, pts[i].y, pts[i + 1].x, pts[i + 1].y, halfW);
+  function drawBuildingTacticalOverlays(sim, tf, ui) {
+    const highlight = buildingHighlightIds(sim, ui);
+    for (const b of sim.map.buildings) {
+      const x = tf.ox + b.x * tf.s;
+      const y = tf.oy + b.y * tf.s;
+      const w = b.w * tf.s;
+      const h = b.h * tf.s;
+      if (b.rubble) {
+        ctx.fillStyle = 'rgba(18,14,12,0.55)';
+        ctx.fillRect(x, y, w, h);
+        ctx.fillStyle = 'rgba(40,38,36,0.75)';
+        for (let i = 0; i < 16; i++) {
+          const rx = x + ((b.x + i * 19) % b.w) * tf.s;
+          const ry = y + ((b.y + i * 23) % b.h) * tf.s;
+          ctx.fillRect(rx, ry, 5 * tf.s, 4 * tf.s);
+        }
+        ctx.strokeStyle = 'rgba(80,70,65,0.7)';
+        ctx.strokeRect(x, y, w, h);
+        continue;
       }
-    };
-    roadPts(map.mainRoad, 6);
-    roadPts(map.backRoad, 5);
-    roadPts(map.eastHighway, 5);
-
-    for (const bc of map.barricades || []) drawJerseyBarrier(tf, bc);
-
-    for (const b of map.buildings) {
-      if (b.rubble) drawBuildingRubble(tf, b);
-      else if (cutaway.has(b.id)) drawBuildingInterior(tf, b, tf.s);
-      else drawBuildingRoof(tf, b, tf.s);
+      if (highlight.has(b.id)) {
+        ctx.strokeStyle = 'rgba(120,200,255,0.82)';
+        ctx.lineWidth = 2;
+        ctx.setLineDash([7 * tf.s, 5 * tf.s]);
+        ctx.strokeRect(x + 2, y + 2, w - 4, h - 4);
+        ctx.setLineDash([]);
+      }
     }
+  }
 
-    drawFriendlyHQ(tf, map);
-    drawHubTerrain(tf, map);
+  function drawObjectiveMarkers(sim, tf) {
+    const { hq, hub } = sim.map;
+    const hp = toScreen(hq.x, hq.y, tf);
+    ctx.strokeStyle = 'rgba(90,170,255,0.55)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(hp.x, hp.y, hq.r * tf.s, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.fillStyle = 'rgba(70,140,220,0.12)';
+    ctx.fill();
+    const hubp = toScreen(hub.x, hub.y, tf);
+    ctx.strokeStyle = 'rgba(255,110,100,0.55)';
+    ctx.beginPath();
+    ctx.arc(hubp.x, hubp.y, hub.r * tf.s, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.fillStyle = 'rgba(200,60,50,0.1)';
+    ctx.fill();
+  }
 
+  function drawMapTerrain(sim, tf, ui) {
+    const { map } = sim;
+    drawPaintedMap(tf);
+    drawBuildingTacticalOverlays(sim, tf, ui);
+    drawObjectiveMarkers(sim, tf);
     if (sim.phase === 'extract') {
       ctx.strokeStyle = 'rgba(100,220,140,0.75)';
       ctx.setLineDash([8 * tf.s, 6 * tf.s]);
@@ -400,12 +401,11 @@ export function createRenderer(canvas) {
       ctx.stroke();
       ctx.setLineDash([]);
     }
-
     for (const tr of sim.trenches) drawTrenchSandbags(tf, tr);
   }
 
   function drawHQ(sim, tf) {
-    /* compound drawn in terrain */
+    /* painted map + objective marker */
   }
 
   function drawHub(sim, tf, vis) {
@@ -962,7 +962,7 @@ export function createRenderer(canvas) {
 
     const vis = sim.visibleEnemyToFriendly();
 
-    drawMapTerrain(sim, tf);
+    drawMapTerrain(sim, tf, ui);
     drawSmoke(sim, tf);
     drawSupplyRoute(sim, tf);
     drawHub(sim, tf, vis);
@@ -998,5 +998,9 @@ export function createRenderer(canvas) {
     return { r: d[0], g: d[1], b: d[2], a: d[3] };
   }
 
-  return { frame, toWorld, toScreen, worldTransform, resize, samplePixel };
+  function isMapReady() {
+    return mapImgLoaded && mapImg.naturalWidth > 0;
+  }
+
+  return { frame, toWorld, toScreen, worldTransform, resize, samplePixel, isMapReady };
 }

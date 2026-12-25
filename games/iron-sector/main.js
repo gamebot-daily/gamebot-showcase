@@ -144,8 +144,8 @@ function hideEnd() {
 function restart() {
   sim.reset();
   cam.x = WORLD.w / 2;
-  cam.y = WORLD.h * 0.72;
-  cam.zoom = 0.62;
+  cam.y = WORLD.h * 0.84;
+  cam.zoom = 0.54;
   hideEnd();
   drag.active = false;
   pan.active = false;
@@ -560,6 +560,7 @@ window.__IRON_SECTOR__ = {
   sim,
   restart,
   WORLD,
+  mapImageReady: () => renderer.isMapReady(),
 };
 
 requestAnimationFrame(loop);
