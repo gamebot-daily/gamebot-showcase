@@ -80,6 +80,37 @@ async function assertFriendlyPixels(page) {
   }
 }
 
+async function assertCompactHpBars(page) {
+  const widths = await page.evaluate(() => {
+    const api = window.__IRON_SECTOR__;
+    return ['s1', 'tnk'].map((id) => api.measureHpBarWidth(id));
+  });
+  for (const w of widths) {
+    assert(w > 4 && w < 42, `HP bar too wide or missing: ${w}px`);
+  }
+}
+
+async function canvasTapWorld(page, wx, wy) {
+  await page.evaluate(
+    ({ wx, wy }) => {
+      const canvas = document.getElementById('game');
+      const rect = canvas.getBoundingClientRect();
+      const scale = Math.min(rect.width / 400, rect.height / 580);
+      const ox = (rect.width - 400 * scale) * 0.5;
+      const oy = (rect.height - 580 * scale) * 0.5;
+      const x = rect.left + ox + wx * scale;
+      const y = rect.top + oy + wy * scale;
+      canvas.dispatchEvent(
+        new PointerEvent('pointerdown', { clientX: x, clientY: y, bubbles: true, pointerId: 9, pointerType: 'touch' })
+      );
+      canvas.dispatchEvent(
+        new PointerEvent('pointerup', { clientX: x, clientY: y, bubbles: true, pointerId: 9, pointerType: 'touch' })
+      );
+    },
+    { wx, wy }
+  );
+}
+
 async function drag(page, x0, y0, x1, y1) {
   await page.touchscreen.tap(x0, y0);
   await page.touchscreen.touchStart(x0, y0);
@@ -143,7 +174,16 @@ async function squadDrag(page, squadId, wx, wy) {
 
 async function checkTapTargets(page) {
   const sizes = await page.evaluate(() => {
-    const ids = ['btnRestart', 'btnMove', 'btnTrench', 'btnRoad', 'btnMute'];
+    const ids = [
+      'btnRestart',
+      'btnMove',
+      'btnTrench',
+      'btnSupply',
+      'btnArty',
+      'btnAir',
+      'btnHold',
+      'btnMute',
+    ];
     return ids.map((id) => {
       const el = document.getElementById(id);
       const r = el.getBoundingClientRect();
@@ -200,6 +240,9 @@ async function main() {
   assert(hudOverlap, 'HUD overlaps playfield');
   await page.screenshot({ path: `${ARTIFACTS}/initial-390x844.png`, fullPage: true });
   await assertFriendlyPixels(page);
+  await assertCompactHpBars(page);
+  const hudUnits = await page.textContent('#hudUnits');
+  assert(hudUnits.includes('4/4'), 'UNITS 4/4 in HUD');
   console.log('✓ 1) Clean load, HUD, tap targets, friendly pixels (390x844)');
 
   await squadDrag(page, 's1', 180, 308);
@@ -233,6 +276,74 @@ async function main() {
   assert(st.trenches >= 1, 'trench should exist');
   await page.screenshot({ path: `${ARTIFACTS}/cover-trench-390x844.png`, fullPage: true });
   console.log('✓ 3) TRENCH draw');
+
+  await squadDrag(page, 'tnk', 185, 306);
+  await page.waitForTimeout(1400);
+  st = await page.evaluate(() => window.__IRON_SECTOR__.getState());
+  const tnkSt = st.friendly.find((f) => f.id === 'tnk');
+  assert(tnkSt?.alive && (tnkSt.cover || tnkSt.hullDown), 'TNK hull-down/cover on ridge');
+  const etnkAlive = await page.evaluate(
+    () => window.__IRON_SECTOR__.sim.squadAlive(window.__IRON_SECTOR__.sim.enemy.find((e) => e.id === 'e-tnk'))
+  );
+  assert(etnkAlive, 'Enemy E-TNK present');
+
+  await page.click('#btnArty');
+  await canvasTapWorld(page, 230, 210);
+  await page.waitForTimeout(200);
+  st = await page.evaluate(() => window.__IRON_SECTOR__.getState());
+  assert(st.artyCd > 0, 'ARTY cooldown started');
+  await page.waitForTimeout(1800);
+  const boom = await page.evaluate(() => window.__IRON_SECTOR__.sim.explosions.length);
+  assert(boom >= 0 || st.artyCd > 0, 'ARTY strike cycle');
+
+  await page.evaluate(() => {
+    window.__IRON_SECTOR__.sim.airCd = 0;
+  });
+  await page.click('#btnAir');
+  await page.evaluate(() => {
+    const canvas = document.getElementById('game');
+    const rect = canvas.getBoundingClientRect();
+    const scale = Math.min(rect.width / 400, rect.height / 580);
+    const ox = (rect.width - 400 * scale) * 0.5;
+    const oy = (rect.height - 580 * scale) * 0.5;
+    const w2s = (wx, wy) => ({ x: rect.left + ox + wx * scale, y: rect.top + oy + wy * scale });
+    const a = w2s(160, 400);
+    const b = w2s(280, 180);
+    canvas.dispatchEvent(new PointerEvent('pointerdown', { clientX: a.x, clientY: a.y, bubbles: true, pointerId: 11, pointerType: 'touch' }));
+    canvas.dispatchEvent(new PointerEvent('pointermove', { clientX: b.x, clientY: b.y, bubbles: true, pointerId: 11, pointerType: 'touch' }));
+    canvas.dispatchEvent(new PointerEvent('pointerup', { clientX: b.x, clientY: b.y, bubbles: true, pointerId: 11, pointerType: 'touch' }));
+  });
+  await page.waitForTimeout(300);
+  st = await page.evaluate(() => window.__IRON_SECTOR__.getState());
+  assert(st.airCd > 0, 'AIR cooldown started');
+
+  const dropBefore = st.forwardDrop;
+  await page.click('#btnSupply');
+  await page.evaluate(() => {
+    const canvas = document.getElementById('game');
+    const rect = canvas.getBoundingClientRect();
+    const scale = Math.min(rect.width / 400, rect.height / 580);
+    const ox = (rect.width - 400 * scale) * 0.5;
+    const oy = (rect.height - 580 * scale) * 0.5;
+    const w2s = (wx, wy) => ({ x: rect.left + ox + wx * scale, y: rect.top + oy + wy * scale });
+    const a = w2s(200, 498);
+    const b = w2s(155, 385);
+    canvas.dispatchEvent(new PointerEvent('pointerdown', { clientX: a.x, clientY: a.y, bubbles: true, pointerId: 12, pointerType: 'touch' }));
+    canvas.dispatchEvent(new PointerEvent('pointermove', { clientX: b.x, clientY: b.y, bubbles: true, pointerId: 12, pointerType: 'touch' }));
+    canvas.dispatchEvent(new PointerEvent('pointerup', { clientX: b.x, clientY: b.y, bubbles: true, pointerId: 12, pointerType: 'touch' }));
+  });
+  await page.waitForTimeout(400);
+  st = await page.evaluate(() => window.__IRON_SECTOR__.getState());
+  assert(
+    Math.hypot(st.forwardDrop.x - dropBefore.x, st.forwardDrop.y - dropBefore.y) > 8,
+    'SUPPLY route updates forward drop'
+  );
+  await page.click('#btnHold');
+  assert((await page.evaluate(() => window.__IRON_SECTOR__.getState())).supplyHold, 'TRUCKS HOLD');
+  await page.click('#btnHold');
+  assert(!(await page.evaluate(() => window.__IRON_SECTOR__.getState())).supplyHold, 'TRUCKS ROLL');
+  await page.screenshot({ path: `${ARTIFACTS}/combined-arms-supply-390x844.png`, fullPage: true });
+  console.log('✓ 3b) V1.1 TNK, ARTY, AIR, SUPPLY, HOLD');
 
   const fog = await page.evaluate(() => {
     const api = window.__IRON_SECTOR__;

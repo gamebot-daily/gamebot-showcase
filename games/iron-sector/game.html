@@ -9,11 +9,11 @@
 <style>
 :root {
   --bg: #12181f;
-  --hud: rgba(18, 24, 31, 0.92);
+  --hud: rgba(18, 24, 31, 0.94);
   --accent: #5cb3ff;
   --green: #6fcf97;
   --top-hud: 44px;
-  --bot-hud: 56px;
+  --bot-hud: 64px;
 }
 * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
 html, body {
@@ -24,64 +24,53 @@ html, body {
 #topHud {
   position: fixed; left: 0; right: 0; top: 0; z-index: 10;
   height: var(--top-hud); max-height: 44px;
-  padding: 4px 6px calc(4px + env(safe-area-inset-top)) 8px;
-  display: flex; align-items: center; gap: 6px; flex-wrap: nowrap;
+  padding: 4px 6px calc(4px + env(safe-area-inset-top)) 6px;
+  display: flex; align-items: center; gap: 5px; flex-wrap: nowrap;
   background: var(--hud); border-bottom: 1px solid rgba(92,179,255,0.15);
 }
 #hudObjective {
-  flex: 1; font-size: 10px; font-weight: 700; letter-spacing: 0.04em;
+  flex: 1; font-size: 9px; font-weight: 700; letter-spacing: 0.03em;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
-#hudSquads {
-  font-size: 11px; font-weight: 700; font-variant-numeric: tabular-nums;
+#hudUnits, #hudTrucks, #hudTimer {
+  font-size: 9px; font-weight: 700; font-variant-numeric: tabular-nums;
   white-space: nowrap;
-}
-#hudTimer {
-  font-size: 12px; font-weight: 700; font-variant-numeric: tabular-nums;
-  min-width: 42px; text-align: right;
 }
 #btnRestart {
   min-width: 44px; min-height: 44px; border: 1px solid rgba(92,179,255,0.35);
   background: rgba(45,90,130,0.35); color: #cde; border-radius: 8px;
-  font-weight: 700; font-size: 10px; cursor: pointer;
+  font-weight: 700; font-size: 10px; cursor: pointer; flex-shrink: 0;
 }
 #game {
-  position: fixed;
-  left: 0; right: 0;
-  top: var(--top-hud);
-  bottom: var(--bot-hud);
-  width: 100%;
-  display: block;
-  touch-action: none;
-  z-index: 0;
+  position: fixed; left: 0; right: 0; top: var(--top-hud); bottom: var(--bot-hud);
+  width: 100%; display: block; touch-action: none; z-index: 0;
 }
 #bottomHud {
   position: fixed; left: 0; right: 0; bottom: 0; z-index: 10;
-  height: var(--bot-hud); max-height: 56px;
-  padding: 6px 8px calc(6px + env(safe-area-inset-bottom)) 8px;
-  display: flex; align-items: center; justify-content: space-between; gap: 6px;
+  height: var(--bot-hud); max-height: 64px;
+  padding: 4px 6px calc(4px + env(safe-area-inset-bottom)) 6px;
+  display: flex; flex-direction: column; justify-content: center; gap: 3px;
   background: var(--hud); border-top: 1px solid rgba(92,179,255,0.12);
 }
-.ctrl-left, .ctrl-right { display: flex; align-items: center; gap: 6px; flex-wrap: nowrap; }
-.mode-btn, #btnRoad {
-  min-height: 44px; min-width: 56px; padding: 0 10px;
-  border: 1px solid rgba(120,140,160,0.4); border-radius: 8px;
-  background: rgba(40,50,62,0.8); color: #dce4ec;
-  font-size: 11px; font-weight: 700; letter-spacing: 0.03em; cursor: pointer;
+.bot-row { display: flex; align-items: stretch; gap: 4px; width: 100%; flex-wrap: nowrap; }
+.mode-btn {
+  flex: 1 1 0; min-height: 44px; max-height: 44px; padding: 0 3px;
+  border: 1px solid rgba(120,140,160,0.4); border-radius: 7px;
+  background: rgba(40,50,62,0.85); color: #dce4ec;
+  font-size: 9px; font-weight: 700; letter-spacing: 0.02em; cursor: pointer;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 .mode-btn.active { border-color: var(--green); color: var(--green); }
-#btnRoad { min-width: 96px; }
+#btnHold { flex: 1.2 1 0; min-width: 72px; }
 #btnMute {
-  min-width: 44px; min-height: 44px; border-radius: 8px;
+  min-width: 44px; width: 44px; min-height: 44px; border-radius: 7px;
   border: 1px solid rgba(120,140,160,0.4);
-  background: rgba(40,50,62,0.8); font-size: 16px; cursor: pointer;
+  background: rgba(40,50,62,0.85); font-size: 15px; cursor: pointer; flex-shrink: 0;
 }
 #btnMute.muted { opacity: 0.45; }
 #starterTip {
-  position: fixed; z-index: 8;
-  left: 50%; transform: translateX(-50%);
-  top: calc(var(--top-hud) + 8px);
-  max-width: 92%;
+  position: fixed; z-index: 8; left: 50%; transform: translateX(-50%);
+  top: calc(var(--top-hud) + 8px); max-width: 92%;
   padding: 6px 12px; border-radius: 20px;
   background: rgba(0,0,0,0.55); border: 1px solid rgba(92,179,255,0.25);
   font-size: 11px; text-align: center; pointer-events: none;
@@ -109,19 +98,23 @@ html, body {
 <body>
 <header id="topHud">
   <span id="hudObjective">OBJ: DESTROY HUB</span>
-  <span id="hudSquads">SQUADS 3/3</span>
+  <span id="hudUnits">UNITS 4/4</span>
+  <span id="hudTrucks">TRK 2/2</span>
   <span id="hudTimer">00:00</span>
   <button type="button" id="btnRestart" aria-label="Restart">↻</button>
 </header>
 <div id="starterTip">Drag squads to cover. Ambush enemy trucks.</div>
 <canvas id="game"></canvas>
 <footer id="bottomHud">
-  <div class="ctrl-left">
+  <div class="bot-row">
     <button type="button" class="mode-btn active" id="btnMove">MOVE</button>
     <button type="button" class="mode-btn" id="btnTrench">TRENCH 3</button>
+    <button type="button" class="mode-btn" id="btnSupply">SUPPLY</button>
+    <button type="button" class="mode-btn" id="btnArty">ARTY</button>
+    <button type="button" class="mode-btn" id="btnAir">AIR</button>
   </div>
-  <div class="ctrl-right">
-    <button type="button" id="btnRoad">ROAD: MAIN</button>
+  <div class="bot-row">
+    <button type="button" class="mode-btn" id="btnHold">TRUCKS: ROLL</button>
     <button type="button" id="btnMute" aria-label="Mute">🔊</button>
   </div>
 </footer>
