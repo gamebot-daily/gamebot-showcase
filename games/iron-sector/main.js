@@ -31,6 +31,11 @@ const els = {
   endTitle: document.getElementById('endTitle'),
   endStats: document.getElementById('endStats'),
   btnPlayAgain: document.getElementById('btnPlayAgain'),
+  lblTrench: document.getElementById('lblTrench'),
+  lblSmoke: document.getElementById('lblSmoke'),
+  lblArty: document.getElementById('lblArty'),
+  lblAir: document.getElementById('lblAir'),
+  lblHold: document.getElementById('lblHold'),
 };
 
 let lastTf = null;
@@ -89,14 +94,12 @@ function updateHud() {
   els.units.textContent = `UNITS ${sim.livingFriendlyCount()}/4`;
   els.trucks.textContent = `TRK ${sim.supplyTrucks.filter((t) => t.alive && t.hp > 0).length}/2`;
   els.timer.textContent = fmtTime(sim.elapsed);
-  els.btnTrench.textContent = `TRENCH ${sim.trenchCharges}`;
-  if (els.btnSmoke) {
-    els.btnSmoke.textContent = sim.smokeCd > 0 ? `SMOKE ${fmtCd(sim.smokeCd)}` : 'SMOKE';
-    els.btnSmoke.disabled = sim.smokeCd > 0;
-  }
-  els.btnArty.textContent = sim.artyCd > 0 ? `ARTY ${fmtCd(sim.artyCd)}` : 'ARTY';
-  els.btnAir.textContent = sim.airCd > 0 ? `AIR ${fmtCd(sim.airCd)}` : 'AIR';
-  els.btnHold.textContent = sim.supplyTrucksHold ? 'TRUCKS: HOLD' : 'TRUCKS: ROLL';
+  if (els.lblTrench) els.lblTrench.textContent = `TRENCH ${sim.trenchCharges}`;
+  if (els.lblSmoke) els.lblSmoke.textContent = sim.smokeCd > 0 ? `SMOKE ${fmtCd(sim.smokeCd)}` : 'SMOKE';
+  if (els.btnSmoke) els.btnSmoke.disabled = sim.smokeCd > 0;
+  if (els.lblArty) els.lblArty.textContent = sim.artyCd > 0 ? `ARTY ${fmtCd(sim.artyCd)}` : 'ARTY';
+  if (els.lblAir) els.lblAir.textContent = sim.airCd > 0 ? `AIR ${fmtCd(sim.airCd)}` : 'AIR';
+  if (els.lblHold) els.lblHold.textContent = sim.supplyTrucksHold ? 'TRUCKS: HOLD' : 'TRUCKS: ROLL';
   els.btnMove.classList.toggle('active', sim.mode === 'MOVE');
   els.btnTrench.classList.toggle('active', sim.mode === 'TRENCH');
   els.btnSupply.classList.toggle('active', sim.mode === 'SUPPLY');

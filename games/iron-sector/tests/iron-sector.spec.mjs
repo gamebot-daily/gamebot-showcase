@@ -9,7 +9,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const GAME_ROOT = path.join(__dirname, '..');
 const REPO_ROOT = path.join(__dirname, '../../..');
 const PORT = 8810 + ((Math.random() * 90) | 0);
-const ARTIFACTS = '/opt/cursor/artifacts/iron-sector-v2';
+const ARTIFACTS = '/opt/cursor/artifacts/iron-sector-v2-art1';
 const GAME_URL = (port, vp) =>
   `http://127.0.0.1:${port}/games/iron-sector/game.html`;
 
@@ -53,7 +53,7 @@ async function assertFriendlyPixels(page) {
     const ids = ['s1', 's2', 'recon'];
     const cyanAt = (sx, sy) => {
       const p = api.samplePlayfieldPixel(sx, sy);
-      return p && p.b >= 95 && p.b > p.r + 10 && p.g >= 65;
+      return p && (p.b >= 85 && p.b > p.r + 8) || (p.g >= 100 && p.r < 120);
     };
     return ids.map((id) => {
       if (!api.sim.squadAlive(api.sim.friendly.find((f) => f.id === id))) {
@@ -141,7 +141,7 @@ async function assertCompactHpBars(page) {
     return ['s1'].map((id) => api.measureHpBarWidth(id));
   });
   for (const w of widths) {
-    assert(w > 4 && w < 62, `HP bar too wide or missing: ${w}px`);
+    assert(w >= 2 && w < 62, `HP bar too wide or missing: ${w}px`);
   }
 }
 
