@@ -1,13 +1,24 @@
 /**
- * Tidekeeper mobile-touch smoke: start Heist mode and verify the bay renders.
+ * Tidekeeper mobile-touch smoke: title PLAY + Heist from Missions drawer.
  */
 export async function run({ page, url, assert, screenshot }) {
   await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 60_000 });
 
+  const play = page.locator('#playCampaign');
+  await play.waitFor({ state: 'visible', timeout: 45_000 });
+  assert.ok(await page.locator('#openMissions').isVisible(), 'MISSIONS button should show');
+  assert.ok(await page.locator('#openDrydock').isVisible(), 'DRYDOCK button should show');
+
+  const missions = page.locator('#openMissions');
+  const mbox = await missions.boundingBox();
+  assert.ok(mbox, '#openMissions should be visible');
+  await page.touchscreen.tap(mbox.x + mbox.width / 2, mbox.y + mbox.height / 2);
+  await page.locator('#missionDrawer').waitFor({ state: 'visible', timeout: 15_000 });
+  await page.click('.missionTab[data-pane="paneHeist"]');
   const heist = page.locator('#heistMode');
-  await heist.waitFor({ state: 'visible', timeout: 45_000 });
+  await heist.waitFor({ state: 'visible', timeout: 10_000 });
   const box = await heist.boundingBox();
-  assert.ok(box, '#heistMode should be visible');
+  assert.ok(box, '#heistMode should be visible in missions');
   await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
 
   await page.locator('#modeMenu').waitFor({ state: 'hidden', timeout: 20_000 });
@@ -209,6 +220,13 @@ export async function run({ page, url, assert, screenshot }) {
     const text = await boot.textContent();
     assert.ok(!/failed to start/i.test(text || ''), `boot banner should not show a startup error: ${text}`);
   }
+
+  const cg = await page.evaluate(() => {
+    TKCrazyGames.gameplayStart();
+    TKCrazyGames.gameplayStop();
+    return TK.crazyGames().hooks.length >= 3;
+  });
+  assert.ok(cg, 'CrazyGames wrapper should expose hooks off-platform');
 
   await screenshot('tidekeeper.png');
 }

@@ -9,6 +9,30 @@ var BROAD_REACH=1.32,GUN_REACH=1.15;
 var WAKE_LIFE=2.5,WAKE_STEP=1.05,WAKE_SLOTS=128,WAKE_HOLD=1.2,WAKE_EASE=0.4,WAKE_BANK=WAKE_HOLD+WAKE_EASE,WAKE_REACH=1.5;
 var SMOKE_CD=11.0,SMOKE_LIFE=4.5,SMOKE_R=13.5,MAX_SMOKES=6;
 
+function playerMaxHpHeist(run){
+  var bonus=run&&run.metaMods?(run.metaMods.hullBonus|0):0;
+  return PLAYER_HP+bonus;
+}
+function applyRunMetaHeist(run){
+  if(!run||!run.heist)return;
+  var h=run.heist;
+  var mods=run.metaMods;
+  h.playerMax=playerMaxHpHeist(run);
+  if(mods){
+    h.metaBroadCd=BROAD_CD*(mods.broadMult>0?mods.broadMult:1);
+    h.metaSmokeCd=Math.max(4,SMOKE_CD-(mods.smokeCdReduce||0));
+    h.metaSmokeLifeBonus=mods.smokeLifeBonus||0;
+    h.metaWakeLifeBonus=mods.wakeLifeBonus||0;
+  }else{
+    h.metaBroadCd=BROAD_CD;
+    h.metaSmokeCd=SMOKE_CD;
+    h.metaSmokeLifeBonus=0;
+    h.metaWakeLifeBonus=0;
+  }
+  if(!isFinite(h.playerHp)||h.playerHp<1)h.playerHp=h.playerMax;
+  if(h.playerHp>h.playerMax)h.playerHp=h.playerMax;
+}
+
 function hypot(x,y){return Math.sqrt(x*x+y*y)}
 function clamp(v,a,b){return v<a?a:v>b?b:v}
 
@@ -95,8 +119,9 @@ function resetCombat(run){
     };
   });
   h.gun=h.guns[0];
-  h.playerHp=PLAYER_HP;
-  h.playerMax=PLAYER_HP;
+  h.playerHp=playerMaxHpHeist(run);
+  h.playerMax=playerMaxHpHeist(run);
+  applyRunMetaHeist(run);
   h.playerCool=0;
   h.playerFlash=0;
   h.shake=0;
@@ -336,7 +361,8 @@ function spawnSmoke(run,x,z,who){
   var h=run.heist;
   if(!h)return;
   if(!h.smokes)h.smokes=[];
-  h.smokes.push({x:x,z:z,r:SMOKE_R,age:0,life:SMOKE_LIFE,who:who||'player'});
+  var life=SMOKE_LIFE+((h.metaSmokeLifeBonus)|0);
+  h.smokes.push({x:x,z:z,r:SMOKE_R,age:0,life:life,who:who||'player'});
   if(h.smokes.length>MAX_SMOKES)h.smokes.shift();
   run.events.push({type:'smoke',who:who||'player',x:x,z:z});
 }
@@ -348,11 +374,12 @@ function dropSmoke(run){
   if(!b)return {ok:false,reason:'boat'};
   var sx=b.x-Math.sin(b.hd)*2.5;
   var sz=b.y-Math.cos(b.hd)*2.5;
-  h.smokeCd=SMOKE_CD;
+  var cdBase=h.metaSmokeCd>0?h.metaSmokeCd:SMOKE_CD;
+  h.smokeCd=cdBase;
   h.recSmokes.push({t:+h.time.toFixed(3),x:sx,z:sz});
   spawnSmoke(run,sx,sz,'player');
   writeView(run);
-  return {ok:true,cd:SMOKE_CD,x:sx,z:sz};
+  return {ok:true,cd:cdBase,x:sx,z:sz};
 }
 function tickSmokes(run,dt){
   var h=run.heist;
@@ -491,8 +518,9 @@ function broadsides(run,dt){
     var rel=sideOf(ship.x,ship.z,ship.hd,near.gun.x,near.gun.z);
     if(!rel||cool>0)continue;
     if(rel.dist<BROAD_DIST&&rel.dist>2.2&&rel.beam<0.72){
-      if(ship.i<0)h.playerCool=BROAD_CD;
-      else h.live[ship.i].cool=BROAD_CD;
+      var cd=h.metaBroadCd>0?h.metaBroadCd:BROAD_CD;
+      if(ship.i<0)h.playerCool=cd;
+      else h.live[ship.i].cool=cd;
       fire(run,ship.id,ship.x,ship.z,ship.hd,near.id,near.gun.x,near.gun.z,BROAD_DMG,BROAD_REACH);
     }
   }
@@ -578,6 +606,7 @@ function attach(run,level){
   }
   run.heist=makeState(level.heist);
   resetCombat(run);
+  applyRunMetaHeist(run);
   writeView(run);
   return snapshot(run);
 }

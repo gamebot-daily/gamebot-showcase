@@ -3,9 +3,12 @@
   "private": true,
   "description": "Optional dev deps for tidekeeper QA scripts",
   "scripts": {
-    "test:armada": "node test-armada.mjs"
+    "test:armada": "TK_FULL_VIEWPORTS=1 node test-armada.mjs",
+    "test:smoke": "node smoke.test.mjs",
+    "package:tidekeeper-cg": "node scripts/package-tidekeeper-crazygames.mjs"
   },
   "devDependencies": {
+    "archiver": "^7.0.1",
     "playwright": "^1.58.2"
   }
 }

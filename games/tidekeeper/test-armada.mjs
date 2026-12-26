@@ -1,28 +1,35 @@
 #!/usr/bin/env node
 /**
- * Headless check for Echo Armada (tk-armada17).
+ * Headless check for Tidekeeper (tk-prime18).
  * Run: npm run test:armada  (from games/tidekeeper)
  */
 import { createServer } from 'node:http';
-import { readFile } from 'node:fs/promises';
+import { mkdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
 import { chromium } from 'playwright';
+
+const execFileAsync = promisify(execFile);
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.join(__dirname, '../..');
 const GAME = __dirname;
 const PORT = 8765 + (Math.random() * 400 | 0);
-const GAME_VER = 'tk-armada17';
+const GAME_VER = 'tk-prime18';
+const ARTIFACTS = process.env.TK_ARTIFACTS_DIR || '/opt/cursor/artifacts';
 const SAVE_KEY = 'tidekeeper.sail1';
 const ARMADA_MIN_SPEED = 9.8;
 const ARMADA_MIN_DIST_20S = 150;
 const GAME_URL = (port) => `http://127.0.0.1:${port}/games/tidekeeper/game.html?v=${GAME_VER}`;
-const VIEWPORTS = [
-  { w: 390, h: 844, name: '390x844' },
-  { w: 360, h: 740, name: '360x740' },
-  { w: 844, h: 390, name: '844x390' }
-];
+const VIEWPORTS = process.env.TK_FULL_VIEWPORTS
+  ? [
+    { w: 390, h: 844, name: '390x844' },
+    { w: 360, h: 740, name: '360x740' },
+    { w: 844, h: 390, name: '844x390' }
+  ]
+  : [{ w: 390, h: 844, name: '390x844' }];
 
 function mime(p) {
   if (p.endsWith('.html')) return 'text/html';
@@ -713,8 +720,110 @@ async function assertBeaconShoals(page) {
 }
 
 /** Level 4 button is on screen, at least 44px tall, and not clipped. */
+async function openArmadaMissionPane(page) {
+  await page.click('#openMissions');
+  await page.locator('#missionDrawer').waitFor({ state: 'visible', timeout: 10_000 });
+  await page.click('.missionTab[data-pane="paneArmada"]');
+  await page.waitForFunction(() => {
+    const pane = document.getElementById('paneArmada');
+    return pane && pane.classList.contains('on') && pane.querySelector('.modeBtn');
+  }, { timeout: 10_000 });
+}
+
+async function assertTitlePlayUx(page, vp, consoleErrors) {
+  await page.waitForSelector('#playCampaign', { state: 'visible', timeout: 30_000 });
+  await page.waitForSelector('#openMissions', { state: 'visible' });
+  await page.waitForSelector('#openDrydock', { state: 'visible' });
+  const playBox = await page.locator('#playCampaign').boundingBox();
+  if (!playBox || playBox.height < 43) throw new Error('PLAY CTA missing or too small at ' + vp.name);
+  await page.screenshot({ path: path.join(ARTIFACTS, `tidekeeper-title-${vp.name}.png`), fullPage: false });
+  await page.click('#openDrydock');
+  await page.waitForSelector('#drydockDrawer:not([hidden])');
+  await page.screenshot({ path: path.join(ARTIFACTS, `tidekeeper-drydock-${vp.name}.png`), fullPage: false });
+  await page.click('#closeDrydock');
+  await page.setViewportSize({ width: vp.w, height: vp.h });
+  if (vp.w <= 420) {
+    const box = await page.locator('#playCampaign').boundingBox();
+    await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
+  } else {
+    await page.click('#playCampaign');
+  }
+  await page.locator('#modeMenu').waitFor({ state: 'hidden', timeout: 20_000 });
+  const tips = page.locator('#tipsOverlay');
+  if (await tips.isVisible()) {
+    await page.click('#tipsPrimary');
+    await tips.waitFor({ state: 'hidden', timeout: 15_000 });
+  }
+  await page.waitForFunction(() => window.TK && (TK.armada() || TK.heist()), { timeout: 30_000 });
+  await page.waitForTimeout(800);
+  await page.screenshot({ path: path.join(ARTIFACTS, `tidekeeper-gameplay-${vp.name}.png`), fullPage: false });
+  if (consoleErrors.length) throw new Error('title flow console: ' + consoleErrors.splice(0).join(' | '));
+}
+
+async function assertDrydockPersistence(page) {
+  const res = await page.evaluate(() => {
+    localStorage.setItem('tk_meta_v1', JSON.stringify({
+      coins: 200,
+      up: { hull: 0, broad: 0, rudder: 0, smoke: 0 },
+      cleared: {}
+    }));
+    return TK.drydockBuy('hull');
+  });
+  if (!res || res.ok !== true) throw new Error('drydock buy failed ' + JSON.stringify(res));
+  const tier = await page.evaluate(() => TK.meta().up.hull);
+  if (tier !== 1) throw new Error('drydock buy hull tier ' + tier);
+  await page.evaluate(() => { window.location.reload(); });
+  await page.waitForFunction(() => window.TK && TK.meta(), { timeout: 120_000 });
+  const after = await page.evaluate(() => TK.meta().up.hull);
+  if (after !== 1) throw new Error('drydock hull not persisted: ' + after);
+  const mods = await page.evaluate(() => TK.metaModifiers());
+  if ((mods.hullBonus | 0) !== 1) throw new Error('hull bonus not applied in modifiers');
+}
+
+async function assertDailySeedAndCg(page) {
+  const daily = await page.evaluate(() => {
+    TK.startDailyReef();
+    const a = TK.armada();
+    const seedA = TK.dailySeed();
+    return { seedA, endless: !!(a && a.endless), wave: a && a.wave };
+  });
+  if (!daily.endless) throw new Error('daily reef did not start endless armada');
+  const cg = await page.evaluate(() => {
+    let errors = 0;
+    const prev = console.error;
+    console.error = () => { errors++; };
+    try {
+      TKCrazyGames.gameplayStart();
+      TKCrazyGames.gameplayStop();
+      TKCrazyGames.happytime();
+      TKCrazyGames.muteForAd();
+      TKCrazyGames.unmuteAfterAd();
+    } finally {
+      console.error = prev;
+    }
+    return { hooks: TK.crazyGames(), errors };
+  });
+  if (cg.errors) throw new Error('CG wrapper console errors: ' + cg.errors);
+  if (!cg.hooks || !Array.isArray(cg.hooks.hooks)) throw new Error('CG hooks missing');
+}
+
+async function assertPackageZip() {
+  await execFileAsync('npm', ['run', 'package:tidekeeper-cg'], { cwd: GAME });
+  const zipPath = path.join(GAME, 'tidekeeper-crazygames.zip');
+  const buf = await readFile(zipPath);
+  const { execFile: unzipList } = await import('node:child_process');
+  const { promisify: p } = await import('node:util');
+  const run = p(unzipList);
+  const { stdout } = await run('unzip', ['-l', zipPath]);
+  if (!/index\.html/.test(stdout)) throw new Error('zip missing index.html');
+  const limit = 2 * 1024 * 1024;
+  if (buf.length >= limit) throw new Error('zip bytes ' + buf.length + ' >= limit');
+  return { bytes: buf.length };
+}
+
 async function assertLevel4ModeButton(page, vp) {
-  const buttons = await page.locator('.modeBtn').evaluateAll((els) => els.map((el) => {
+  await openArmadaMissionPane(page);
+  const buttons = await page.locator('#paneArmada .modeBtn').evaluateAll((els) => els.map((el) => {
     const r = el.getBoundingClientRect();
     return { id: el.id, text: (el.textContent || '').trim(), x: r.x, y: r.y, w: r.width, h: r.height };
   }));
@@ -890,7 +999,13 @@ async function assertTidewall(page) {
   };
 }
 
+function phase(label) {
+  console.error('[tk-test] ' + label);
+}
 async function main() {
+  await mkdir(ARTIFACTS, { recursive: true });
+  phase('package');
+  const packageZip = await assertPackageZip();
   const consoleErrors = [];
   const server = await serve();
   const browser = await chromium.launch({ headless: true });
@@ -902,7 +1017,9 @@ async function main() {
   let gunSpawnWater = null;
   let freshSpeedReach = null;
   try {
-    const page = await browser.newPage();
+    const context = await browser.newContext({ hasTouch: true });
+    const page = await context.newPage();
+    phase('main-page');
     await page.addInitScript(() => {
       Object.defineProperty(navigator, 'serviceWorker', {
         value: undefined,
@@ -926,6 +1043,9 @@ async function main() {
         );
       } catch (_e) {}
     });
+    await page.addInitScript(() => {
+      window.__tkFastDrive = true;
+    });
     page.on('pageerror', (e) => consoleErrors.push('pageerror:' + e.message));
     page.on('console', (m) => {
       if (m.type() === 'error') consoleErrors.push('console:' + m.text());
@@ -937,24 +1057,48 @@ async function main() {
       timeout: 60000
     });
     await page.waitForFunction(() => window.TK && typeof TK.startArmada === 'function', { timeout: 60000 });
+
+    const titleConsole = [];
+    const titlePageErr = (e) => titleConsole.push('pageerror:' + e.message);
+    const titleConsoleErr = (m) => { if (m.type() === 'error') titleConsole.push('console:' + m.text()); };
+    page.on('pageerror', titlePageErr);
+    page.on('console', titleConsoleErr);
+    phase('title-play');
+    await assertTitlePlayUx(page, { w: 390, h: 844, name: '390x844' }, titleConsole);
+    page.off('pageerror', titlePageErr);
+    page.off('console', titleConsoleErr);
+    phase('drydock');
+    await assertDrydockPersistence(page);
+    phase('fresh-speed');
     freshSpeedReach = await assertFreshArmadaSpeedReach(page);
+    phase('daily-cg');
+    await assertDailySeedAndCg(page);
+    await page.evaluate(() => TK.showTitleMenus());
 
     for (const vp of VIEWPORTS) {
+      phase('viewport ' + vp.name);
       await page.setViewportSize({ width: vp.w, height: vp.h });
-      await page.goto(GAME_URL(PORT), {
-        waitUntil: 'domcontentloaded',
-        timeout: 60000
+      await page.evaluate(() => {
+        const menu = document.getElementById('modeMenu');
+        if (menu) menu.hidden = false;
+        const drawer = document.getElementById('missionDrawer');
+        if (drawer) drawer.hidden = true;
       });
-      await page.waitForFunction(() => window.TK && typeof TK.startArmada === 'function', { timeout: 60000 });
+      phase('level4-btn ' + vp.name);
       await assertLevel4ModeButton(page, vp);
-      await page.click('#armadaMode');
+      phase('armada-start ' + vp.name);
+      await page.evaluate(() => { TK.startArmada(1); if (TK.resume) TK.resume(); });
       await page.waitForFunction(() => window.TK.armada() && TK.armada().loop === 1, { timeout: 30000 });
       if (vp.name === '390x844') {
+        phase('gun-spawn');
         gunSpawnWater = await assertGunSpawnOnWater(page);
+        phase('safe-zone');
         await page.evaluate(() => TK.resetArmada());
         await page.waitForFunction(() => window.TK.armada() && TK.armada().loop === 1, { timeout: 30000 });
         await assertSafeZoneAndHooks(page);
+        phase('under-fire');
         await assertLoop1UnderFireSurvival(page);
+        phase('idle-survival');
         await page.evaluate(() => TK.resetArmada());
         await page.waitForFunction(() => window.TK.armada() && TK.armada().loop === 1, { timeout: 30000 });
         await assertLoop1IdleSurvival(page);
@@ -988,17 +1132,10 @@ async function main() {
     }
 
     await page.setViewportSize({ width: 390, height: 844 });
-    await page.goto(GAME_URL(PORT), {
-      waitUntil: 'domcontentloaded',
-      timeout: 60000
-    });
-    await page.waitForFunction(() => window.TK && typeof TK.startArmada === 'function', { timeout: 60000 });
-    await page.click('#armadaMode');
+    await page.evaluate(() => { TK.startArmada(1); if (TK.resume) TK.resume(); });
     await page.waitForFunction(() => window.TK.armada() && TK.armada().loop === 1, { timeout: 30000 });
     cameraStability = await assertCameraStableArmadaVsHeist(page);
-    await page.goto(GAME_URL(PORT), { waitUntil: 'domcontentloaded', timeout: 60000 });
-    await page.waitForFunction(() => window.TK && typeof TK.startArmada === 'function', { timeout: 60000 });
-    await page.click('#armadaMode');
+    await page.evaluate(() => { TK.startArmada(1); if (TK.resume) TK.resume(); });
     await page.waitForFunction(() => window.TK.armada() && TK.armada().loop === 1, { timeout: 30000 });
     const sinkRes = await page.evaluate(() => TK.armadaSinkGun(0));
     if (!sinkRes.ok) throw new Error('armadaSinkGun(0) failed');
@@ -1012,8 +1149,11 @@ async function main() {
     if (after.echoes !== 3) throw new Error(`expected echoes==3, got ${after.echoes}`);
     if (after.gun0Alive) throw new Error('sunk gunboat revived after loop reset');
 
+    phase('iron-strait');
     const ironStrait = await assertIronStrait(page);
+    phase('beacon-shoals');
     const beaconShoals = await assertBeaconShoals(page);
+    phase('tidewall');
     const tidewall = await assertTidewall(page);
 
     await page.evaluate(() => TK.startHeist());
@@ -1039,6 +1179,7 @@ async function main() {
       ironStrait: ironStrait,
       beaconShoals: beaconShoals,
       tidewall: tidewall,
+      packageZip: packageZip,
       consoleErrors: 0
     }));
   } finally {

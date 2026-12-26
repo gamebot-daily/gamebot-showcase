@@ -54,6 +54,46 @@ var TKArmada = (function () {
   var SMOKE_R = 13.5;
   var MAX_SMOKES = 6;
   var ENDLESS_BEST_KEY = 'tk_endless_best';
+  var DAILY_BEST_KEY = 'tk_daily_reef_day';
+
+  function smokeCdBase(a) {
+    return (a && a.metaSmokeCd > 0) ? a.metaSmokeCd : SMOKE_CD;
+  }
+  function smokeLifeBase(a) {
+    return SMOKE_LIFE + ((a && a.metaSmokeLifeBonus) || 0);
+  }
+  function wakeLifeBase(a) {
+    return WAKE_LIFE + ((a && a.metaWakeLifeBonus) || 0);
+  }
+  function broadCdBase(a) {
+    var m = a && a.metaBroadMult;
+    return BROAD_CD * (m > 0 ? m : 1);
+  }
+  function playerMaxHp(run) {
+    var bonus = run && run.metaMods ? (run.metaMods.hullBonus | 0) : 0;
+    return PLAYER_HP + bonus;
+  }
+  function applyRunMeta(run) {
+    if (!run || !run.armada) return;
+    var a = run.armada;
+    var mods = run.metaMods;
+    if (!mods) {
+      a.playerMax = PLAYER_HP;
+      a.metaBroadMult = 1;
+      a.metaSmokeCd = SMOKE_CD;
+      a.metaSmokeLifeBonus = 0;
+      a.metaWakeLifeBonus = 0;
+      normPlayerHp(a);
+      return;
+    }
+    a.playerMax = playerMaxHp(run);
+    a.metaBroadMult = mods.broadMult > 0 ? mods.broadMult : 1;
+    a.metaSmokeCd = Math.max(4, SMOKE_CD - (mods.smokeCdReduce || 0));
+    a.metaSmokeLifeBonus = mods.smokeLifeBonus || 0;
+    a.metaWakeLifeBonus = mods.wakeLifeBonus || 0;
+    if (a.playerHp > a.playerMax) a.playerHp = a.playerMax;
+    normPlayerHp(a);
+  }
 
   function hypot(x, y) { return Math.sqrt(x * x + y * y); }
   function clamp(v, a, b) { return v < a ? a : v > b ? b : v; }
@@ -622,6 +662,17 @@ var TKArmada = (function () {
     if (ch) saveEndlessBest(a.bestScore, a.bestWave);
   }
 
+  function mulberry32(seed) {
+    var a = seed >>> 0;
+    return function () {
+      a |= 0;
+      a = (a + 0x6d2b79f5) | 0;
+      var t = Math.imul(a ^ (a >>> 15), 1 | a);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+
   function endlessWaveRow(wave) {
     var rows = typeof TK_ENDLESS_WAVES !== 'undefined' ? TK_ENDLESS_WAVES : (window.TK_ENDLESS_WAVES || []);
     var idx = wave <= 7 ? wave - 1 : 6;
@@ -662,6 +713,17 @@ var TKArmada = (function () {
   function applyEndlessWave(run, a, wave) {
     clearEndlessShots(a);
     var row = endlessWaveRow(wave);
+    if (a.dailySeed) {
+      var rng = mulberry32((a.dailySeed + wave * 997) >>> 0);
+      var slots = row.slots.slice();
+      for (var sj = slots.length - 1; sj > 0; sj--) {
+        var ri = Math.floor(rng() * (sj + 1));
+        var tmp = slots[sj];
+        slots[sj] = slots[ri];
+        slots[ri] = tmp;
+      }
+      row = { guns: row.guns, iron: row.iron, slots: slots, beacons: row.beacons, cd: row.cd };
+    }
     a.waveCd = row.cd;
     var i;
     for (i = 0; i < a.guns.length; i++) deactivateGun(a.guns[i]);
@@ -714,7 +776,7 @@ var TKArmada = (function () {
       a.score += bonus;
       if (a.score > a.bestScore) a.newBest = true;
       touchEndlessBest(a);
-      a.playerHp = Math.min(100, a.playerHp + 25);
+      a.playerHp = Math.min(a.playerMax || playerMaxHp(run), a.playerHp + 25);
       a.wave += 1;
       touchEndlessBest(a);
       run.events.push({ type: 'waveClear', wave: a.wave, bonus: bonus });
@@ -902,7 +964,8 @@ var TKArmada = (function () {
         var w = wakes[i];
         if (!w.on) continue;
         w.age += step;
-        if (w.age >= WAKE_LIFE) w.on = false;
+        var wLife = wakeLifeBase(run.armada);
+        if (w.age >= wLife) w.on = false;
       }
     }
     var b = run.st.boats[0];
@@ -911,7 +974,8 @@ var TKArmada = (function () {
     if (wakes) {
       for (var j = 0; j < wakes.length; j++) {
         var s = wakes[j];
-        if (!s.on || s.age >= WAKE_LIFE) continue;
+        var wLife2 = wakeLifeBase(run.armada);
+        if (!s.on || s.age >= wLife2) continue;
         var dx = b.x - s.x;
         var dz = b.y - s.z;
         if (dx * dx + dz * dz <= rad) { lane = true; break; }
@@ -943,15 +1007,15 @@ var TKArmada = (function () {
 
   function resetLoopCombat(run) {
     var a = run.armada;
-    a.playerHp = PLAYER_HP;
-    a.playerMax = PLAYER_HP;
+    a.playerHp = playerMaxHp(run);
+    a.playerMax = playerMaxHp(run);
     a.playerCoolP = 0;
     a.playerCoolS = 0;
     a.playerFlash = 0;
     a.shake = 0;
     a.playerDown = 0;
     a.playerSinking = false;
-    normPlayerHp(a);
+    applyRunMeta(run);
     a.shots = [];
     a.smokes = [];
     a.smokeCd = 0;
@@ -1410,7 +1474,7 @@ var TKArmada = (function () {
         if (side.cool > 0) continue;
         var near = bestBroadsideTarget(run, ship, side.sign);
         if (!near) continue;
-        side.set(BROAD_CD);
+        side.set(broadCdBase(a));
         fire(run, ship.id, ship.x, ship.z, ship.hd, near.id, near.x, near.z, near.dmg, side.sign, BROAD_REACH);
       }
     }
@@ -1699,7 +1763,8 @@ var TKArmada = (function () {
     var a = run.armada;
     if (!a) return;
     if (!a.smokes) a.smokes = [];
-    a.smokes.push({ x: x, z: z, r: SMOKE_R, age: 0, life: SMOKE_LIFE, who: who || 'player' });
+    var life = smokeLifeBase(run.armada);
+    a.smokes.push({ x: x, z: z, r: SMOKE_R, age: 0, life: life, who: who || 'player' });
     if (a.smokes.length > MAX_SMOKES) a.smokes.shift();
     run.events.push({ type: 'smoke', who: who || 'player', x: x, z: z });
   }
@@ -1712,12 +1777,13 @@ var TKArmada = (function () {
     if (!b) return { ok: false, reason: 'boat' };
     var sx = b.x - Math.sin(b.hd) * 2.5;
     var sz = b.y - Math.cos(b.hd) * 2.5;
-    a.smokeCd = SMOKE_CD;
+    var cdBase = smokeCdBase(a);
+    a.smokeCd = cdBase;
     if (!a.recSmokes) a.recSmokes = [];
     a.recSmokes.push({ t: +a.time.toFixed(3), x: sx, z: sz });
     spawnSmoke(run, sx, sz, 'player');
     writeView(run);
-    return { ok: true, cd: SMOKE_CD, x: sx, z: sz };
+    return { ok: true, cd: cdBase, x: sx, z: sz };
   }
 
   function tickSmokes(run, dt) {
@@ -1785,6 +1851,18 @@ var TKArmada = (function () {
     if (lay && lay.endless) {
       run.armada = makeEndlessState(lay, run);
       run.armada.endless = true;
+      if (run.dailyReef) {
+        run.armada.dailyReef = true;
+        var dayKey = run.dailyDayKey || (window.TKMeta && TKMeta.utcDayKey ? TKMeta.utcDayKey() : '');
+        run.armada.dailySeed = run.dailySeed || (window.TKMeta ? TKMeta.dailySeed(dayKey) : 0);
+        if (window.TKMeta && dayKey) {
+          var dayRec = TKMeta.loadDaily();
+          if (dayRec.day === dayKey) {
+            run.armada.bestScore = dayRec.bestScore | 0;
+            run.armada.bestWave = dayRec.bestWave | 0;
+          }
+        }
+      }
       run.armada.wave = 1;
       run.armada.score = 0;
       run.armada.over = false;
@@ -1798,6 +1876,7 @@ var TKArmada = (function () {
       returnToPort(run);
       writeView(run);
     }
+    applyRunMeta(run);
     syncArmadaEngine(run);
     return snapshot(run);
   }
@@ -1861,6 +1940,10 @@ var TKArmada = (function () {
     if (layout && layout.endless) {
       run.armada = makeEndlessState(layout, run);
       run.armada.endless = true;
+      if (run.dailyReef) {
+        run.armada.dailyReef = true;
+        run.armada.dailySeed = run.dailySeed || (window.TKMeta ? TKMeta.dailySeed(run.dailyDayKey || '') : 0);
+      }
       run.armada.wave = 1;
       run.armada.score = 0;
       run.armada.over = false;
@@ -1874,6 +1957,7 @@ var TKArmada = (function () {
       returnToPort(run);
       writeView(run);
     }
+    applyRunMeta(run);
     syncArmadaEngine(run);
     run.events.push({ type: 'armadaReset' });
     return { ok: true, loop: 1, echoes: 0 };
@@ -2016,6 +2100,8 @@ var TKArmada = (function () {
     SAFE_ZONE_R: SAFE_ZONE_R,
     LOOP_GRACE: LOOP_GRACE,
     SMOKE_CD: SMOKE_CD,
-    SMOKE_R: SMOKE_R
+    SMOKE_R: SMOKE_R,
+    applyRunMeta: applyRunMeta,
+    smokeCdBase: smokeCdBase
   };
 })();
