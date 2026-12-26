@@ -479,23 +479,66 @@ export function createRenderer(canvas) {
     ctx.fillText('EXTRACT ZONE', tf.ox + WORLD.w * 0.5 * tf.s, exY - 10 * tf.s);
   }
 
-  function drawStragglerIntel(sim, tf) {
-    if (!sim.stragglerIntelActive?.()) return;
-    const pulse = 0.4 + 0.35 * Math.sin(performance.now() / 200);
+  function drawReconDrones(sim, tf) {
+    for (const d of sim.reconDrones || []) {
+      const p = toScreen(d.x, d.y, tf);
+      const center = d.phase === 'orbit' ? toScreen(d.tx, d.ty, tf) : p;
+      const scanR = 260 * tf.s;
+      if (d.phase === 'orbit') {
+        const sweep = d.sweep || 0;
+        ctx.strokeStyle = 'rgba(90,200,255,0.35)';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.arc(center.x, center.y, scanR, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.strokeStyle = 'rgba(255,190,80,0.55)';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(center.x, center.y);
+        ctx.lineTo(center.x + Math.cos(sweep) * scanR, center.y + Math.sin(sweep) * scanR);
+        ctx.stroke();
+        ctx.fillStyle = 'rgba(255,190,80,0.08)';
+        ctx.beginPath();
+        ctx.moveTo(center.x, center.y);
+        ctx.arc(center.x, center.y, scanR, sweep - 0.45, sweep + 0.45);
+        ctx.closePath();
+        ctx.fill();
+      }
+      const ang = Math.atan2(d.ty - d.y, d.tx - d.x) - Math.PI / 2;
+      ctx.save();
+      ctx.translate(p.x, p.y);
+      ctx.rotate(ang);
+      ctx.fillStyle = '#3a4450';
+      ctx.fillRect(-7 * tf.s, -5 * tf.s, 14 * tf.s, 10 * tf.s);
+      ctx.fillStyle = '#5a6878';
+      for (const ox of [-1, 1]) {
+        ctx.fillRect(ox * 9 * tf.s, -9 * tf.s, 6 * tf.s, 3 * tf.s);
+      }
+      ctx.fillStyle = 'rgba(120,200,255,0.85)';
+      ctx.beginPath();
+      ctx.arc(0, 0, 3 * tf.s, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+  }
+
+  function drawDroneIntelPings(sim, tf) {
+    const pulse = 0.45 + 0.35 * Math.sin(performance.now() / 190);
     for (const e of sim.enemy) {
-      if (!sim.squadAlive(e)) continue;
+      if (!sim.squadAlive(e) || !(e.droneIntelT > 0)) continue;
       const p = toScreen(e.x, e.y, tf);
-      const r = (18 + 6 * pulse) * tf.s;
-      ctx.strokeStyle = `rgba(255,65,55,${pulse})`;
+      const r = (16 + 7 * pulse) * tf.s;
+      ctx.strokeStyle = `rgba(255,150,60,${pulse})`;
       ctx.lineWidth = 2;
       ctx.beginPath();
       ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
       ctx.stroke();
+      ctx.strokeStyle = `rgba(255,70,55,${pulse * 0.85})`;
       ctx.beginPath();
       ctx.arc(p.x, p.y, r * 0.55, 0, Math.PI * 2);
       ctx.stroke();
       ctx.font = 'bold 8px system-ui';
-      ctx.fillStyle = `rgba(255,170,155,${0.75 + pulse * 0.2})`;
+      ctx.fillStyle = `rgba(255,210,140,${0.8 + pulse * 0.15})`;
       ctx.textAlign = 'center';
       ctx.fillText('INTEL', p.x, p.y - r - 6);
     }
@@ -674,7 +717,12 @@ export function createRenderer(canvas) {
   }
 
   function enemySeen(sq, vis) {
-    return vis.has(sq.id) || sq.revealedT > 0 || (sq.guard && vis.has('hub'));
+    return (
+      vis.has(sq.id) ||
+      sq.revealedT > 0 ||
+      sq.droneIntelT > 0 ||
+      (sq.guard && vis.has('hub'))
+    );
   }
 
   function drawSelectionRing(cx, cy, tf, isTank) {
@@ -1301,10 +1349,11 @@ export function createRenderer(canvas) {
     drawSupplyTrucks(sim, tf);
     for (const f of sim.friendly) drawSquad(f, sim, tf, 'friendly', vis, true, ui.selectedId);
 
+    drawReconDrones(sim, tf);
     drawFX(sim, tf, 'tracers');
     drawFX(sim, tf, 'ghosts');
     drawLastKnown(sim, tf, vis);
-    drawStragglerIntel(sim, tf);
+    drawDroneIntelPings(sim, tf);
 
     if (ui.trenchPts?.length) drawTrenchPreview(tf, ui.trenchScreen);
     if (ui.supplyScreen?.length >= 2) drawTrenchPreview(tf, ui.supplyScreen);

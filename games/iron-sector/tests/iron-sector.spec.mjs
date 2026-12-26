@@ -307,6 +307,7 @@ async function checkTapTargets(page) {
       'btnSmoke',
       'btnArty',
       'btnAir',
+      'btnDrone',
       'btnHold',
       'btnMute',
     ];
@@ -841,15 +842,29 @@ async function main() {
     sim.hub.hp = 0;
     api.refreshHud();
     const bannerAfterHub = document.getElementById('objBanner')?.textContent || '';
-    const intelHubDown = sim.stragglerIntelActive();
+    for (const f of sim.friendly) {
+      if (!sim.squadAlive(f)) continue;
+      f.x = f.tx = 220;
+      f.y = f.ty = 1520;
+      f.elevation = 'street';
+    }
+    const garrisonHidden = sim.enemy.find((e) => e.id === 'e-cutaway');
+    garrisonHidden.x = garrisonHidden.tx = 140;
+    garrisonHidden.y = garrisonHidden.ty = 900;
+    garrisonHidden.elevation = 'indoors';
+    garrisonHidden.buildingId = 'west-cutaway';
+    garrisonHidden.droneIntelT = 0;
     let alive = sim.enemy.filter((e) => sim.squadAlive(e)).length;
     while (alive > 4) {
-      const e = sim.enemy.find((x) => sim.squadAlive(x));
+      const e = sim.enemy.find((x) => sim.squadAlive(x) && x.id !== 'e-cutaway');
+      if (!e) break;
       for (const s of e.soldiers) s.hp = 0;
       e.dead = true;
       alive = sim.enemy.filter((x) => sim.squadAlive(x)).length;
     }
-    const intelStragglers = sim.stragglerIntelActive();
+    const autoIntelOff =
+      !sim.visibleEnemyToFriendly().has('e-cutaway') && garrisonHidden.droneIntelT <= 0;
+    const noStragglerApi = typeof sim.stragglerIntelActive !== 'function';
     return {
       sameBuildingLos,
       nearBuildingLos,
@@ -859,8 +874,8 @@ async function main() {
       woodDist,
       woodSpotted,
       bannerAfterHub,
-      intelHubDown,
-      intelStragglers,
+      autoIntelOff,
+      noStragglerApi,
       alive,
     };
   });
@@ -870,9 +885,82 @@ async function main() {
   assert(losRegression.woodLos && losRegression.woodDist <= 95, 'close woods LOS');
   assert(losRegression.woodSpotted, 'woods proximity spots enemy');
   assert(losRegression.bannerAfterHub.includes('CLEAR ENEMIES'), 'objective banner after hub down');
-  assert(losRegression.intelHubDown, 'straggler intel when hub down');
-  assert(losRegression.intelStragglers && losRegression.alive <= 4, 'straggler intel at <=4 enemies');
-  console.log('✓ 1l8) LOS regression + objective banner + straggler intel');
+  assert(losRegression.noStragglerApi, 'automatic straggler intel API removed');
+  assert(losRegression.autoIntelOff && losRegression.alive <= 4, 'no passive INTEL without drone');
+  console.log('✓ 1l8) LOS regression + objective banner (no auto intel)');
+
+  const droneRecon = await page.evaluate(async () => {
+    const api = window.__IRON_SECTOR__;
+    api.restart();
+    api.setTimeScale(8);
+    const sim = api.sim;
+    for (const f of sim.friendly) {
+      if (!sim.squadAlive(f)) continue;
+      f.x = f.tx = 200;
+      f.y = f.ty = 1540;
+      f.elevation = 'street';
+    }
+    for (const e of sim.enemy) {
+      if (e.id !== 'e-cutaway' && e.id !== 'e-woods-patrol') {
+        for (const s of e.soldiers) s.hp = 0;
+        e.dead = true;
+      }
+    }
+    const g = sim.enemy.find((e) => e.id === 'e-cutaway');
+    g.x = g.tx = 140;
+    g.y = g.ty = 900;
+    g.elevation = 'indoors';
+    g.buildingId = 'west-cutaway';
+    g.droneIntelT = 0;
+    const w = sim.enemy.find((e) => e.id === 'e-woods-patrol');
+    w.x = w.tx = 320;
+    w.y = w.ty = 860;
+    w.elevation = 'street';
+    w.droneIntelT = 0;
+    const beforeVis = sim.visibleEnemyToFriendly().has('e-cutaway');
+    const ok = api.callDrone(150, 900);
+    const cdAfter = sim.droneCd;
+    let gIntel = 0;
+    let wIntel = 0;
+    for (let i = 0; i < 200; i++) {
+      sim.tick(0.05);
+      if (g.droneIntelT > 0) gIntel = Math.max(gIntel, g.droneIntelT);
+      if (w.droneIntelT > 0) wIntel = Math.max(wIntel, w.droneIntelT);
+      if (gIntel > 0 && wIntel > 0) break;
+      if (i % 12 === 0) await new Promise((r) => requestAnimationFrame(r));
+    }
+    return {
+      ok,
+      cdAfter,
+      gIntel,
+      wIntel,
+      visG: sim.visibleEnemyToFriendly().has('e-cutaway'),
+      visW: sim.visibleEnemyToFriendly().has('e-woods-patrol'),
+      dronesLeft: sim.reconDrones.length,
+      beforeVis,
+    };
+  });
+  assert(droneRecon.ok && droneRecon.cdAfter > 0, 'DRONE dispatch sets cooldown');
+  assert(!droneRecon.beforeVis, 'garrison hidden before drone');
+  assert(droneRecon.gIntel > 0 && droneRecon.wIntel > 0, 'drone tags indoor + woods enemies in 260u');
+  assert(droneRecon.visG && droneRecon.visW, 'drone intel reveals through fog');
+  console.log('✓ 1l9) Active DRONE recon UAV scan');
+
+  await page.evaluate(() => window.__IRON_SECTOR__.restart());
+  await page.waitForFunction(() => window.__IRON_SECTOR__?.getWorldTransform?.());
+  await page.waitForTimeout(400);
+  await page.click('#btnDrone');
+  const droneMode = await page.evaluate(() => window.__IRON_SECTOR__.sim.mode);
+  assert(droneMode === 'DRONE', 'DRONE mode arms from button');
+  await canvasTapWorld(page, 400, 700);
+  await page.waitForTimeout(350);
+  const uiDrone = await page.evaluate(() => {
+    const sim = window.__IRON_SECTOR__.sim;
+    return { cd: sim.droneCd, n: sim.reconDrones.length, mode: sim.mode };
+  });
+  assert(uiDrone.cd > 0 && uiDrone.n >= 1, 'DRONE button + map tap launches UAV');
+  assert(uiDrone.mode === 'MOVE', 'DRONE returns to MOVE after dispatch');
+  console.log('✓ 1l9b) DRONE UI tap-to-fly');
 
   const tacticalAi = await page.evaluate(async () => {
     const api = window.__IRON_SECTOR__;

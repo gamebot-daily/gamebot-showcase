@@ -21,6 +21,7 @@ const els = {
   btnSmoke: document.getElementById('btnSmoke'),
   btnArty: document.getElementById('btnArty'),
   btnAir: document.getElementById('btnAir'),
+  btnDrone: document.getElementById('btnDrone'),
   btnHold: document.getElementById('btnHold'),
   btnMute: document.getElementById('btnMute'),
   btnZoomIn: document.getElementById('btnZoomIn'),
@@ -37,6 +38,7 @@ const els = {
   lblSmoke: document.getElementById('lblSmoke'),
   lblArty: document.getElementById('lblArty'),
   lblAir: document.getElementById('lblAir'),
+  lblDrone: document.getElementById('lblDrone'),
   lblHold: document.getElementById('lblHold'),
 };
 
@@ -132,6 +134,8 @@ function updateHud() {
   if (els.btnSmoke) els.btnSmoke.disabled = sim.smokeCd > 0;
   if (els.lblArty) els.lblArty.textContent = sim.artyCd > 0 ? `ARTY ${fmtCd(sim.artyCd)}` : 'ARTY';
   if (els.lblAir) els.lblAir.textContent = sim.airCd > 0 ? `AIR ${fmtCd(sim.airCd)}` : 'AIR';
+  if (els.lblDrone) els.lblDrone.textContent = sim.droneCd > 0 ? `DRONE ${fmtCd(sim.droneCd)}` : 'DRONE';
+  if (els.btnDrone) els.btnDrone.disabled = sim.droneCd > 0;
   if (els.lblHold) els.lblHold.textContent = sim.supplyTrucksHold ? 'TRUCKS: HOLD' : 'TRUCKS: ROLL';
   els.btnMove.classList.toggle('active', sim.mode === 'MOVE');
   els.btnTrench.classList.toggle('active', sim.mode === 'TRENCH');
@@ -139,6 +143,7 @@ function updateHud() {
   if (els.btnSmoke) els.btnSmoke.classList.toggle('active', sim.mode === 'SMOKE');
   els.btnArty.classList.toggle('active', sim.mode === 'ARTY');
   els.btnAir.classList.toggle('active', sim.mode === 'AIR');
+  if (els.btnDrone) els.btnDrone.classList.toggle('active', sim.mode === 'DRONE');
   if (sim.commandsIssued >= 2) els.tip.hidden = true;
   updateFloorBtns();
 }
@@ -292,6 +297,14 @@ function onDown(e) {
   }
   if (sim.mode === 'ARTY') {
     if (sim.callArty(w.x, w.y)) blip(120, 0.15);
+    updateHud();
+    return;
+  }
+  if (sim.mode === 'DRONE') {
+    if (sim.callDrone(w.x, w.y)) {
+      blip(540, 0.09);
+      window.setTimeout(() => blip(720, 0.07), 90);
+    }
     updateHud();
     return;
   }
@@ -573,6 +586,13 @@ els.btnAir.addEventListener('click', () => {
   sim.mode = 'AIR';
   updateHud();
 });
+if (els.btnDrone) {
+  els.btnDrone.addEventListener('click', () => {
+    if (sim.droneCd > 0) return;
+    sim.mode = 'DRONE';
+    updateHud();
+  });
+}
 els.btnHold.addEventListener('click', () => {
   sim.supplyTrucksHold = !sim.supplyTrucksHold;
   updateHud();
@@ -671,6 +691,7 @@ window.__IRON_SECTOR__ = {
   callArty: (x, y) => sim.callArty(x, y),
   callAir: (x0, y0, x1, y1) => sim.callAir(x0, y0, x1, y1),
   deploySmoke: (x, y) => sim.deploySmoke(x, y),
+  callDrone: (x, y) => sim.callDrone(x, y),
   setSupplyRoute: (pts) => sim.setSupplyRoute(pts),
   setForwardDrop: (x, y) => sim.setForwardDrop(x, y),
   setElevation: (id, el) => {

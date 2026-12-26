@@ -89,6 +89,7 @@ function makeTank(cfg) {
     alerted: false,
     lastHitT: -999,
     revealedT: 0,
+    droneIntelT: 0,
   };
 }
 
@@ -131,6 +132,7 @@ function makeSquad(cfg) {
     alerted: false,
     lastHitT: -999,
     revealedT: 0,
+    droneIntelT: 0,
     inWoods: false,
   };
 }
@@ -154,7 +156,14 @@ export function createSim() {
   let artyCd = 0;
   let airCd = 0;
   let smokeCd = 0;
+  let droneCd = 0;
   const smokeClouds = [];
+  const reconDrones = [];
+  const DRONE_CD = 22;
+  const DRONE_SCAN_R = 260;
+  const DRONE_INTEL_LINGER = 12;
+  const DRONE_ORBIT_S = 8;
+  const DRONE_SPEED = 240;
   const artyPending = [];
   const airRuns = [];
   const ammoPulses = [];
@@ -1029,7 +1038,7 @@ export function createSim() {
   function visibleEnemyToFriendly() {
     const vis = new Set();
     for (const e of enemy) {
-      if (squadAlive(e) && e.revealedT > 0) vis.add(e.id);
+      if (squadAlive(e) && (e.revealedT > 0 || e.droneIntelT > 0)) vis.add(e.id);
     }
     for (const f of friendly) {
       if (!squadAlive(f)) continue;
@@ -1198,6 +1207,62 @@ export function createSim() {
     return true;
   }
 
+  function applyDroneScan(cx, cy) {
+    for (const e of enemy) {
+      if (!squadAlive(e)) continue;
+      if (dist(cx, cy, e.x, e.y) <= DRONE_SCAN_R) {
+        e.droneIntelT = Math.max(e.droneIntelT || 0, DRONE_INTEL_LINGER);
+      }
+    }
+  }
+
+  function callDrone(wx, wy) {
+    if (droneCd > 0) return false;
+    const tx = clamp(wx, 40, WORLD.w - 40);
+    const ty = clamp(wy, 40, WORLD.h - 40);
+    reconDrones.push({
+      x: tx,
+      y: WORLD.h + 90,
+      tx,
+      ty,
+      orbitT: DRONE_ORBIT_S,
+      sweep: 0,
+      phase: 'inbound',
+    });
+    droneCd = DRONE_CD;
+    mode = 'MOVE';
+    commandsIssued++;
+    return true;
+  }
+
+  function updateReconDrones(dt) {
+    for (let i = reconDrones.length - 1; i >= 0; i--) {
+      const d = reconDrones[i];
+      if (d.phase === 'inbound') {
+        const dd = dist(d.x, d.y, d.tx, d.ty);
+        const step = DRONE_SPEED * dt;
+        if (dd < 14 || step >= dd) {
+          d.phase = 'orbit';
+          d.x = d.tx;
+          d.y = d.ty;
+        } else {
+          d.x += ((d.tx - d.x) / dd) * step;
+          d.y += ((d.ty - d.y) / dd) * step;
+        }
+      } else {
+        d.orbitT -= dt;
+        d.sweep += dt * 2.1;
+        d.x = d.tx + Math.cos(d.sweep) * 22;
+        d.y = d.ty + Math.sin(d.sweep) * 16;
+        applyDroneScan(d.tx, d.ty);
+      }
+      if (d.phase === 'orbit' && d.orbitT <= 0) reconDrones.splice(i, 1);
+    }
+    for (const e of enemy) {
+      if (e.droneIntelT > 0) e.droneIntelT = Math.max(0, e.droneIntelT - dt);
+    }
+  }
+
   function applyMovePlan(sq, plan) {
     sq.waypoints = plan.waypoints.map((w) => ({ ...w }));
     sq.moveFinal = {
@@ -1329,10 +1394,6 @@ export function createSim() {
       return true;
     }
     return false;
-  }
-
-  function stragglerIntelActive() {
-    return hub.hp <= 0 || enemyAliveCount() <= 4;
   }
 
   function blockedBySmoke(x0, y0, x1, y1) {
@@ -1819,6 +1880,7 @@ export function createSim() {
     if (artyCd > 0) artyCd = Math.max(0, artyCd - dt);
     if (airCd > 0) airCd = Math.max(0, airCd - dt);
     if (smokeCd > 0) smokeCd = Math.max(0, smokeCd - dt);
+    if (droneCd > 0) droneCd = Math.max(0, droneCd - dt);
     for (let i = smokeClouds.length - 1; i >= 0; i--) {
       smokeClouds[i].t -= dt;
       if (smokeClouds[i].t <= 0) smokeClouds.splice(i, 1);
@@ -1982,6 +2044,7 @@ export function createSim() {
     updateTrucks(scaled);
     updateSupplyTrucks(scaled);
     updateArtyAir(scaled);
+    updateReconDrones(scaled);
     updateEnemyPatrol(scaled);
     enemySupplyDeniedT = Math.max(0, enemySupplyDeniedT - scaled);
     if (enemySupplyDeniedT > 0) {
@@ -2109,7 +2172,9 @@ export function createSim() {
     for (const p of routeFresh) supplyRoute.push({ ...p });
     syncForwardDropFromRoute();
     smokeCd = 0;
+    droneCd = 0;
     smokeClouds.length = 0;
+    reconDrones.length = 0;
     supplyTrucksHold = false;
     for (const st of supplyTrucks) {
       st.hp = st.maxHp;
@@ -2291,6 +2356,7 @@ export function createSim() {
     trucks,
     supplyTrucks,
     smokeClouds,
+    reconDrones,
     get supplyRoute() {
       return supplyRoute;
     },
@@ -2339,11 +2405,15 @@ export function createSim() {
     callArty,
     callAir,
     deploySmoke,
+    callDrone,
     setSupplyRoute,
     setForwardDrop,
     setElevation,
     get smokeCd() {
       return smokeCd;
+    },
+    get droneCd() {
+      return droneCd;
     },
     get muteAudio() {
       return muteAudio;
@@ -2358,7 +2428,6 @@ export function createSim() {
     snapCover,
     visibleEnemyToFriendly,
     hasLOS,
-    stragglerIntelActive,
     pointInRect,
     distPointToRect,
     isEnemyTruckVisible,
