@@ -477,6 +477,100 @@ async function main() {
   await page.evaluate(() => window.__IRON_SECTOR__.setTimeScale(1));
   console.log('✓ 1f) Rooftop exit via stairs + doorway (no roof jump)');
 
+  async function runEnemyBaseAssault(viewport) {
+    const label = viewport.width >= 800 ? '840' : '390';
+    await runFlow(page, viewport, `assault-${label}`);
+    await page.click('#btnMove');
+    const result = await page.evaluate(async () => {
+      const api = window.__IRON_SECTOR__;
+      const frames0 = api.getLoopFrames();
+      let moveErr = null;
+      const tickMany = async (n, yieldEvery = 35) => {
+        for (let i = 0; i < n; i++) {
+          api.sim.tick(0.05);
+          if (i % yieldEvery === 0) await new Promise((r) => requestAnimationFrame(r));
+        }
+      };
+      try {
+        const noFire = () => {
+          for (const e of api.sim.enemy) {
+            e.range = 0;
+            e.vision = 0;
+          }
+        };
+        api.restart();
+        api.setTimeScale(16);
+        noFire();
+        api.issueMove('s1', 496, 300);
+        await tickMany(700);
+        if (!api.setElevation('s1', 'rooftop')) throw new Error('ROOF ↑ failed on n-center');
+        await tickMany(200);
+        const onRoof = api.sim.friendly.find((f) => f.id === 's1');
+        if (onRoof.elevation !== 'rooftop') throw new Error('s1 not on rooftop');
+        api.issueMove('s1', 158, 278);
+        await tickMany(1500);
+        const s1 = api.sim.friendly.find((f) => f.id === 's1');
+        if (s1.buildingId !== 'nw-block' || s1.elevation !== 'indoors') {
+          throw new Error(`rooftop→nw-block failed (bld=${s1.buildingId}, elev=${s1.elevation})`);
+        }
+
+        api.restart();
+        api.setTimeScale(20);
+        noFire();
+        api.issueMove('s1', 420, 120);
+        api.issueMove('s2', 480, 115);
+        api.issueMove('recon', 450, 100);
+        api.issueMove('tnk', 450, 130);
+        const strikes = [
+          [495, 280],
+          [720, 280],
+          [158, 280],
+          [450, 82],
+          [450, 82],
+          [450, 82],
+        ];
+        for (const [x, y] of strikes) {
+          api.sim.artyCd = 0;
+          api.callArty(x, y);
+          await tickMany(30);
+        }
+        api.sim.airCd = 0;
+        api.callAir(400, 90, 520, 220);
+        for (let k = 0; k < 900; k++) {
+          if (k % 20 === 0) {
+            api.sim.artyCd = 0;
+            api.callArty(450, 82);
+          }
+          api.sim.tick(0.05);
+          if (k % 35 === 0) await new Promise((r) => requestAnimationFrame(r));
+          if (api.sim.map.hub.hp <= 0 || api.sim.phase === 'extract') break;
+        }
+        await tickMany(120);
+        await new Promise((r) => requestAnimationFrame(r));
+      } catch (e) {
+        moveErr = e?.message || String(e);
+      }
+      return {
+        moveErr,
+        framesAdvanced: api.getLoopFrames() > frames0 + 8,
+        hubHp: api.sim.map.hub.hp,
+        phase: api.sim.phase,
+      };
+    });
+    assert(!result.moveErr, `enemy-base assault error: ${result.moveErr}`);
+    assert(result.framesAdvanced, 'animation loop must keep advancing (requestAnimationFrame)');
+    assert(
+      result.hubHp <= 0 || result.phase === 'extract',
+      `hub destroyed or extract phase (hubHp=${result.hubHp}, phase=${result.phase})`
+    );
+    await page.evaluate(() => window.__IRON_SECTOR__.setTimeScale(1));
+  }
+
+  await runEnemyBaseAssault({ width: 390, height: 844 });
+  console.log('✓ 1g) Rooftop→near-base building + hub assault (390×844)');
+  await runEnemyBaseAssault({ width: 840, height: 840 });
+  console.log('✓ 1h) Rooftop→near-base building + hub assault (840×840)');
+
   await page.evaluate(() => {
     window.__IRON_SECTOR__.restart();
     window.__IRON_SECTOR__.testSeedStalePointers();

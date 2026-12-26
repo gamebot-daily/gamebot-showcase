@@ -64,6 +64,7 @@ let supplyDraw = { active: false, points: [], screen: [] };
 let airDraw = { active: false, sx: 0, sy: 0, x0: 0, y0: 0, x1: 0, y1: 0 };
 let ptrDownPt = { x: 0, y: 0 };
 let last = performance.now();
+let loopFrameCount = 0;
 let audioCtx = null;
 
 function layout() {
@@ -252,6 +253,7 @@ function refreshPinch() {
 }
 
 function onDown(e) {
+  try {
   e.preventDefault();
   canvas.setPointerCapture?.(e.pointerId);
   ensureAudio();
@@ -328,9 +330,16 @@ function onDown(e) {
   pan.lastWy = w.y;
   pan.camX = cam.x;
   pan.camY = cam.y;
+  } catch (err) {
+    console.error(err);
+    resetInProgressGestures();
+    ptrStore.clear();
+    pinch.active = false;
+  }
 }
 
 function onMove(e) {
+  try {
   if (!lastTf) return;
   const { x, y } = pointerPos(e);
   if (ptrStore.has(e.pointerId)) ptrStore.set(e.pointerId, { x, y, t: performance.now() });
@@ -380,11 +389,17 @@ function onMove(e) {
   if (!drag.active) return;
   drag.wx = w.x;
   drag.wy = w.y;
+  } catch (err) {
+    console.error(err);
+    resetInProgressGestures();
+    ptrStore.clear();
+    pinch.active = false;
+  }
 }
 
 function onUp(e) {
+  try {
   const upPt = lastTf ? pointerPos(e) : { x: ptrDownPt.x, y: ptrDownPt.y };
-  releasePointer(e);
 
   if (dropDrag.active) {
     dropDrag.active = false;
@@ -458,6 +473,16 @@ function onUp(e) {
   }
   drag.active = false;
   drag.squadId = null;
+  } catch (err) {
+    console.error(err);
+    resetInProgressGestures();
+    ptrStore.clear();
+    pinch.active = false;
+  } finally {
+    releasePointer(e);
+    drag.active = false;
+    drag.squadId = null;
+  }
 }
 
 function zoomBy(factor) {
@@ -571,35 +596,41 @@ window.addEventListener('resize', onWindowResize);
 document.addEventListener('visibilitychange', onVisibilityChange);
 
 function loop(now) {
-  const dt = Math.min(0.05, (now - last) / 1000);
-  last = now;
-  layoutCache = layout();
-  lastPlayW = layoutCache.play.w;
-  lastPlayH = layoutCache.play.h;
-  const prevEnd = sim.endState;
-  sim.tick(dt);
-  if (sim.endState && !prevEnd) showEnd();
-  updateHud();
-  let airPreview = null;
-  if (airDraw.active && lastTf) {
-    const a = renderer.toScreen(airDraw.x0, airDraw.y0, lastTf);
-    const b = renderer.toScreen(airDraw.x1, airDraw.y1, lastTf);
-    airPreview = { x0: a.x, y0: a.y, x1: b.x, y1: b.y };
-  }
-  clampCam();
+  try {
+    loopFrameCount++;
+    const dt = Math.min(0.05, (now - last) / 1000);
+    last = now;
+    layoutCache = layout();
+    lastPlayW = layoutCache.play.w;
+    lastPlayH = layoutCache.play.h;
+    const prevEnd = sim.endState;
+    sim.tick(dt);
+    if (sim.endState && !prevEnd) showEnd();
+    updateHud();
+    let airPreview = null;
+    if (airDraw.active && lastTf) {
+      const a = renderer.toScreen(airDraw.x0, airDraw.y0, lastTf);
+      const b = renderer.toScreen(airDraw.x1, airDraw.y1, lastTf);
+      airPreview = { x0: a.x, y0: a.y, x1: b.x, y1: b.y };
+    }
+    clampCam();
 
-  const ui = {
-    cam,
-    selectedId,
-    drag: { active: drag.active, sx: drag.sx, sy: drag.sy, wx: drag.wx, wy: drag.wy },
-    trenchPts: trenchDraw.points,
-    trenchScreen: trenchDraw.screen,
-    supplyScreen: supplyDraw.screen,
-    airPreview,
-  };
-  const out = renderer.frame(sim, layoutCache, ui);
-  lastTf = out.tf;
-  requestAnimationFrame(loop);
+    const ui = {
+      cam,
+      selectedId,
+      drag: { active: drag.active, sx: drag.sx, sy: drag.sy, wx: drag.wx, wy: drag.wy },
+      trenchPts: trenchDraw.points,
+      trenchScreen: trenchDraw.screen,
+      supplyScreen: supplyDraw.screen,
+      airPreview,
+    };
+    const out = renderer.frame(sim, layoutCache, ui);
+    lastTf = out.tf;
+  } catch (err) {
+    console.error(err);
+  } finally {
+    requestAnimationFrame(loop);
+  }
 }
 
 function worldToScreen(wx, wy) {
@@ -685,6 +716,7 @@ window.__IRON_SECTOR__ = {
   restart,
   WORLD,
   mapImageReady: () => renderer.isMapReady(),
+  getLoopFrames: () => loopFrameCount,
   getSquadMove: (id) => {
     const sq = sim.friendly.find((f) => f.id === id);
     if (!sq) return null;

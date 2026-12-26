@@ -10,6 +10,7 @@ import {
   planInfantryMove,
   planAscendToRoof,
   planDescendToGround,
+  nearestDoor,
   WAYPOINT_ARRIVE,
 } from './building-routes.js';
 
@@ -411,10 +412,37 @@ export function createSim() {
   function tankFrontalDR(defender, ax, ay) {
     if (!defender.isTank) return 1;
     const angTo = Math.atan2(ay - defender.y, ax - defender.x);
-    let diff = Math.abs(angTo - defender.facing);
-    while (diff > Math.PI) diff = Math.abs(diff - Math.PI * 2);
+  let diff = angTo - defender.facing;
+    if (!Number.isFinite(angTo) || !Number.isFinite(diff)) return 1;
+    diff = Math.abs(diff) % (Math.PI * 2);
+    if (diff > Math.PI) diff = Math.PI * 2 - diff;
     if (diff < 0.65) return 0.28;
     return 1;
+  }
+
+  function ejectSquadFromCollapsedBuilding(sq, b) {
+    const routed =
+      sq.buildingId === b.id ||
+      sq.moveFinal?.buildingId === b.id ||
+      sq.waypoints?.some((w) => w.buildingId === b.id);
+    if (!routed && !(sq.elevation !== 'street' && buildingAt(map, sq.x, sq.y)?.id === b.id)) {
+      return;
+    }
+    sq.elevation = 'street';
+    sq.buildingId = null;
+    sq.waypoints = [];
+    sq.orderPath = [];
+    sq.moveFinal = null;
+    sq.stairTimer = 0;
+    sq.stairAction = null;
+    const door = b.doors?.[0] ? nearestDoor(b, b.x + b.w / 2, b.y + b.h) : null;
+    if (door) {
+      sq.x = sq.tx = door.outside.x;
+      sq.y = sq.ty = door.outside.y + 14;
+    } else {
+      sq.x = sq.tx = clamp(b.x + b.w / 2, 24, WORLD.w - 24);
+      sq.y = sq.ty = b.y + b.h + 18;
+    }
   }
 
   function visibleEnemyToFriendly() {
@@ -718,11 +746,7 @@ export function createSim() {
     if (b.hp <= 0) {
       b.rubble = true;
       for (const sq of [...friendly, ...enemy]) {
-        if (sq.buildingId === b.id && sq.elevation === 'rooftop') {
-          sq.elevation = 'street';
-          sq.buildingId = null;
-          sq.y = b.y + b.h + 16;
-        }
+        ejectSquadFromCollapsedBuilding(sq, b);
       }
     }
   }
@@ -1103,12 +1127,17 @@ export function createSim() {
     for (const e of enemy) {
       if (!squadAlive(e) || !e.patrol) continue;
       const tgt = e.patrol[e.patrolI];
+      if (!tgt || !Number.isFinite(tgt.x) || !Number.isFinite(tgt.y)) continue;
       const d = dist(e.x, e.y, tgt.x, tgt.y);
+      if (!Number.isFinite(d) || d < 1e-4) {
+        e.patrolI = (e.patrolI + 1) % e.patrol.length;
+        continue;
+      }
       if (d < 8) {
         e.patrolI = (e.patrolI + 1) % e.patrol.length;
         continue;
       }
-      const step = e.speed * dt;
+      const step = Math.max(0, e.speed * dt);
       e.x += ((tgt.x - e.x) / d) * step;
       e.y += ((tgt.y - e.y) / d) * step;
       e.facing = Math.atan2(tgt.y - e.y, tgt.x - e.x);
@@ -1137,7 +1166,21 @@ export function createSim() {
         }
         continue;
       }
+      if (!Number.isFinite(sq.x) || !Number.isFinite(sq.y) || !Number.isFinite(sq.tx) || !Number.isFinite(sq.ty)) {
+        sq.tx = sq.x;
+        sq.ty = sq.y;
+        sq.waypoints = [];
+        sq.moveFinal = null;
+        sq.moving = false;
+        continue;
+      }
       const d = dist(sq.x, sq.y, sq.tx, sq.ty);
+      if (!Number.isFinite(d) || d < 1e-4) {
+        if (sq.waypoints.length) onSquadWaypointReached(sq);
+        else if (sq.moveFinal) finishSquadMove(sq);
+        sq.moving = false;
+        continue;
+      }
       if (d < WAYPOINT_ARRIVE) {
         if (sq.waypoints.length) {
           onSquadWaypointReached(sq);
@@ -1148,7 +1191,7 @@ export function createSim() {
         continue;
       }
       sq.moving = true;
-      const step = sq.speed * dt;
+      const step = Math.max(0, sq.speed * dt);
       const t = Math.min(1, step / d);
       sq.x += (sq.tx - sq.x) * t;
       sq.y += (sq.ty - sq.y) * t;

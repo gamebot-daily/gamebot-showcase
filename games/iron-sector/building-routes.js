@@ -77,12 +77,6 @@ function appendEnterBuilding(out, building, door, destX, destY) {
   out.push(wp(inside.x, inside.y, 'enter-indoors', { buildingId: building.id }));
 }
 
-function appendExitBuilding(out, building) {
-  const door = building.doors[0];
-  out.push(wp(door.inside.x, door.inside.y, 'door-inside', { buildingId: building.id }));
-  out.push(wp(door.outside.x, door.outside.y, 'exit-street', { buildingId: building.id }));
-}
-
 function buildingById(map, id) {
   return map.buildings.find((b) => b.id === id);
 }
@@ -116,20 +110,38 @@ export function planInfantryMove(map, sq, tx, ty) {
         finalY: onRoof.y,
       };
     }
+    const exitDoor = nearestDoor(startB, tx, ty);
     const stairRoof = { x: stairs.x, y: startB.y + 22 };
     waypoints.push(wp(stairRoof.x, stairRoof.y));
     waypoints.push(wp(stairs.x, stairs.y, 'stairs-down', { buildingId: startB.id }));
-    appendExitBuilding(waypoints, startB);
-    const exitDoor = nearestDoor(startB, tx, ty);
-    appendStreetLeg(map, waypoints, exitDoor.outside.x, exitDoor.outside.y, tx, ty, []);
+    waypoints.push(wp(exitDoor.inside.x, exitDoor.inside.y, 'door-inside', { buildingId: startB.id }));
+    waypoints.push(wp(exitDoor.outside.x, exitDoor.outside.y, 'exit-street', { buildingId: startB.id }));
     if (targetInside) {
-      appendEnterBuilding(map, waypoints, targetB, tx, ty);
+      const tDoor = nearestDoor(targetB, exitDoor.outside.x, exitDoor.outside.y);
+      appendStreetLeg(
+        map,
+        waypoints,
+        exitDoor.outside.x,
+        exitDoor.outside.y,
+        tDoor.outside.x,
+        tDoor.outside.y,
+        [startB.id]
+      );
+      const last = waypoints[waypoints.length - 1];
+      if (last && dist(last.x, last.y, tDoor.outside.x, tDoor.outside.y) > 2) {
+        waypoints.push(wp(tDoor.outside.x, tDoor.outside.y, 'door-outside', { buildingId: targetB.id }));
+      } else if (last) {
+        last.kind = 'door-outside';
+        last.buildingId = targetB.id;
+      }
+      appendEnterBuilding(waypoints, targetB, tDoor, tx, ty);
       finalElevation = 'indoors';
       finalBuildingId = targetB.id;
       const inside = clampInsideBuilding(targetB, tx, ty);
       finalX = inside.x;
       finalY = inside.y;
     } else {
+      appendStreetLeg(map, waypoints, exitDoor.outside.x, exitDoor.outside.y, tx, ty, [startB.id]);
       finalElevation = 'street';
       finalBuildingId = null;
       const snap = nearestStreetPoint(map, tx, ty);
