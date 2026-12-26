@@ -1,6 +1,6 @@
 # Tidekeeper
 
-Sail full-screen 3D archipelago bays (`tk-armada17`) from the mode menu: **4 Heist scenarios** (time-loop stealth puzzles), **8 Echo Armada levels** (20-second combat loops), **Endless Reef**, and **Speedrun Gauntlet**.
+Sail full-screen 3D archipelago bays (`tk-prime18`): **PLAY** drops you into the 12-mission Campaign (Echo Armada 1–8 + Heist 1–4), **MISSIONS** opens the full mode drawer, and **DRYDOCK** spends Salvage Coins on permanent ship upgrades. Arcade: **Endless Reef**, **Daily Reef** (UTC seed + streak), and **Speedrun Gauntlet**.
 
 ## Heist Scenarios (1–4)
 
@@ -32,7 +32,7 @@ Each loop lasts **20 seconds**. Your route becomes a golden Echo (up to 8) layin
 - **Endless Reef:** Escalating waves with persistent best score and wave tracking.
 - **Speedrun Gauntlet:** Continuous 3-stage boss rush (**Harbor Shallows → Beacon Shoals → Dreadnought Reach**) with a live split timer and persistent fastest-clear record.
 
-Cache: `tidekeeper-tk-armada17`.
+Cache: `tidekeeper-tk-prime18`. CrazyGames standalone zip: `npm run package:tidekeeper-cg`.
 
 ### QA script
 

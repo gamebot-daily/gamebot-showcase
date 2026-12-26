@@ -51,6 +51,10 @@ function apply(run){
   run.accel=e.accel;
   run.cap=HOLDS[run.tiers.hold];
   refreshDraft(run);
+  if(run.metaSpeedMult&&run.metaSpeedMult>1){
+    run.maxSp*=run.metaSpeedMult;
+    run.accel*=Math.min(1.35,run.metaSpeedMult);
+  }
   if(run.armada){
     run.maxSp=Math.max(run.maxSp,ARMADA_MIN_SPEED);
     run.accel=Math.max(run.accel,ARMADA_MIN_ACCEL);

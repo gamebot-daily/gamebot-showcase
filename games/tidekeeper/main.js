@@ -1,6 +1,6 @@
 /* Tidekeeper sailing. sim.js holds the tide plane, scene.js draws the bay,
    sail.js drives the boat, the hold, and the yard. */
-import { createView } from './scene.js?v=tk-armada17';
+import { createView } from './scene.js?v=tk-prime18';
 
 const core = window.TKCore;
 const levels = window.TK_LEVELS;
@@ -60,6 +60,18 @@ function loadGuideOn() {
   return true;
 }
 const ENDLESS_BEST_KEY = 'tk_endless_best';
+const CAMPAIGN = [
+  { mode: 'armada', level: 1 }, { mode: 'armada', level: 2 }, { mode: 'armada', level: 3 },
+  { mode: 'armada', level: 4 }, { mode: 'armada', level: 5 }, { mode: 'armada', level: 6 },
+  { mode: 'armada', level: 7 }, { mode: 'armada', level: 8 },
+  { mode: 'heist', level: 1 }, { mode: 'heist', level: 2 }, { mode: 'heist', level: 3 },
+  { mode: 'heist', level: 4 }
+];
+let skipInstantBrief = false;
+let missionDrawerOpen = false;
+let drydockDrawerOpen = false;
+let lastVictoryCoins = 0;
+let dailyReefActive = false;
 let seenTipsSession = null;
 let surgeHeld = false;
 let surgePulse = false;
@@ -435,7 +447,7 @@ function overlaysUp() {
   const vic = $('victory');
   const pause = $('pauseOverlay');
   const tips = $('tipsOverlay');
-  return !!(cardOpen || victoryOpen || userPaused || briefOpen
+  return !!(cardOpen || victoryOpen || userPaused || briefOpen || missionDrawerOpen || drydockDrawerOpen
     || (pause && !pause.hidden) || (tips && !tips.hidden)
     || (menu && !menu.hidden) || (vic && !vic.hidden));
 }
@@ -975,9 +987,191 @@ function resumePlay() {
   placeNotices();
 }
 function maybeOpenLevelBrief() {
+  if (skipInstantBrief) return;
   const key = tipsStorageKey();
   if (!key || hasSeenTips(key)) return;
   openTipsBrief();
+}
+function metaMods() {
+  return window.TKMeta ? TKMeta.modifiers(TKMeta.load()) : null;
+}
+function syncRunMeta() {
+  if (!run) return;
+  const mods = metaMods();
+  run.metaMods = mods;
+  run.metaSpeedMult = mods && mods.speedMult > 0 ? mods.speedMult : 1;
+  if (window.TKSail && TKSail.applyEngine) TKSail.applyEngine(run);
+  if (run.armada && window.TKArmada && TKArmada.applyRunMeta) TKArmada.applyRunMeta(run);
+  if (run.heist && window.TKLoop) {
+    // loop attach handles meta on combat reset; re-apply after upgrades mid-menu
+    if (run.heist.playerMax) {
+      const max = (mods ? 100 + (mods.hullBonus | 0) : 100);
+      run.heist.playerMax = max;
+      if (run.heist.playerHp > max) run.heist.playerHp = max;
+    }
+  }
+}
+function campaignMissionCleared(m) {
+  if (!m) return false;
+  if (m.mode === 'armada') {
+    const p = loadArmadaProgress()[String(m.level)];
+    return !!(p && p.cleared);
+  }
+  const h = loadHeistProgress()[String(m.level)];
+  return !!(h && h.star);
+}
+function nextUnclearedCampaign() {
+  for (let i = 0; i < CAMPAIGN.length; i++) {
+    if (!campaignMissionCleared(CAMPAIGN[i])) return CAMPAIGN[i];
+  }
+  return CAMPAIGN[0];
+}
+function campaignMissionAfter(m) {
+  if (!m) return null;
+  for (let i = 0; i < CAMPAIGN.length; i++) {
+    if (CAMPAIGN[i].mode === m.mode && CAMPAIGN[i].level === m.level) {
+      return i + 1 < CAMPAIGN.length ? CAMPAIGN[i + 1] : null;
+    }
+  }
+  return null;
+}
+function currentCampaignMission() {
+  if (gauntletActive || dailyReefActive || gameMode === 'endless') return null;
+  if (gameMode === 'armada') return { mode: 'armada', level: currentArmadaLevel() };
+  if (gameMode === 'heist') return { mode: 'heist', level: currentHeistLevel() };
+  return null;
+}
+function configureCampaignNextButton() {
+  const nextA = $('nextLevel');
+  if (!nextA) return;
+  const cur = currentCampaignMission();
+  const nxt = campaignMissionAfter(cur);
+  if (!nxt) {
+    nextA.hidden = true;
+    return;
+  }
+  nextA.hidden = false;
+  delete nextA.dataset.gauntletNext;
+  delete nextA.dataset.gauntletMenu;
+  if (nxt.mode === 'armada') {
+    nextA.textContent = 'Next Mission: ' + (ARMADA_NAMES[nxt.level] || ('Level ' + nxt.level));
+    nextA.dataset.level = String(nxt.level);
+    delete nextA.dataset.heistLevel;
+  } else {
+    nextA.textContent = 'Next Mission: ' + (HEIST_NAMES[nxt.level] || ('Heist ' + nxt.level));
+    nextA.dataset.heistLevel = String(nxt.level);
+    delete nextA.dataset.level;
+  }
+}
+function paintSalvageUi() {
+  const store = window.TKMeta ? TKMeta.load() : { coins: 0 };
+  const coins = store.coins | 0;
+  const titleEl = $('salvageCoins');
+  if (titleEl) titleEl.textContent = coins.toLocaleString();
+  const dockEl = $('drydockCoins');
+  if (dockEl) dockEl.textContent = 'Salvage: ' + coins.toLocaleString() + ' coins';
+}
+function paintDailyReefMeta() {
+  const el = $('dailyReefMeta');
+  if (!el || !window.TKMeta) return;
+  const day = TKMeta.utcDayKey();
+  const data = TKMeta.loadDaily();
+  const streak = (data.streak | 0) || 0;
+  const best = data.day === day ? (data.bestScore | 0) : 0;
+  const wave = data.day === day ? (data.bestWave | 0) : 0;
+  el.textContent = 'UTC ' + day + ' · Streak ' + streak + ' day' + (streak === 1 ? '' : 's')
+    + (best > 0 ? (' · Best today ' + best.toLocaleString() + ' (wave ' + wave + ')') : '');
+}
+function paintDrydock() {
+  if (!window.TKMeta) return;
+  paintSalvageUi();
+  const host = $('drydockUps');
+  if (!host) return;
+  host.innerHTML = '';
+  const ups = TKMeta.upgradeView();
+  for (let i = 0; i < ups.length; i++) {
+    const v = ups[i];
+    const row = document.createElement('div');
+    row.className = 'dryUp';
+    const nm = document.createElement('p');
+    nm.className = 'nm';
+    nm.textContent = v.name;
+    const ds = document.createElement('p');
+    ds.className = 'ds';
+    ds.textContent = v.desc;
+    const tier = document.createElement('p');
+    tier.className = 'tier';
+    tier.textContent = v.maxed ? 'Tier 3 · Max' : ('Tier ' + v.tier + '/3');
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.textContent = v.maxed ? 'Max' : (v.cost + ' ◈');
+    btn.disabled = !v.afford;
+    btn.dataset.id = v.id;
+    btn.addEventListener('click', () => onDrydockBuy(v.id));
+    row.appendChild(nm);
+    row.appendChild(tier);
+    row.appendChild(ds);
+    row.appendChild(btn);
+    host.appendChild(row);
+  }
+}
+function onDrydockBuy(id) {
+  if (!window.TKMeta) return;
+  const res = TKMeta.buyUpgrade(id);
+  if (!res.ok) { audio.tap(); return; }
+  audio.buy();
+  paintDrydock();
+  syncRunMeta();
+  showToast('Drydock upgrade installed', 1.4);
+}
+function openMissionDrawer() {
+  missionDrawerOpen = true;
+  $('missionDrawer').hidden = false;
+  refreshModeMenuLabels();
+  paintDailyReefMeta();
+}
+function closeMissionDrawer() {
+  missionDrawerOpen = false;
+  $('missionDrawer').hidden = true;
+}
+function openDrydockDrawer() {
+  drydockDrawerOpen = true;
+  $('drydockDrawer').hidden = false;
+  paintDrydock();
+}
+function closeDrydockDrawer() {
+  drydockDrawerOpen = false;
+  $('drydockDrawer').hidden = true;
+}
+function cgGameplay(active) {
+  if (!window.TKCrazyGames) return;
+  if (active) TKCrazyGames.gameplayStart();
+  else TKCrazyGames.gameplayStop();
+}
+function awardVictoryCoins(info) {
+  if (!window.TKMeta) return 0;
+  const store = TKMeta.load();
+  const key = info && info.key ? info.key : '';
+  const first = key && !store.cleared[key];
+  const amount = TKMeta.missionCoinAward(info.kind, info.star, first);
+  if (first && key) {
+    store.cleared[key] = 1;
+    TKMeta.save(store);
+  }
+  TKMeta.addCoins(amount, store);
+  lastVictoryCoins = amount;
+  paintSalvageUi();
+  return amount;
+}
+function showVictoryCoinsLine() {
+  const el = $('victoryCoins');
+  if (!el) return;
+  if (lastVictoryCoins > 0) {
+    el.hidden = false;
+    el.textContent = '+' + lastVictoryCoins + ' Salvage Coins';
+  } else {
+    el.hidden = true;
+  }
 }
 function loadEndlessBestScore() {
   try {
@@ -1076,6 +1270,8 @@ function setModeButtonLabel(btn, title, sub, badge) {
   btn.classList.toggle('cleared', !!badge);
 }
 function refreshModeMenuLabels() {
+  paintSalvageUi();
+  paintDailyReefMeta();
   const heistProg = loadHeistProgress();
   const heistIds = [
     [1, 'heistMode', 'Sea-Chain'],
@@ -1122,6 +1318,13 @@ function refreshModeMenuLabels() {
     setModeButtonLabel(gBtn, 'Speedrun Gauntlet', gBadge ? '' : '3-Bay Rush', gBadge);
     gBtn.setAttribute('aria-label', 'Speedrun Gauntlet' + (gBadge ? ' (Best ' + fmtSplit(gBest.time) + ')' : ''));
   }
+  const dBtn = $('dailyReefModeBtn');
+  if (dBtn && window.TKMeta) {
+    const day = TKMeta.utcDayKey();
+    const data = TKMeta.loadDaily();
+    const badge = data.day === day && (data.bestScore | 0) > 0 ? ('★ ' + (data.bestScore | 0).toLocaleString()) : '';
+    setModeButtonLabel(dBtn, 'Daily Reef', badge ? '' : 'UTC seed', badge);
+  }
 }
 function refreshEndlessModeLabel() {
   const btn = $('endlessModeBtn');
@@ -1132,12 +1335,16 @@ function refreshEndlessModeLabel() {
 }
 function backToMenuFromPause() {
   gauntletActive = false;
+  dailyReefActive = false;
   resumePlay();
-  paused = false;
+  paused = true;
   closeVictory();
   closeCard();
+  closeMissionDrawer();
+  closeDrydockDrawer();
   showModeMenu();
   refreshModeMenuLabels();
+  cgGameplay(false);
 }
 function onPauseRestart() {
   audio.tap();
@@ -2086,6 +2293,14 @@ function openVictory(info) {
   victoryOpen = true;
   const lvNum = currentHeistLevel();
   recordHeistClear(info && info.star, info && info.tides, lvNum);
+  lastVictoryCoins = 0;
+  awardVictoryCoins({ kind: 'heist', star: info && info.star, key: 'heist:' + lvNum });
+  showVictoryCoinsLine();
+  if (window.TKCrazyGames) {
+    TKCrazyGames.happytime();
+    if (info && info.star === 'gold') TKCrazyGames.happytime();
+  }
+  cgGameplay(false);
   const card = $('victory');
   if (card) card.hidden = false;
   $('victoryKicker').textContent = 'Heist ' + lvNum + ' · ' + (HEIST_NAMES[lvNum] || bayTitle());
@@ -2094,17 +2309,7 @@ function openVictory(info) {
   $('victoryStar').textContent = starName(info.star);
   $('victoryStar').dataset.star = info.star || '';
   $('victoryStar').hidden = false;
-  const nextH = $('nextLevel');
-  if (nextH) {
-    const maxH = heistLevels().length || 1;
-    if (lvNum < maxH) {
-      nextH.hidden = false;
-      nextH.textContent = 'Next Heist: ' + (HEIST_NAMES[lvNum + 1] || ('Heist ' + (lvNum + 1)));
-      nextH.dataset.heistLevel = String(lvNum + 1);
-    } else {
-      nextH.hidden = true;
-    }
-  }
+  configureCampaignNextButton();
   setPlayChrome(false);
   const bar = $('loopBar');
   if (bar) bar.hidden = true;
@@ -2115,6 +2320,18 @@ function openEndlessOver(ev) {
   endlessVictory = true;
   armadaVictory = false;
   victoryOpen = true;
+  lastVictoryCoins = 0;
+  if (window.TKMeta && ev) {
+    const sunkBonus = Math.min(120, ((ev.score | 0) / 200) | 0);
+    const waveBonus = (ev.wave | 0) * 4;
+    const amount = Math.max(8, sunkBonus + waveBonus);
+    TKMeta.addCoins(amount);
+    lastVictoryCoins = amount;
+    if (dailyReefActive) TKMeta.recordDailyScore(ev.score, ev.wave);
+    if (ev.newBest && window.TKCrazyGames) TKCrazyGames.happytime();
+  }
+  showVictoryCoinsLine();
+  cgGameplay(false);
   const card = $('victory');
   if (card) {
     card.hidden = false;
@@ -2160,6 +2377,13 @@ function openArmadaVictory(info) {
   if (card) card.hidden = false;
   const lvNum = currentArmadaLevel();
   recordArmadaClear(lvNum, info && info.loop);
+  if (!gauntletActive) {
+    lastVictoryCoins = 0;
+    awardVictoryCoins({ kind: 'armada', star: null, key: 'armada:' + lvNum });
+    showVictoryCoinsLine();
+    if (window.TKCrazyGames) TKCrazyGames.happytime();
+    cgGameplay(false);
+  }
   const star = $('victoryStar');
   const again = $('again');
   const nextA = $('nextLevel');
@@ -2181,6 +2405,14 @@ function openArmadaVictory(info) {
       }
     } else {
       const rec = recordGauntletClear(gauntletTime, gauntletLoops);
+      lastVictoryCoins = 0;
+      if (window.TKMeta) {
+        lastVictoryCoins = rec.newBest ? 85 : 55;
+        TKMeta.addCoins(lastVictoryCoins);
+        showVictoryCoinsLine();
+      }
+      if (rec.newBest && window.TKCrazyGames) TKCrazyGames.happytime();
+      cgGameplay(false);
       $('victoryKicker').textContent = 'Speedrun Gauntlet · 3/3 Clear';
       $('victoryHead').textContent = 'Gauntlet Complete!';
       $('victoryTides').textContent = 'Time: ' + fmtSplit(gauntletTime) + ' · Loops: ' + gauntletLoops
@@ -2210,18 +2442,7 @@ function openArmadaVictory(info) {
       }
     }
     if (again) again.textContent = 'Play Again';
-    if (nextA) {
-      nextA.hidden = false;
-      const max = armadaLevels().length || 1;
-      if (lvNum >= max) {
-        nextA.textContent = 'Back to Level 1';
-        nextA.dataset.level = '1';
-      } else {
-        const nextName = ARMADA_NEXT[lvNum] || ('Level ' + (lvNum + 1));
-        nextA.textContent = 'Next Level: ' + nextName;
-        nextA.dataset.level = String(lvNum + 1);
-      }
-    }
+    configureCampaignNextButton();
   }
   setPlayChrome(false);
   const bar = $('loopBar');
@@ -2395,6 +2616,17 @@ function bootRun(saved, mode, levelNum) {
     delete saved.tideT;
   }
   run = Sail.create(lv, core, saved);
+  const mods = metaMods();
+  run.metaMods = mods;
+  run.metaSpeedMult = mods && mods.speedMult > 0 ? mods.speedMult : 1;
+  if (dailyReefActive && gameMode === 'endless' && window.TKMeta) {
+    run.dailyReef = true;
+    run.dailyDayKey = TKMeta.utcDayKey();
+    run.dailySeed = TKMeta.dailySeed(run.dailyDayKey);
+  } else {
+    run.dailyReef = false;
+  }
+  if (window.TKSail && TKSail.applyEngine) TKSail.applyEngine(run);
   shownGold = run.gold;
   chartSig = '';
   victoryOpen = false;
@@ -2440,10 +2672,16 @@ function showModeMenu() {
   refreshModeMenuLabels();
   setPlayChrome(false);
   placeNotices(true);
+  paused = true;
+  if (run) view.render();
+  cgGameplay(false);
 }
 
 function startHeistMode(levelNum) {
   gauntletActive = false;
+  dailyReefActive = false;
+  closeMissionDrawer();
+  closeDrydockDrawer();
   const n = normalizeHeistLevel(levelNum == null ? 1 : levelNum);
   const menu = $('modeMenu');
   if (menu) menu.hidden = true;
@@ -2453,10 +2691,17 @@ function startHeistMode(levelNum) {
   const startBanner = heistBanner(n);
   if (startBanner) showEchoBanner(startBanner, 2.2);
   maybeOpenLevelBrief();
+  paused = false;
+  cgGameplay(true);
 }
 
 function startArmadaMode(levelNum, keepGauntlet) {
-  if (!keepGauntlet) gauntletActive = false;
+  if (!keepGauntlet) {
+    gauntletActive = false;
+    dailyReefActive = false;
+  }
+  closeMissionDrawer();
+  closeDrydockDrawer();
   const n = normalizeArmadaLevel(levelNum);
   const menu = $('modeMenu');
   if (menu) menu.hidden = true;
@@ -2468,17 +2713,50 @@ function startArmadaMode(levelNum, keepGauntlet) {
     if (startBanner) showEchoBanner(startBanner, 2.2);
   }
   maybeOpenLevelBrief();
+  paused = false;
+  cgGameplay(true);
 }
 
 function startEndlessMode() {
   gauntletActive = false;
+  if (!dailyReefActive) dailyReefActive = false;
+  closeMissionDrawer();
+  closeDrydockDrawer();
   const menu = $('modeMenu');
   if (menu) menu.hidden = true;
   closeVictory();
   bootRun(loadSave(), 'endless');
   setPlayChrome(true);
-  showEchoBanner('Endless Reef', 2.2);
+  showEchoBanner(dailyReefActive ? ('Daily Reef · ' + (window.TKMeta ? TKMeta.utcDayKey() : '')) : 'Endless Reef', 2.2);
   maybeOpenLevelBrief();
+  paused = false;
+  cgGameplay(true);
+}
+
+function startDailyReefMode() {
+  gauntletActive = false;
+  dailyReefActive = true;
+  if (window.TKMeta) TKMeta.touchDailyPlay();
+  startEndlessMode();
+}
+
+function onPlayCampaign() {
+  audio.unlock();
+  audio.tap();
+  skipInstantBrief = true;
+  const m = nextUnclearedCampaign();
+  const menu = $('modeMenu');
+  if (menu) menu.hidden = true;
+  closeMissionDrawer();
+  closeDrydockDrawer();
+  if (m.mode === 'armada') startArmadaMode(m.level);
+  else startHeistMode(m.level);
+  skipInstantBrief = false;
+}
+
+function bootAttractBay() {
+  bootRun(loadSave(), 'armada', 1);
+  showModeMenu();
 }
 
 function startGauntletMode() {
@@ -2544,7 +2822,7 @@ function frame(now) {
 
 $('boot').hidden = true;
 refreshModeMenuLabels();
-showModeMenu();
+bootAttractBay();
 
 $('home').addEventListener('click', onHome);
 let surgePointerId = null;
@@ -2644,8 +2922,29 @@ if (armadaL5ModeBtn) armadaL5ModeBtn.addEventListener('click', () => { audio.unl
 if (armadaL6ModeBtn) armadaL6ModeBtn.addEventListener('click', () => { audio.unlock(); audio.tap(); startArmadaMode(6); });
 if (armadaL7ModeBtn) armadaL7ModeBtn.addEventListener('click', () => { audio.unlock(); audio.tap(); startArmadaMode(7); });
 if (armadaL8ModeBtn) armadaL8ModeBtn.addEventListener('click', () => { audio.unlock(); audio.tap(); startArmadaMode(8); });
+const playCampaignBtn = $('playCampaign');
+if (playCampaignBtn) playCampaignBtn.addEventListener('click', onPlayCampaign);
+const openMissionsBtn = $('openMissions');
+if (openMissionsBtn) openMissionsBtn.addEventListener('click', () => { audio.tap(); openMissionDrawer(); });
+const openDrydockBtn = $('openDrydock');
+if (openDrydockBtn) openDrydockBtn.addEventListener('click', () => { audio.tap(); openDrydockDrawer(); });
+const closeMissionsBtn = $('closeMissions');
+if (closeMissionsBtn) closeMissionsBtn.addEventListener('click', () => { audio.tap(); closeMissionDrawer(); });
+const closeDrydockBtn = $('closeDrydock');
+if (closeDrydockBtn) closeDrydockBtn.addEventListener('click', () => { audio.tap(); closeDrydockDrawer(); });
+document.querySelectorAll('.missionTab').forEach((tab) => {
+  tab.addEventListener('click', () => {
+    audio.tap();
+    document.querySelectorAll('.missionTab').forEach((t) => t.classList.toggle('on', t === tab));
+    document.querySelectorAll('.missionPane').forEach((p) => p.classList.remove('on'));
+    const pane = $(tab.dataset.pane);
+    if (pane) pane.classList.add('on');
+  });
+});
 const endlessModeBtn = $('endlessModeBtn');
-if (endlessModeBtn) endlessModeBtn.addEventListener('click', () => { audio.unlock(); audio.tap(); startEndlessMode(); });
+if (endlessModeBtn) endlessModeBtn.addEventListener('click', () => { audio.unlock(); audio.tap(); dailyReefActive = false; startEndlessMode(); });
+const dailyReefModeBtn = $('dailyReefModeBtn');
+if (dailyReefModeBtn) dailyReefModeBtn.addEventListener('click', () => { audio.unlock(); audio.tap(); startDailyReefMode(); });
 const gauntletModeBtn = $('gauntletModeBtn');
 if (gauntletModeBtn) gauntletModeBtn.addEventListener('click', () => { audio.unlock(); audio.tap(); startGauntletMode(); });
 $('pauseResume').addEventListener('click', () => { audio.tap(); resumePlay(); });
@@ -2936,8 +3235,13 @@ function hudAudit() {
   return { hits: hits, buttons: buttons, boxes: boxes.map((b) => ({ id: b.id, x: Math.round(b.x), y: Math.round(b.y), w: Math.round(b.w), h: Math.round(b.h) })) };
 }
 
+window.__tkAdMute = (forceMuted) => {
+  if (forceMuted && !audio.muted) audio.toggle();
+  else if (!forceMuted && audio.muted) audio.toggle();
+  paintMute();
+};
 window.TK = {
-  version: 'tk-armada17',
+  version: 'tk-prime18',
   armadaProgress: () => loadArmadaProgress(),
   heistProgress: () => loadHeistProgress(),
   gauntletBest: () => loadGauntletBest(),
@@ -2965,8 +3269,32 @@ window.TK = {
   gameMode: () => gameMode,
   startHeist: (levelNum) => { startHeistMode(levelNum); return TK.heist(); },
   startArmada: (levelNum) => { startArmadaMode(levelNum); return TK.armada(); },
-  startEndless: () => { startEndlessMode(); return TK.armada(); },
+  startEndless: () => { dailyReefActive = false; startEndlessMode(); return TK.armada(); },
+  startDailyReef: () => { startDailyReefMode(); return TK.armada(); },
   startGauntlet: () => { startGauntletMode(); return TK.armada(); },
+  playCampaign: () => { onPlayCampaign(); return TK.gameMode(); },
+  showTitleMenus: () => {
+    closeMissionDrawer();
+    closeDrydockDrawer();
+    showModeMenu();
+    return true;
+  },
+  meta: () => (window.TKMeta ? TKMeta.load() : null),
+  metaModifiers: () => metaMods(),
+  drydockBuy: (id) => {
+    if (!window.TKMeta) return { ok: false, reason: 'nometa' };
+    const res = TKMeta.buyUpgrade(id);
+    if (res.ok) {
+      paintDrydock();
+      syncRunMeta();
+    }
+    return res;
+  },
+  dailySeed: () => (window.TKMeta ? TKMeta.dailySeed(TKMeta.utcDayKey()) : 0),
+  crazyGames: () => (window.TKCrazyGames ? {
+    available: TKCrazyGames.available(),
+    hooks: ['gameplayStart', 'gameplayStop', 'happytime']
+  } : { available: false, hooks: [] }),
   dropSmoke: () => onSmokeTrigger(),
   armada: () => (window.TKArmada ? TKArmada.snapshot(run) : null),
   forceLoopEnd: () => {
@@ -3120,8 +3448,10 @@ window.TK = {
     }
     handleEvents(events);
     view.update(run.st, level(), time, 0.05);
-    view.render();
-    paintHud(0.016);
+    if (!window.__tkFastDrive) {
+      view.render();
+      paintHud(0.016);
+    }
     const b = run.st.boats[0];
     return {
       x: b.x, z: b.y, grounded: !!b.grounded, shallow: run.shallow, draft: run.draft,
