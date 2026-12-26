@@ -1,5 +1,6 @@
-/** Urban Sector — layout aligned to painted Option A map (900×1600) */
-export const WORLD = { w: 900, h: 1600 };
+/** Urban + wooded flank — aligned to urban-woods-map-bg.jpg (1200×1600 world) */
+export const WORLD = { w: 1200, h: 1600 };
+export const MAP_BG = 'urban-woods-map-bg.jpg';
 
 function door(threshold, outside, inside) {
   return { threshold: { ...threshold }, outside: { ...outside }, inside: { ...inside } };
@@ -10,154 +11,194 @@ export function createUrbanMap() {
     {
       id: 'nw-block',
       label: 'NW Block',
-      x: 18,
-      y: 165,
-      w: 288,
-      h: 295,
+      x: 14,
+      y: 155,
+      w: 235,
+      h: 270,
       hp: 90,
       rubble: false,
       hasRoof: true,
-      stairs: { x: 158, y: 285 },
+      stairs: { x: 128, y: 405 },
       doors: [
-        door({ x: 306, y: 310 }, { x: 306, y: 318 }, { x: 306, y: 300 }),
-        door({ x: 42, y: 280 }, { x: 34, y: 280 }, { x: 50, y: 280 }),
+        door({ x: 249, y: 420 }, { x: 249, y: 428 }, { x: 249, y: 412 }),
+        door({ x: 28, y: 360 }, { x: 20, y: 360 }, { x: 36, y: 360 }),
       ],
     },
     {
       id: 'n-center',
       label: 'North Center',
-      x: 388,
-      y: 168,
-      w: 215,
-      h: 268,
+      x: 322,
+      y: 158,
+      w: 175,
+      h: 245,
       hp: 88,
       rubble: false,
       hasRoof: true,
-      stairs: { x: 496, y: 295 },
-      doors: [door({ x: 495, y: 436 }, { x: 495, y: 446 }, { x: 495, y: 426 })],
+      stairs: { x: 405, y: 385 },
+      doors: [door({ x: 409, y: 403 }, { x: 409, y: 412 }, { x: 409, y: 396 })],
     },
     {
       id: 'ne-block',
       label: 'NE Block',
-      x: 648,
-      y: 168,
-      w: 245,
-      h: 292,
+      x: 538,
+      y: 160,
+      w: 200,
+      h: 265,
       hp: 90,
       rubble: false,
       hasRoof: true,
-      stairs: { x: 722, y: 278 },
-      doors: [door({ x: 648, y: 310 }, { x: 638, y: 310 }, { x: 658, y: 310 })],
+      stairs: { x: 628, y: 408 },
+      doors: [door({ x: 538, y: 300 }, { x: 528, y: 300 }, { x: 548, y: 300 })],
     },
     {
       id: 'east-annex',
       label: 'East Annex',
-      x: 710,
-      y: 505,
-      w: 190,
-      h: 165,
+      x: 585,
+      y: 462,
+      w: 165,
+      h: 145,
       hp: 75,
       rubble: false,
       hasRoof: true,
-      stairs: { x: 798, y: 575 },
-      doors: [door({ x: 710, y: 585 }, { x: 700, y: 585 }, { x: 722, y: 585 })],
+      stairs: { x: 660, y: 590 },
+      doors: [door({ x: 585, y: 535 }, { x: 575, y: 535 }, { x: 595, y: 535 })],
     },
     {
       id: 'west-cutaway',
       label: 'West Cutaway',
-      x: 12,
-      y: 805,
-      w: 325,
-      h: 395,
+      x: 18,
+      y: 735,
+      w: 265,
+      h: 355,
       hp: 95,
       rubble: false,
       hasRoof: false,
       paintedCutaway: true,
       stairs: null,
       doors: [
-        door({ x: 337, y: 1000 }, { x: 346, y: 1000 }, { x: 328, y: 1000 }),
-        door({ x: 120, y: 1195 }, { x: 120, y: 1204 }, { x: 120, y: 1186 }),
+        door({ x: 283, y: 920 }, { x: 292, y: 920 }, { x: 274, y: 920 }),
+        door({ x: 105, y: 1085 }, { x: 105, y: 1094 }, { x: 105, y: 1076 }),
       ],
     },
     {
       id: 'east-corner',
       label: 'East Corner',
-      x: 625,
-      y: 815,
-      w: 268,
-      h: 375,
+      x: 515,
+      y: 745,
+      w: 222,
+      h: 335,
       hp: 92,
       rubble: false,
       hasRoof: true,
-      stairs: { x: 738, y: 960 },
-      doors: [door({ x: 625, y: 1000 }, { x: 615, y: 1000 }, { x: 638, y: 1000 })],
+      stairs: { x: 628, y: 880 },
+      doors: [door({ x: 515, y: 920 }, { x: 505, y: 920 }, { x: 528, y: 920 })],
     },
     {
       id: 'sw-apt',
       label: 'SW Apt',
-      x: 12,
-      y: 1300,
-      w: 260,
-      h: 270,
+      x: 28,
+      y: 1185,
+      w: 215,
+      h: 245,
       hp: 85,
       rubble: false,
       hasRoof: true,
-      stairs: { x: 135, y: 1415 },
-      doors: [door({ x: 272, y: 1430 }, { x: 282, y: 1430 }, { x: 262, y: 1430 })],
+      stairs: { x: 128, y: 1295 },
+      doors: [door({ x: 243, y: 1310 }, { x: 252, y: 1310 }, { x: 234, y: 1310 })],
     },
     {
       id: 'se-apt',
       label: 'SE Apt',
-      x: 632,
-      y: 1290,
-      w: 260,
-      h: 275,
+      x: 525,
+      y: 1175,
+      w: 215,
+      h: 250,
       hp: 85,
       rubble: false,
       hasRoof: true,
-      stairs: { x: 758, y: 1405 },
-      doors: [door({ x: 632, y: 1425 }, { x: 622, y: 1425 }, { x: 642, y: 1425 })],
+      stairs: { x: 632, y: 1290 },
+      doors: [door({ x: 525, y: 1305 }, { x: 515, y: 1305 }, { x: 535, y: 1305 })],
     },
   ];
 
+  const woodZones = [
+    { x: 760, y: 120, w: 225, h: 420 },
+    { x: 760, y: 560, w: 225, h: 380 },
+    { x: 760, y: 960, w: 225, h: 280 },
+    { x: 1095, y: 100, w: 100, h: 520 },
+    { x: 1095, y: 640, w: 100, h: 480 },
+    { x: 760, y: 1280, w: 435, h: 260 },
+  ];
+
+  const enemyTruckRoute = [
+    { x: 1185, y: 1560 },
+    { x: 1045, y: 1260 },
+    { x: 1045, y: 875 },
+    { x: 1040, y: 540 },
+    { x: 960, y: 320 },
+    { x: 840, y: 215 },
+    { x: 740, y: 195 },
+    { x: 560, y: 110 },
+  ];
+
   return {
-    hq: { x: 450, y: 1470, r: 62 },
-    hub: { x: 450, y: 82, r: 58, hp: 70, maxHp: 70 },
-    extractY: 1570,
-    park: { x: 350, y: 465, w: 282, h: 222 },
-    ridge: { y: 1110, x0: 360, x1: 540, thick: 10 },
+    hq: { x: 380, y: 1360, r: 62 },
+    hub: { x: 340, y: 78, r: 58, hp: 70, maxHp: 70 },
+    extractY: 1480,
+    park: { x: 292, y: 422, w: 232, h: 192 },
+    ridge: { y: 1025, x0: 300, x1: 460, thick: 10 },
     woods: { x: 0, y: 0, w: 1, h: 1 },
+    woodZones,
     ruins: [],
     avenues: {
-      ns: [345, 450, 660, 880],
-      ew: [140, 470, 710, 740, 1020, 1320],
+      ns: [280, 380, 500, 620, 740],
+      ew: [130, 410, 620, 680, 920, 1180, 1320],
     },
     barricades: [
-      { x: 420, y: 1085, w: 44, h: 12 },
-      { x: 528, y: 698, w: 12, h: 40 },
+      { x: 348, y: 998, w: 40, h: 12 },
+      { x: 432, y: 648, w: 12, h: 36 },
     ],
-    enemyTruckRoute: [
-      { x: 345, y: 140 },
-      { x: 345, y: 470 },
-      { x: 350, y: 710 },
-      { x: 660, y: 740 },
-      { x: 880, y: 740 },
-    ],
+    enemyTruckRoute,
     mainRoad: [
-      { x: 450, y: 1470 },
-      { x: 450, y: 1020 },
-      { x: 450, y: 710 },
+      { x: 380, y: 1360 },
+      { x: 380, y: 960 },
+      { x: 380, y: 620 },
     ],
-    eastHighway: [
-      { x: 880, y: 140 },
-      { x: 880, y: 740 },
-    ],
+    eastHighway: enemyTruckRoute,
     backRoad: [
-      { x: 345, y: 140 },
-      { x: 345, y: 470 },
+      { x: 280, y: 130 },
+      { x: 280, y: 450 },
     ],
     buildings,
   };
+}
+
+export function inWoodZone(map, x, y) {
+  for (const z of map.woodZones || []) {
+    if (x >= z.x && x <= z.x + z.w && y >= z.y && y <= z.y + z.h) return true;
+  }
+  return false;
+}
+
+export function distToSegment(px, py, ax, ay, bx, by) {
+  const dx = bx - ax;
+  const dy = by - ay;
+  const len2 = dx * dx + dy * dy || 1;
+  let t = ((px - ax) * dx + (py - ay) * dy) / len2;
+  t = Math.max(0, Math.min(1, t));
+  const qx = ax + t * dx;
+  const qy = ay + t * dy;
+  return { d: Math.hypot(px - qx, py - qy), qx, qy };
+}
+
+export function distToEnemySupplyRoute(map, x, y) {
+  const path = map.enemyTruckRoute;
+  let best = Infinity;
+  for (let i = 0; i < path.length - 1; i++) {
+    const { d } = distToSegment(x, y, path[i].x, path[i].y, path[i + 1].x, path[i + 1].y);
+    if (d < best) best = d;
+  }
+  return best;
 }
 
 export function buildingAt(map, x, y) {
@@ -176,7 +217,7 @@ export function buildingCenter(b) {
 }
 
 export function nearestStreetPoint(map, x, y) {
-  let best = { x: 450, y };
+  let best = { x: 380, y };
   let bestD = Infinity;
   for (const sx of map.avenues.ns) {
     for (const sy of map.avenues.ew) {
@@ -187,6 +228,6 @@ export function nearestStreetPoint(map, x, y) {
       }
     }
   }
-  if (Math.abs(x - 450) < 40) best.x = 450;
+  if (Math.abs(x - 380) < 45) best.x = 380;
   return best;
 }

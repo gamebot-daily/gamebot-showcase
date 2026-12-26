@@ -5,6 +5,8 @@ import {
   buildingAt,
   buildingCenter,
   nearestStreetPoint,
+  inWoodZone,
+  distToEnemySupplyRoute,
 } from './urban-map.js';
 import {
   planInfantryMove,
@@ -164,8 +166,8 @@ export function createSim() {
 
   function defaultSupplyRoute() {
     return [
-      { x: 450, y: 1470 },
-      { x: 450, y: 1020 },
+      { x: 380, y: 1360 },
+      { x: 380, y: 960 },
     ];
   }
   const supplyRoute = defaultSupplyRoute();
@@ -187,8 +189,8 @@ export function createSim() {
       id: 's1',
       label: '1st',
       count: 5,
-      x: 318,
-      y: 1410,
+      x: 298,
+      y: 1368,
       speed: 48,
       vision: 130,
       range: 95,
@@ -199,8 +201,8 @@ export function createSim() {
       id: 's2',
       label: '2nd',
       count: 5,
-      x: 382,
-      y: 1410,
+      x: 352,
+      y: 1368,
       speed: 52,
       vision: 125,
       range: 92,
@@ -211,8 +213,8 @@ export function createSim() {
       id: 's3',
       label: '3rd',
       count: 5,
-      x: 446,
-      y: 1410,
+      x: 406,
+      y: 1368,
       speed: 50,
       vision: 128,
       range: 94,
@@ -223,8 +225,8 @@ export function createSim() {
       id: 'mg',
       label: 'MG',
       count: 4,
-      x: 510,
-      y: 1410,
+      x: 460,
+      y: 1368,
       speed: 40,
       vision: 122,
       range: 112,
@@ -236,8 +238,8 @@ export function createSim() {
       id: 'recon',
       label: 'Recon',
       count: 3,
-      x: 450,
-      y: 1462,
+      x: 380,
+      y: 1418,
       speed: 68,
       vision: 175,
       range: 88,
@@ -248,14 +250,28 @@ export function createSim() {
     makeTank({
       id: 'tnk',
       label: 'TNK',
-      x: 450,
-      y: 1322,
+      x: 340,
+      y: 1305,
       speed: 36,
       vision: 140,
       range: 115,
       ammoMax: 52,
       fireRate: 0.55,
       maxHp: 75,
+    }),
+    makeTank({
+      id: 'atgm',
+      label: 'ATGM',
+      atgm: true,
+      lightArmor: true,
+      x: 428,
+      y: 1305,
+      speed: 52,
+      vision: 132,
+      range: 118,
+      ammoMax: 28,
+      fireRate: 0.72,
+      maxHp: 48,
     }),
   ];
 
@@ -264,8 +280,8 @@ export function createSim() {
       id: 'e-cutaway',
       label: 'E-W',
       count: 4,
-      x: 175,
-      y: 1002,
+      x: 145,
+      y: 920,
       speed: 38,
       vision: 105,
       range: 88,
@@ -280,8 +296,8 @@ export function createSim() {
       id: 'e-east-mark',
       label: 'E-Mk',
       count: 3,
-      x: 738,
-      y: 839,
+      x: 628,
+      y: 772,
       speed: 34,
       vision: 130,
       range: 108,
@@ -296,8 +312,8 @@ export function createSim() {
       id: 'e-nw-at',
       label: 'E-AT',
       count: 3,
-      x: 158,
-      y: 248,
+      x: 132,
+      y: 238,
       speed: 36,
       vision: 108,
       range: 102,
@@ -313,8 +329,8 @@ export function createSim() {
       id: 'e-annex',
       label: 'E-Anx',
       count: 4,
-      x: 798,
-      y: 548,
+      x: 655,
+      y: 518,
       speed: 38,
       vision: 110,
       range: 90,
@@ -329,8 +345,8 @@ export function createSim() {
       id: 'e-ncenter',
       label: 'E-NC',
       count: 5,
-      x: 496,
-      y: 268,
+      x: 405,
+      y: 255,
       speed: 40,
       vision: 115,
       range: 92,
@@ -345,8 +361,8 @@ export function createSim() {
       id: 'e-patrol-a',
       label: 'E-P1',
       count: 4,
-      x: 320,
-      y: 620,
+      x: 300,
+      y: 580,
       speed: 42,
       vision: 112,
       range: 90,
@@ -354,10 +370,10 @@ export function createSim() {
       fireRate: 0.38,
       enemy: true,
       patrol: [
-        { x: 320, y: 620 },
-        { x: 320, y: 480 },
-        { x: 420, y: 480 },
-        { x: 420, y: 620 },
+        { x: 300, y: 580 },
+        { x: 300, y: 460 },
+        { x: 400, y: 460 },
+        { x: 400, y: 580 },
       ],
       patrolI: 0,
     }),
@@ -365,8 +381,8 @@ export function createSim() {
       id: 'e-patrol-b',
       label: 'E-P2',
       count: 4,
-      x: 580,
-      y: 540,
+      x: 520,
+      y: 510,
       speed: 42,
       vision: 112,
       range: 90,
@@ -374,10 +390,10 @@ export function createSim() {
       fireRate: 0.38,
       enemy: true,
       patrol: [
-        { x: 580, y: 540 },
-        { x: 580, y: 400 },
-        { x: 480, y: 400 },
-        { x: 480, y: 540 },
+        { x: 520, y: 510 },
+        { x: 520, y: 390 },
+        { x: 420, y: 390 },
+        { x: 420, y: 510 },
       ],
       patrolI: 0,
     }),
@@ -400,8 +416,8 @@ export function createSim() {
       id: 'e-tnk',
       label: 'E-TNK',
       enemy: true,
-      x: 450,
-      y: 260,
+      x: 380,
+      y: 240,
       speed: 28,
       vision: 125,
       range: 105,
@@ -409,10 +425,10 @@ export function createSim() {
       fireRate: 0.62,
       maxHp: 58,
       patrol: [
-        { x: 450, y: 180 },
-        { x: 450, y: 420 },
-        { x: 345, y: 470 },
-        { x: 345, y: 200 },
+        { x: 380, y: 170 },
+        { x: 380, y: 400 },
+        { x: 280, y: 450 },
+        { x: 280, y: 190 },
       ],
       patrolI: 0,
     }),
@@ -431,7 +447,9 @@ export function createSim() {
     ])
   );
 
-  let hubStrikeT = 8;
+  let enemyStrikeCd = 22;
+  let enemyStrikeArmed = false;
+  const enemyAirRuns = [];
 
   function livingSoldiers(sq) {
     return sq.soldiers.filter((s) => s.hp > 0);
@@ -445,9 +463,27 @@ export function createSim() {
     return friendly.filter(squadAlive);
   }
 
+  function enemyAlive() {
+    return enemy.filter(squadAlive);
+  }
+
+  function enemyAliveCount() {
+    return enemyAlive().length;
+  }
+
   function pointInWoods(x, y) {
-    const w = map.woods;
-    return x >= w.x && x <= w.x + w.w && y >= w.y && y <= w.y + w.h;
+    return inWoodZone(map, x, y);
+  }
+
+  function enemySpotRangeOnTarget(e, target) {
+    let v = e.vision;
+    if (target.elevation === 'rooftop') v *= 1.15;
+    if (inWoodZone(map, target.x, target.y) && target.elevation === 'street') v *= 0.65;
+    return v;
+  }
+
+  function cutEnemySupply(duration = 26) {
+    enemySupplyDeniedT = Math.max(enemySupplyDeniedT, duration);
   }
 
   function blockedByRidge(x0, y0, x1, y1) {
@@ -545,9 +581,9 @@ export function createSim() {
   function squadInCover(sq) {
     if (sq.elevation === 'indoors') return true;
     if (sq.elevation === 'rooftop') return false;
+    if (pointInWoods(sq.x, sq.y)) return true;
     const c = snapCover(sq.x, sq.y);
     if (c) return true;
-    if (pointInWoods(sq.x, sq.y) && sq.recon) return true;
     const rb = buildingAt(map, sq.x, sq.y);
     if (rb?.rubble) return true;
     return false;
@@ -560,7 +596,7 @@ export function createSim() {
   }
 
   function tankFrontalDR(defender, ax, ay) {
-    if (!defender.isTank) return 1;
+    if (!defender.isTank || defender.lightArmor) return 1;
     const angTo = Math.atan2(ay - defender.y, ax - defender.x);
   let diff = angTo - defender.facing;
     if (!Number.isFinite(angTo) || !Number.isFinite(diff)) return 1;
@@ -612,7 +648,7 @@ export function createSim() {
     sq.tacCalloutT = 0;
   }
 
-  function setTacCallout(sq, text, dur = 1.75) {
+  function setTacCallout(sq, text, dur = 2.5) {
     sq.tacCallout = text;
     sq.tacCalloutT = dur;
   }
@@ -669,8 +705,20 @@ export function createSim() {
   function strikeThreatAt(wx, wy) {
     for (const s of strikes) {
       if (s.t <= 0) continue;
-      const r = STRIKE_EVADE_R + (2.2 - s.t) * 8;
-      if (dist(wx, wy, s.x, s.y) < r) return { x: s.x, y: s.y, urgent: s.t < 0.75 };
+      const lead = s.totalT || 2.8;
+      const r = STRIKE_EVADE_R + (lead - s.t) * 10;
+      if (dist(wx, wy, s.x, s.y) < r) {
+        return { x: s.x, y: s.y, urgent: true, incoming: s.team === 'enemy' };
+      }
+    }
+    for (const run of enemyAirRuns) {
+      if (run.t < 0.35 || run.t > 3.05) continue;
+      const phase = (run.t - 0.5) / 1.8;
+      const bx = run.x0 + (run.x1 - run.x0) * clamp(phase, 0, 1);
+      const by = run.y0 + (run.y1 - run.y0) * clamp(phase, 0, 1);
+      if (dist(wx, wy, bx, by) < STRIKE_EVADE_R + 8) {
+        return { x: bx, y: by, urgent: true, incoming: true };
+      }
     }
     for (const a of artyPending) {
       if (a.t <= 0) continue;
@@ -710,18 +758,21 @@ export function createSim() {
   }
 
   function evadeFromThreat(sq, threat) {
+    const callout = threat.incoming ? 'INCOMING! EVADE' : 'EVADE!';
     const dx = sq.x - threat.x;
     const dy = sq.y - threat.y;
     const len = Math.hypot(dx, dy) || 1;
     const ex = sq.x + (dx / len) * 55;
     const ey = sq.y + (dy / len) * 55;
-    const door = nearestIntactBuildingDoor(sq.x, sq.y);
-    if (door && dist(sq.x, sq.y, door.x, door.y) < 90) {
-      return autoMoveSquad(sq, door.door.inside.x, door.door.inside.y, 'EVADE!');
+    if (!sq.isTank || sq.atgm) {
+      const door = nearestIntactBuildingDoor(sq.x, sq.y);
+      if (door && dist(sq.x, sq.y, door.x, door.y) < 90) {
+        return autoMoveSquad(sq, door.door.inside.x, door.door.inside.y, callout);
+      }
     }
     const snap = snapCover(ex, ey);
-    if (snap) return autoMoveSquad(sq, snap.x, snap.y, 'EVADE!');
-    return autoMoveSquad(sq, ex, ey, 'EVADE!');
+    if (snap) return autoMoveSquad(sq, snap.x, snap.y, callout);
+    return autoMoveSquad(sq, ex, ey, callout);
   }
 
   function alertNearbyEnemies(wx, wy) {
@@ -736,7 +787,7 @@ export function createSim() {
       if (!squadAlive(sq) || sq.isTank) continue;
       const threat = strikeThreatAt(sq.x, sq.y);
       if (threat) {
-        if (!playerControlsMovement(sq) || threat.urgent) evadeFromThreat(sq, threat);
+        if (threat.incoming || threat.urgent || !playerControlsMovement(sq)) evadeFromThreat(sq, threat);
         continue;
       }
       if (playerControlsMovement(sq)) continue;
@@ -752,14 +803,17 @@ export function createSim() {
         }
       }
       const hpR = squadHpRatio(sq);
-      const overpowered =
-        (sq.pinned && underFire) ||
-        (hpR < 0.55 && underFire) ||
-        (!sq.cover && engaged >= 2 && underFire);
-      if (overpowered) {
+      const openFire = underFire && !sq.cover;
+      const fallback =
+        openFire &&
+        ((sq.pinned && hpR < 0.85) || (hpR < 0.5 && engaged >= 1) || (engaged >= 2 && hpR < 0.72));
+      if (fallback) {
         const door = nearestIntactBuildingDoor(sq.x, sq.y);
         let tx = map.hq.x;
         let ty = map.hq.y - 40;
+        let msg = 'OUTGUNNED → FALLBACK';
+        if (hpR < 0.5) msg = 'LOW HP → FALLBACK';
+        else if (sq.pinned) msg = 'PINNED → COVER';
         const tnk = friendly.find((f) => f.id === 'tnk');
         if (tnk && squadAlive(tnk) && tnk.y < sq.y) {
           tx = tnk.x;
@@ -774,25 +828,28 @@ export function createSim() {
             ty = c.y - c.ny * 22;
           }
         }
-        autoMoveSquad(sq, tx, ty, 'FALLBACK');
+        autoMoveSquad(sq, tx, ty, msg);
         continue;
       }
-      if (!sq.cover && underFire && !sq.moving) {
+      if (openFire && !sq.moving && engaged >= 1) {
+        const coverMsg = sq.pinned ? 'PINNED → COVER' : 'TAKING FIRE → COVER';
         const snap = snapCover(sq.x, sq.y);
         if (snap && dist(sq.x, sq.y, snap.x, snap.y) < SNAP_DIST) {
-          autoMoveSquad(sq, snap.x, snap.y, 'COVER');
+          autoMoveSquad(sq, snap.x, snap.y, coverMsg);
           continue;
         }
         const door = nearestIntactBuildingDoor(sq.x, sq.y);
         if (door && dist(sq.x, sq.y, door.x, door.y) < 130) {
-          autoMoveSquad(sq, door.door.inside.x, door.door.inside.y, 'COVER');
+          autoMoveSquad(sq, door.door.inside.x, door.door.inside.y, coverMsg);
         }
       }
     }
     for (const sq of friendly) {
       if (!squadAlive(sq) || !sq.isTank) continue;
       const threat = strikeThreatAt(sq.x, sq.y);
-      if (threat && (!playerControlsMovement(sq) || threat.urgent)) evadeFromThreat(sq, threat);
+      if (threat && (threat.incoming || threat.urgent || !playerControlsMovement(sq))) {
+        evadeFromThreat(sq, threat);
+      }
     }
   }
 
@@ -1225,8 +1282,8 @@ export function createSim() {
     }
   }
 
-  function fireBullet(from, tx, ty, dmg, team, ambushTruck) {
-    tracers.push({ x0: from.x, y0: from.y, x1: tx, y1: ty, t: 0.12, team });
+  function fireBullet(from, tx, ty, dmg, team, ambushTruck, atgmShot = false) {
+    tracers.push({ x0: from.x, y0: from.y, x1: tx, y1: ty, t: 0.18, team, atgm: !!atgmShot });
     let hitDmg = dmg;
     if (ambushTruck) hitDmg *= 2.8;
     return hitDmg;
@@ -1273,7 +1330,7 @@ export function createSim() {
         if (!squadAlive(f)) continue;
         if (
           hasLOS(e.x, e.y, f.x, f.y, e.elevation, f.elevation) &&
-          dist(e.x, e.y, f.x, f.y) <= e.vision
+          dist(e.x, e.y, f.x, f.y) <= enemySpotRangeOnTarget(e, f)
         ) {
           enemySees.add(f.id);
         }
@@ -1334,15 +1391,17 @@ export function createSim() {
       if (truckTgt) {
         const p = truckPos(truckTgt);
         sq.facing = Math.atan2(p.y - sq.y, p.x - sq.x);
-        const dmg = fireBullet(sq, p.x, p.y, sq.isTank ? 26 : 18, 'friendly', !sq.isTank);
-        truckTgt.hp -= sq.isTank ? 26 : dmg;
+        let tdmg = sq.isTank ? 26 : 18;
+        if (sq.atgm) tdmg *= 2.2;
+        const dmg = fireBullet(sq, p.x, p.y, tdmg, 'friendly', !sq.isTank, sq.atgm);
+        truckTgt.hp -= sq.atgm ? tdmg : sq.isTank ? 26 : dmg;
         flashes.push({ x: p.x, y: p.y, t: 0.25, big: true });
         for (const s of living) s.ammo = Math.max(0, s.ammo - (sq.isTank ? 6 : 4));
         sq.fireCd = rate;
         if (truckTgt.hp <= 0) {
           explosions.push({ x: p.x, y: p.y, t: 0.8 });
           trucksAmbushed++;
-          enemySupplyDeniedT = 28;
+          cutEnemySupply(32);
           trucks.splice(trucks.indexOf(truckTgt), 1);
         }
         continue;
@@ -1360,6 +1419,7 @@ export function createSim() {
           if (hub.hp <= 0) {
             explosions.push({ x: hub.x, y: hub.y, t: 1.2 });
             phase = 'extract';
+            if (enemyAlive().length === 0) endState = 'win';
           }
           continue;
         }
@@ -1369,12 +1429,13 @@ export function createSim() {
       sq.facing = Math.atan2(best.y - sq.y, best.x - sq.x);
       const hitCover = best.cover;
       let shotDmg = sq.enemy ? 6.5 : 11;
-      if (sq.isTank) shotDmg = sq.enemy ? 17 : 24;
+      if (sq.isTank) shotDmg = sq.enemy ? 17 : sq.atgm ? 20 : 24;
+      if (sq.atgm && (best.isTank || best.id === 'e-tnk')) shotDmg *= 2.2;
       if (sq.atTeam && best.isTank) shotDmg *= 1.85;
       if (sq.mgSupport && !sq.enemy) shotDmg *= 0.92;
       if (sq.isTank && best.cover && !best.isTank) shotDmg *= 1.25;
       if (sq.isTank && best.isTank) shotDmg *= 1.15;
-      const dmg = fireBullet(sq, best.x, best.y, shotDmg, sq.enemy ? 'enemy' : 'friendly', false);
+      const dmg = fireBullet(sq, best.x, best.y, shotDmg, sq.enemy ? 'enemy' : 'friendly', false, sq.atgm);
       applyDamageToSquad(best, dmg, hitCover, sq.x, sq.y);
       if (sq.mgSupport && !sq.enemy) {
         for (const s of livingSoldiers(best)) {
@@ -1394,26 +1455,71 @@ export function createSim() {
     for (const e of enemy) {
       if (!squadAlive(e) || e.guard) continue;
       const noAmmo = livingSoldiers(e).every((s) => s.ammo <= 0);
+      const lowAmmo = livingSoldiers(e).every((s) => s.ammo <= 8);
       e.noAmmo = noAmmo;
+      e.lowAmmo = enemySupplyDeniedT > 0 && lowAmmo;
     }
   }
 
-  function hubStrikes(dt) {
+  function findEnemySpotterTarget() {
+    for (const e of enemy) {
+      if (!squadAlive(e)) continue;
+      for (const f of friendly) {
+        if (!squadAlive(f)) continue;
+        if (
+          hasLOS(e.x, e.y, f.x, f.y, e.elevation, f.elevation) &&
+          dist(e.x, e.y, f.x, f.y) <= enemySpotRangeOnTarget(e, f)
+        ) {
+          return { spotter: e, target: f };
+        }
+      }
+    }
+    return null;
+  }
+
+  function updateEnemySpotterStrikes(dt) {
     if (hub.hp <= 0) return;
-    hubStrikeT -= dt;
-    if (hubStrikeT > 0) return;
-    hubStrikeT = 14 + Math.random() * 5;
-    const spotted = friendly.filter(
-      (f) =>
-        squadAlive(f) &&
-        f.y < map.hub.y + 220 &&
-        hasLOS(hub.x, hub.y, f.x, f.y, 'street', f.elevation)
-    );
-    if (!spotted.length) return;
-    const tgt = spotted[(Math.random() * spotted.length) | 0];
-    strikes.push({ x: tgt.x, y: tgt.y, t: 2.2, x0: hub.x, y0: hub.y });
-    ghosts.push({ x: hub.x, y: hub.y, t: 2 });
-    flashes.push({ x: hub.x, y: hub.y, t: 0.35, muzzle: true });
+    const spot = findEnemySpotterTarget();
+    if (!spot) return;
+    if (!enemyStrikeArmed) {
+      enemyStrikeArmed = true;
+      enemyStrikeCd = 20 + Math.random() * 6;
+      return;
+    }
+    enemyStrikeCd -= dt;
+    if (enemyStrikeCd > 0) return;
+    const tgt = spot.target;
+    const cut = enemySupplyDeniedT > 0;
+    const gap = cut ? 52 + Math.random() * 8 : 25 + Math.random() * 7;
+    enemyStrikeCd = gap;
+    if (Math.random() < 0.55) {
+      strikes.push({
+        x: tgt.x,
+        y: tgt.y,
+        t: 2.8,
+        totalT: 2.8,
+        team: 'enemy',
+        x0: spot.spotter.x,
+        y0: spot.spotter.y,
+        label: 'INCOMING ARTY',
+      });
+      ghosts.push({ x: spot.spotter.x, y: spot.spotter.y, t: 2 });
+    } else {
+      const dx = (Math.random() - 0.5) * 90;
+      const dy = (Math.random() - 0.5) * 60;
+      enemyAirRuns.push({
+        x0: tgt.x - 70 + dx,
+        y0: tgt.y - 40 + dy,
+        x1: tgt.x + 90 + dx,
+        y1: tgt.y + 50 + dy,
+        t: 0,
+        totalT: 3,
+        jet: 0,
+        bombs: 2,
+        team: 'enemy',
+        label: 'ENEMY AIR',
+      });
+    }
   }
 
   function updateStrikes(dt) {
@@ -1421,13 +1527,42 @@ export function createSim() {
       const s = strikes[i];
       s.t -= dt;
       if (s.t <= 0) {
-        explosions.push({ x: s.x, y: s.y, t: 0.6 });
+        explosions.push({ x: s.x, y: s.y, t: 0.75, big: s.team === 'enemy' });
         for (const f of friendly) {
-          if (squadAlive(f) && dist(f.x, f.y, s.x, s.y) < 45) {
-            applyDamageToSquad(f, squadInCover(f) ? 7 : 14, squadInCover(f), s.x, s.y);
+          if (squadAlive(f) && dist(f.x, f.y, s.x, s.y) < 48) {
+            applyDamageToSquad(f, squadInCover(f) ? 8 : 16, squadInCover(f), s.x, s.y);
           }
         }
         strikes.splice(i, 1);
+      }
+    }
+  }
+
+  function updateEnemyAirRuns(dt) {
+    for (let i = enemyAirRuns.length - 1; i >= 0; i--) {
+      const run = enemyAirRuns[i];
+      run.t += dt;
+      run.jet = Math.min(1, run.t / 2.4);
+      if (run.bombs > 0 && run.t > 3.0) {
+        const phase = (run.t - 3.0) / 0.8;
+        if (phase > (2 - run.bombs) / 2) {
+          const bx = run.x0 + (run.x1 - run.x0) * phase;
+          const by = run.y0 + (run.y1 - run.y0) * phase;
+          splashDamage(bx, by, 30, 22, true);
+          run.bombs--;
+        }
+      }
+      if (run.t > 4.2) enemyAirRuns.splice(i, 1);
+    }
+  }
+
+  function updateEnemySupplyPressure(dt) {
+    if (enemySupplyDeniedT > 0) return;
+    for (const f of friendly) {
+      if (!squadAlive(f)) continue;
+      if (distToEnemySupplyRoute(map, f.x, f.y) < 65) {
+        cutEnemySupply(24);
+        break;
       }
     }
   }
@@ -1657,6 +1792,10 @@ export function createSim() {
       endState = 'lose';
       return;
     }
+    if (hub.hp <= 0 && enemyAlive().length === 0) {
+      endState = 'win';
+      return;
+    }
     if (phase === 'extract') {
       for (const f of friendlyAlive()) {
         if (f.y >= map.extractY) {
@@ -1677,8 +1816,10 @@ export function createSim() {
     moveSquads(scaled);
     combat(scaled);
     updateLastKnown();
-    hubStrikes(scaled);
+    updateEnemySupplyPressure(scaled);
+    updateEnemySpotterStrikes(scaled);
     updateStrikes(scaled);
+    updateEnemyAirRuns(scaled);
     updateTrucks(scaled);
     updateSupplyTrucks(scaled);
     updateArtyAir(scaled);
@@ -1794,7 +1935,9 @@ export function createSim() {
     strikes.length = 0;
     enemyTruckT = 6;
     enemySupplyDeniedT = 0;
-    hubStrikeT = 18;
+    enemyStrikeCd = 22;
+    enemyStrikeArmed = false;
+    enemyAirRuns.length = 0;
     mode = 'MOVE';
     artyCd = 0;
     airCd = 0;
@@ -1817,32 +1960,53 @@ export function createSim() {
     }
 
     const spawnFriendly = [
-      { id: 's1', x: 318, y: 1410 },
-      { id: 's2', x: 382, y: 1410 },
-      { id: 's3', x: 446, y: 1410 },
-      { id: 'mg', x: 510, y: 1410 },
-      { id: 'recon', x: 450, y: 1462 },
-      { id: 'tnk', x: 450, y: 1322 },
+      { id: 's1', x: 298, y: 1368 },
+      { id: 's2', x: 352, y: 1368 },
+      { id: 's3', x: 406, y: 1368 },
+      { id: 'mg', x: 460, y: 1368 },
+      { id: 'recon', x: 380, y: 1418 },
+      { id: 'tnk', x: 340, y: 1305 },
+      { id: 'atgm', x: 428, y: 1305 },
     ];
     for (const cfg of spawnFriendly) {
       const prev = friendly.find((f) => f.id === cfg.id);
       if (!prev) continue;
       if (prev.isTank) {
-        Object.assign(
-          prev,
-          makeTank({
-            id: 'tnk',
-            label: 'TNK',
-            x: cfg.x,
-            y: cfg.y,
-            speed: prev.speed,
-            vision: prev.vision,
-            range: prev.range,
-            ammoMax: 52,
-            fireRate: prev.fireRate,
-            maxHp: 75,
-          })
-        );
+        if (prev.id === 'atgm') {
+          Object.assign(
+            prev,
+            makeTank({
+              id: 'atgm',
+              label: 'ATGM',
+              atgm: true,
+              lightArmor: true,
+              x: cfg.x,
+              y: cfg.y,
+              speed: prev.speed,
+              vision: prev.vision,
+              range: prev.range,
+              ammoMax: 28,
+              fireRate: prev.fireRate,
+              maxHp: 48,
+            })
+          );
+        } else {
+          Object.assign(
+            prev,
+            makeTank({
+              id: 'tnk',
+              label: 'TNK',
+              x: cfg.x,
+              y: cfg.y,
+              speed: prev.speed,
+              vision: prev.vision,
+              range: prev.range,
+              ammoMax: 52,
+              fireRate: prev.fireRate,
+              maxHp: 75,
+            })
+          );
+        }
         continue;
       }
       const sq = makeSquad({
@@ -1873,6 +2037,7 @@ export function createSim() {
         elevation: e.elevation,
         buildingId: e.buildingId,
       };
+      const sp = enemySpawn.get(e.id) || { x: e.x, y: e.y, elevation: 'street', buildingId: null, patrolI: 0 };
       if (e.id === 'e-tnk') {
         Object.assign(
           e,
@@ -1880,8 +2045,8 @@ export function createSim() {
             id: 'e-tnk',
             label: 'E-TNK',
             enemy: true,
-            x: 450,
-            y: 260,
+            x: sp.x,
+            y: sp.y,
             speed: e.speed,
             vision: e.vision,
             range: e.range,
@@ -1893,9 +2058,9 @@ export function createSim() {
           })
         );
         e.noAmmo = false;
+        e.lowAmmo = false;
         continue;
       }
-      const sp = enemySpawn.get(e.id) || { x: e.x, y: e.y, elevation: 'street', buildingId: null, patrolI: 0 };
       const sq = makeSquad({
         id: e.id,
         label: e.label,
@@ -1951,6 +2116,8 @@ export function createSim() {
       enemyTankAlive: squadAlive(enemy.find((e) => e.id === 'e-tnk') || {}),
       forwardDrop: { ...forwardDrop },
       enemyNoAmmo: enemy.filter((e) => e.noAmmo).map((e) => e.id),
+      enemyAlive: enemyAliveCount(),
+      enemySupplyCut: enemySupplyDeniedT > 0,
       trenches: trenches.length,
     };
   }
@@ -1979,6 +2146,12 @@ export function createSim() {
     lastKnown,
     explosions,
     strikes,
+    enemyAirRuns,
+    get enemySupplyDeniedT() {
+      return enemySupplyDeniedT;
+    },
+    enemyAliveCount,
+    pointInWoods,
     get timeScale() {
       return timeScale;
     },

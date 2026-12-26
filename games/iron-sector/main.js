@@ -11,6 +11,7 @@ const els = {
   obj: document.getElementById('hudObjective'),
   units: document.getElementById('hudUnits'),
   trucks: document.getElementById('hudTrucks'),
+  esup: document.getElementById('hudEsup'),
   timer: document.getElementById('hudTimer'),
   btnRestart: document.getElementById('btnRestart'),
   btnMove: document.getElementById('btnMove'),
@@ -106,8 +107,13 @@ function updateFloorBtns() {
 }
 
 function updateHud() {
-  els.obj.textContent = sim.phase === 'destroy' ? 'OBJ: DESTROY HUB' : 'OBJ: EXTRACT SOUTH';
-  els.units.textContent = `UNITS ${sim.livingFriendlyCount()}/6`;
+  const hubHp = Math.max(0, Math.ceil(sim.hub.hp));
+  const enm = sim.enemyAliveCount();
+  if (hubHp <= 0) els.obj.textContent = `EXTRACT TO HQ · HUB DOWN | ENM ${enm}`;
+  else if (enm === 0) els.obj.textContent = `DESTROY HUB · HUB ${hubHp} | ENM 0`;
+  else els.obj.textContent = `HUB ${hubHp} | ENM ${enm}`;
+  els.units.textContent = `UNITS ${sim.livingFriendlyCount()}/7`;
+  if (els.esup) els.esup.textContent = sim.enemySupplyDeniedT > 0 ? 'E-SUP: CUT' : 'E-SUP: LIVE';
   els.trucks.textContent = `TRK ${sim.supplyTrucks.filter((t) => t.alive && t.hp > 0).length}/2`;
   els.timer.textContent = fmtTime(sim.elapsed);
   if (els.lblTrench) els.lblTrench.textContent = `TRENCH ${sim.trenchCharges}`;
@@ -146,9 +152,10 @@ function blip(freq, dur) {
 function showEnd() {
   els.endCard.hidden = false;
   const win = sim.endState === 'win';
-  els.endTitle.textContent = win ? 'MISSION SUCCESS' : 'TASK FORCE LOST';
+  const cleared = win && sim.hub.hp <= 0 && sim.enemyAliveCount() === 0;
+  els.endTitle.textContent = win ? (cleared ? 'SECTOR CLEARED' : 'MISSION SUCCESS') : 'TASK FORCE LOST';
   els.endStats.textContent = win
-    ? `Units: ${sim.livingFriendlyCount()}/6 · Trucks ambushed: ${sim.trucksAmbushed} · Time ${fmtTime(sim.elapsed)}`
+    ? `Units: ${sim.livingFriendlyCount()}/7 · Trucks ambushed: ${sim.trucksAmbushed} · Time ${fmtTime(sim.elapsed)}`
     : `Time ${fmtTime(sim.elapsed)}`;
   blip(win ? 520 : 180, 0.2);
 }

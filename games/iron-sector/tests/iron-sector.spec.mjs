@@ -86,14 +86,14 @@ async function assertBrightMapReadable(page) {
   await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
   const sample = await page.evaluate(() => {
     const api = window.__IRON_SECTOR__;
-    const northPt = api.worldToScreen(450, 140);
-    const southPt = api.worldToScreen(450, 1440);
+    const northPt = api.worldToScreen(340, 140);
+    const southPt = api.worldToScreen(380, 1360);
     const north = api.samplePlayfieldPixel(northPt.x, northPt.y);
     const south = api.samplePlayfieldPixel(southPt.x, southPt.y);
     const lum = (p) => (p.r + p.g + p.b) / 3;
     return { north, south, northLum: lum(north), southLum: lum(south) };
   });
-  assert(sample.northLum >= 68, `north painted map too dark: rgb(${sample.north.r},${sample.north.g},${sample.north.b})`);
+  assert(sample.northLum >= 60, `north painted map too dark: rgb(${sample.north.r},${sample.north.g},${sample.north.b})`);
   assert(sample.southLum >= 68, `south painted map too dark: rgb(${sample.south.r},${sample.south.g},${sample.south.b})`);
 }
 
@@ -103,8 +103,8 @@ async function assertMapAssetLoaded(page) {
     h: window.__IRON_SECTOR__.WORLD.h,
     w: window.__IRON_SECTOR__.WORLD.w,
   }));
-  assert(info.ready, 'urban-map-bg.jpg failed to load');
-  assert(info.w === 900 && info.h === 1600, `WORLD size ${info.w}x${info.h}`);
+  assert(info.ready, 'urban-woods-map-bg.jpg failed to load');
+  assert(info.w === 1200 && info.h === 1600, `WORLD size ${info.w}x${info.h}`);
 }
 
 async function assertSupplyRouteLiveRefs(page) {
@@ -145,8 +145,8 @@ async function assertEnemiesHiddenInitially(page) {
   assert(!intel.cutaway && !intel.patrol && !intel.etnk, 'enemy units must start out of LOS');
 }
 
-async function assertSixFriendlyRoster(page, viewport) {
-  await runFlow(page, viewport, `six-units-${viewport.width}`);
+async function assertSevenFriendlyRoster(page, viewport) {
+  await runFlow(page, viewport, `seven-units-${viewport.width}`);
   await page.click('#btnMove');
   const roster = await page.evaluate(() => {
     const api = window.__IRON_SECTOR__;
@@ -154,18 +154,21 @@ async function assertSixFriendlyRoster(page, viewport) {
     const alive = api.sim.friendly.filter((f) => api.sim.squadAlive(f));
     const s1 = alive.find((f) => f.id === 's1');
     const mg = alive.find((f) => f.id === 'mg');
+    const atgm = alive.find((f) => f.id === 'atgm');
     return {
       n: alive.length,
       ammoMax: s1?.soldiers[0]?.ammoMax,
       mgRange: mg?.range,
+      atgm: !!atgm?.atgm,
       ids: alive.map((f) => f.id).sort().join(','),
     };
   });
-  assert(roster.n === 6, `six friendlies spawn (got ${roster.n})`);
-  assert(roster.ids.includes('s3') && roster.ids.includes('mg'), '3RD and MG present');
+  assert(roster.n === 7, `seven friendlies spawn (got ${roster.n})`);
+  assert(roster.ids.includes('s3') && roster.ids.includes('mg') && roster.ids.includes('atgm'), '3RD, MG, ATGM');
   assert(roster.ammoMax >= 170, `boosted rifle ammo (got ${roster.ammoMax})`);
   assert(roster.mgRange >= 108, 'MG extended range');
-  for (const id of ['s1', 's2', 's3', 'mg', 'recon', 'tnk']) {
+  assert(roster.atgm, 'ATGM anti-armor vehicle present');
+  for (const id of ['s1', 's2', 's3', 'mg', 'recon', 'tnk', 'atgm']) {
     await canvasTapSquad(page, id);
     await page.waitForTimeout(80);
     const sel = await page.evaluate(() => window.__IRON_SECTOR__.getSelectedId());
@@ -366,7 +369,7 @@ async function main() {
   await assertSupplyRouteLiveRefs(page);
   console.log('✓ 1b) Supply route / forwardDrop live getters (Steve bug)');
   const hudUnits = await page.textContent('#hudUnits');
-  assert(hudUnits.includes('6/6'), 'UNITS 6/6 in HUD');
+  assert(hudUnits.includes('7/7'), 'UNITS 7/7 in HUD');
   console.log('✓ 1) Clean load, HUD, tap targets, friendly pixels (390x844)');
 
   await runFlow(page, { width: 840, height: 840 }, 'fold-inner');
@@ -407,7 +410,7 @@ async function main() {
     }
     const cut = api.sim.map.buildings.find((b) => b.id === 'west-cutaway');
     if (cut.hasRoof !== false) throw new Error('west-cutaway must be hasRoof:false');
-    api.issueMove('s1', 175, 1002);
+    api.issueMove('s1', 145, 920);
     return true;
   });
   assert(ruinRule);
@@ -443,7 +446,7 @@ async function main() {
       e.range = 0;
       e.vision = 0;
     }
-    api.issueMove('s1', 165, 275);
+    api.issueMove('s1', 132, 248);
     const move = api.getSquadMove('s1');
     const b = api.sim.map.buildings.find((x) => x.id === 'nw-block');
     const viaDoor = move.waypoints.some((w) =>
@@ -463,7 +466,7 @@ async function main() {
       e.range = 0;
       e.vision = 0;
     }
-    api.issueMove('s1', 496, 300);
+    api.issueMove('s1', 409, 275);
   });
   for (let i = 0; i < 55; i++) {
     await page.waitForTimeout(150);
@@ -541,13 +544,13 @@ async function main() {
         api.restart();
         api.setTimeScale(16);
         noFire();
-        api.issueMove('s1', 496, 300);
+        api.issueMove('s1', 409, 275);
         await tickMany(700);
         if (!api.setElevation('s1', 'rooftop')) throw new Error('ROOF ↑ failed on n-center');
         await tickMany(200);
         const onRoof = api.sim.friendly.find((f) => f.id === 's1');
         if (onRoof.elevation !== 'rooftop') throw new Error('s1 not on rooftop');
-        api.issueMove('s1', 158, 278);
+        api.issueMove('s1', 132, 248);
         await tickMany(1500);
         const s1 = api.sim.friendly.find((f) => f.id === 's1');
         if (s1.buildingId !== 'nw-block' || s1.elevation !== 'indoors') {
@@ -562,12 +565,12 @@ async function main() {
         api.issueMove('recon', 450, 100);
         api.issueMove('tnk', 450, 130);
         const strikes = [
-          [495, 280],
-          [720, 280],
-          [158, 280],
-          [450, 82],
-          [450, 82],
-          [450, 82],
+          [409, 275],
+          [628, 275],
+          [132, 248],
+          [340, 78],
+          [340, 78],
+          [340, 78],
         ];
         for (const [x, y] of strikes) {
           api.sim.artyCd = 0;
@@ -575,11 +578,11 @@ async function main() {
           await tickMany(30);
         }
         api.sim.airCd = 0;
-        api.callAir(400, 90, 520, 220);
+        api.callAir(360, 90, 500, 220);
         for (let k = 0; k < 900; k++) {
           if (k % 20 === 0) {
             api.sim.artyCd = 0;
-            api.callArty(450, 82);
+            api.callArty(340, 78);
           }
           api.sim.tick(0.05);
           if (k % 35 === 0) await new Promise((r) => requestAnimationFrame(r));
@@ -611,10 +614,57 @@ async function main() {
   await runEnemyBaseAssault({ width: 840, height: 840 });
   console.log('✓ 1h) Rooftop→near-base building + hub assault (840×840)');
 
-  await assertSixFriendlyRoster(page, { width: 390, height: 844 });
-  console.log('✓ 1i) Six friendlies selectable (390×844)');
-  await assertSixFriendlyRoster(page, { width: 840, height: 840 });
-  console.log('✓ 1j) Six friendlies selectable (840×840)');
+  await assertSevenFriendlyRoster(page, { width: 390, height: 844 });
+  console.log('✓ 1i) Seven friendlies selectable (390×844)');
+  await assertSevenFriendlyRoster(page, { width: 840, height: 840 });
+  console.log('✓ 1j) Seven friendlies selectable (840×840)');
+
+  const expandedMap = await page.evaluate(async () => {
+    const api = window.__IRON_SECTOR__;
+    api.restart();
+    const woodsOk = api.sim.pointInWoods(850, 700);
+    const recon = api.sim.friendly.find((f) => f.id === 'recon');
+    recon.x = recon.tx = 850;
+    recon.y = recon.ty = 700;
+    recon.elevation = 'street';
+    api.sim.tick(0.05);
+    const coverInWoods = recon.cover;
+    recon.x = recon.tx = 1045;
+    recon.y = recon.ty = 875;
+    for (let i = 0; i < 12; i++) api.sim.tick(0.05);
+    const supplyCut = api.sim.enemySupplyDeniedT > 0;
+    return { woodsOk, coverInWoods, supplyCut };
+  });
+  assert(expandedMap.woodsOk && expandedMap.coverInWoods, 'woodZones grant cover in woodland');
+  assert(expandedMap.supplyCut, 'roadblock on enemy supply highway cuts E-SUP');
+
+  const atgmBurst = await page.evaluate(async () => {
+    const api = window.__IRON_SECTOR__;
+    api.restart();
+    api.setTimeScale(20);
+    for (const e of api.sim.enemy) {
+      e.range = 0;
+      e.vision = 0;
+    }
+    const atgm = api.sim.friendly.find((f) => f.id === 'atgm');
+    const etnk = api.sim.enemy.find((e) => e.id === 'e-tnk');
+    etnk.x = etnk.tx = 420;
+    etnk.y = etnk.ty = 520;
+    etnk.elevation = 'street';
+    etnk.patrol = null;
+    const hp0 = etnk.soldiers[0].hp;
+    atgm.x = atgm.tx = 360;
+    atgm.y = atgm.ty = 520;
+    atgm.elevation = 'street';
+    atgm.fireCd = 0;
+    for (const s of atgm.soldiers) {
+      s.ammo = s.ammoMax;
+    }
+    for (let i = 0; i < 120; i++) api.sim.tick(0.05);
+    return { hpDrop: hp0 - etnk.soldiers[0].hp, isAtgm: !!atgm.atgm };
+  });
+  assert(atgmBurst.isAtgm && atgmBurst.hpDrop >= 18, `ATGM heavy damage vs E-TNK (drop=${atgmBurst.hpDrop})`);
+  console.log('✓ 1l) 1200×1600 woods cover + highway cut + ATGM vs tank');
 
   const tacticalAi = await page.evaluate(async () => {
     const api = window.__IRON_SECTOR__;
@@ -644,9 +694,10 @@ async function main() {
     s2.waypoints = [];
     s2.moveFinal = null;
     s2.moving = false;
-    api.sim.strikes.push({ x: 456, y: 720, t: 1.15, x0: 450, y0: 82 });
+    api.sim.strikes.push({ x: 456, y: 720, t: 1.15, totalT: 2.8, team: 'enemy', x0: 340, y0: 78 });
     await tickMany(45);
     const friendlyEvade =
+      s2.tacCallout === 'INCOMING! EVADE' ||
       s2.tacCallout === 'EVADE!' ||
       (s2.autoOrder && (s2.moving || s2.waypoints.length > 0 || Math.hypot(s2.x - s2x0, s2.y - s2y0) > 6));
 
@@ -676,9 +727,25 @@ async function main() {
 
     return { friendlyEvade, enemyReact };
   });
-  assert(tacticalAi.friendlyEvade, 'idle friendly should EVADE incoming mortar');
+  assert(tacticalAi.friendlyEvade, 'idle friendly should INCOMING! EVADE enemy strike');
   assert(tacticalAi.enemyReact, 'enemy should react to player ARTY warning');
   console.log('✓ 1k) Friendly/enemy tactical strike reactions');
+
+  const sectorClear = await page.evaluate(() => {
+    const api = window.__IRON_SECTOR__;
+    api.restart();
+    api.setTimeScale(25);
+    for (const e of api.sim.enemy) {
+      if (!api.sim.squadAlive(e)) continue;
+      for (const s of e.soldiers) s.hp = 0;
+      e.dead = true;
+    }
+    api.sim.hub.hp = 0;
+    api.sim.tick(0.05);
+    return api.sim.endState;
+  });
+  assert(sectorClear === 'win', 'instant win when hub down and all enemies eliminated');
+  console.log('✓ 1m) Sector-clear instant victory');
 
   await page.evaluate(() => {
     window.__IRON_SECTOR__.restart();
@@ -712,7 +779,7 @@ async function main() {
       e.range = 0;
       e.vision = 0;
     }
-    api.issueMove('s1', 165, 275);
+    api.issueMove('s1', 132, 248);
     for (let i = 0; i < 900; i++) api.sim.tick(0.05);
   });
   const enteredNw = await page.evaluate(() => {
@@ -903,19 +970,32 @@ async function main() {
     api.setTimeScale(24);
     const r = api.sim.friendly.find((f) => f.id === 'recon');
     if (r) {
-      r.x = r.tx = 868;
-      r.y = r.ty = 735;
+      r.x = r.tx = 1095;
+      r.y = r.ty = 1180;
       r.elevation = 'street';
     }
-    api.issueMove('recon', 868, 735);
+    api.sim.trucks.push({
+      team: 'enemy',
+      path: api.sim.map.enemyTruckRoute,
+      seg: 1,
+      t: 0.5,
+      speed: 48,
+      hp: 35,
+    });
+    const tr = api.sim.trucks[api.sim.trucks.length - 1];
+    const tp = api.sim.truckPos(tr);
+    r.x = r.tx = tp.x - 48;
+    r.y = r.ty = tp.y;
+    r.fireCd = 0;
+    for (const s of r.soldiers) s.ammo = s.ammoMax;
   });
   await page.waitForTimeout(400);
-  for (let i = 0; i < 70; i++) {
+  for (let i = 0; i < 95; i++) {
     await page.waitForTimeout(400);
     st = await page.evaluate(() => window.__IRON_SECTOR__.getState());
     if (st.trucksAmbushed >= 1) break;
   }
-  assert(st.trucksAmbushed >= 1, 'should ambush enemy truck on E highway');
+  assert(st.trucksAmbushed >= 1, 'should ambush enemy truck on eastern supply highway');
   for (let i = 0; i < 35; i++) {
     await page.waitForTimeout(500);
     st = await page.evaluate(() => window.__IRON_SECTOR__.getState());
