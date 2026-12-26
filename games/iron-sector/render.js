@@ -646,8 +646,12 @@ export function createRenderer(canvas) {
     ctx.fillStyle = team === 'friendly' ? '#d8eeff' : '#ffd4cc';
     ctx.fillText(squadTag(sq), center.x, center.y - 22 * tf.s);
     microBars(center, sq, tf, team);
+    if (team === 'enemy' && sq.tacCallout && vis.has(sq.id)) {
+      drawPill(center.x, center.y - 30 * tf.s, sq.tacCallout, '#ffb4a8');
+    }
     if (showPill && team === 'friendly') {
-      if (sq.hullDown) drawPill(center.x, center.y - 30 * tf.s, 'HULL-DOWN', '#6fcf97');
+      if (sq.tacCallout) drawPill(center.x, center.y - 30 * tf.s, sq.tacCallout, '#9ad0ff');
+      else if (sq.hullDown) drawPill(center.x, center.y - 30 * tf.s, 'HULL-DOWN', '#6fcf97');
       else if (sq.cover) drawPill(center.x, center.y - 30 * tf.s, 'COVER', '#6fcf97');
       else if (sq.pinned) drawPill(center.x, center.y - 30 * tf.s, 'PINNED', '#e9c46a');
     }
@@ -704,13 +708,17 @@ export function createRenderer(canvas) {
       ctx.ellipse(center.x + sh.x, center.y + 16 * tf.s + sh.y, 14 * tf.s, 5 * tf.s, 0, 0, Math.PI * 2);
       ctx.fill();
     }
+    if (team === 'enemy' && sq.tacCallout && (vis.has(sq.id) || (sq.guard && vis.has('hub')))) {
+      drawPill(center.x, center.y - 28 * tf.s, sq.tacCallout, '#ffb4a8');
+    }
     if (showPill && team === 'friendly') {
-      if (sq.stairTimer > 0) drawPill(center.x, center.y - 28 * tf.s, 'STAIRS', '#c9e4ff');
+      if (sq.tacCallout) drawPill(center.x, center.y - 28 * tf.s, sq.tacCallout, '#9ad0ff');
+      else if (sq.stairTimer > 0) drawPill(center.x, center.y - 28 * tf.s, 'STAIRS', '#c9e4ff');
       else if (sq.elevation === 'rooftop') drawPill(center.x, center.y - 28 * tf.s, 'ROOFTOP', '#9ad0ff');
       else if (sq.cover) drawPill(center.x, center.y - 26 * tf.s, 'COVER', '#6fcf97');
       else if (sq.pinned) drawPill(center.x, center.y - 26 * tf.s, 'PINNED', '#e9c46a');
     }
-    if (team === 'enemy' && sq.noAmmo) drawPill(center.x, center.y - 26 * tf.s, 'NO AMMO', '#888');
+    if (team === 'enemy' && sq.noAmmo && !sq.tacCallout) drawPill(center.x, center.y - 26 * tf.s, 'NO AMMO', '#888');
     if (team === 'friendly' && sq.id === selectedId) drawSelectionRing(center.x, center.y, tf, false);
   }
 

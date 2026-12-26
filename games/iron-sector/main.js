@@ -107,7 +107,7 @@ function updateFloorBtns() {
 
 function updateHud() {
   els.obj.textContent = sim.phase === 'destroy' ? 'OBJ: DESTROY HUB' : 'OBJ: EXTRACT SOUTH';
-  els.units.textContent = `UNITS ${sim.livingFriendlyCount()}/4`;
+  els.units.textContent = `UNITS ${sim.livingFriendlyCount()}/6`;
   els.trucks.textContent = `TRK ${sim.supplyTrucks.filter((t) => t.alive && t.hp > 0).length}/2`;
   els.timer.textContent = fmtTime(sim.elapsed);
   if (els.lblTrench) els.lblTrench.textContent = `TRENCH ${sim.trenchCharges}`;
@@ -148,7 +148,7 @@ function showEnd() {
   const win = sim.endState === 'win';
   els.endTitle.textContent = win ? 'MISSION SUCCESS' : 'TASK FORCE LOST';
   els.endStats.textContent = win
-    ? `Units: ${sim.livingFriendlyCount()}/4 · Trucks ambushed: ${sim.trucksAmbushed} · Time ${fmtTime(sim.elapsed)}`
+    ? `Units: ${sim.livingFriendlyCount()}/6 · Trucks ambushed: ${sim.trucksAmbushed} · Time ${fmtTime(sim.elapsed)}`
     : `Time ${fmtTime(sim.elapsed)}`;
   blip(win ? 520 : 180, 0.2);
 }

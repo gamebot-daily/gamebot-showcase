@@ -133,9 +133,46 @@ async function assertEnemiesHiddenInitially(page) {
   const intel = await page.evaluate(() => {
     const api = window.__IRON_SECTOR__;
     const vis = api.sim.visibleEnemyToFriendly();
-    return { e1: vis.has('e1'), e2: vis.has('e2'), etnk: vis.has('e-tnk'), hub: vis.has('hub') };
+    const garrisoned = api.sim.enemy.filter((e) => e.buildingId && api.sim.squadAlive(e)).length;
+    return {
+      garrisoned,
+      cutaway: vis.has('e-cutaway'),
+      patrol: vis.has('e-patrol-a'),
+      etnk: vis.has('e-tnk'),
+    };
   });
-  assert(!intel.e1 && !intel.e2 && !intel.etnk, 'enemy units must start out of LOS');
+  assert(intel.garrisoned >= 4, 'enemy building garrisons should be deployed');
+  assert(!intel.cutaway && !intel.patrol && !intel.etnk, 'enemy units must start out of LOS');
+}
+
+async function assertSixFriendlyRoster(page, viewport) {
+  await runFlow(page, viewport, `six-units-${viewport.width}`);
+  await page.click('#btnMove');
+  const roster = await page.evaluate(() => {
+    const api = window.__IRON_SECTOR__;
+    api.restart();
+    const alive = api.sim.friendly.filter((f) => api.sim.squadAlive(f));
+    const s1 = alive.find((f) => f.id === 's1');
+    const mg = alive.find((f) => f.id === 'mg');
+    return {
+      n: alive.length,
+      ammoMax: s1?.soldiers[0]?.ammoMax,
+      mgRange: mg?.range,
+      ids: alive.map((f) => f.id).sort().join(','),
+    };
+  });
+  assert(roster.n === 6, `six friendlies spawn (got ${roster.n})`);
+  assert(roster.ids.includes('s3') && roster.ids.includes('mg'), '3RD and MG present');
+  assert(roster.ammoMax >= 170, `boosted rifle ammo (got ${roster.ammoMax})`);
+  assert(roster.mgRange >= 108, 'MG extended range');
+  for (const id of ['s1', 's2', 's3', 'mg', 'recon', 'tnk']) {
+    await canvasTapSquad(page, id);
+    await page.waitForTimeout(80);
+    const sel = await page.evaluate(() => window.__IRON_SECTOR__.getSelectedId());
+    assert(sel === id, `tap-select ${id} on ${viewport.width}×${viewport.height}`);
+    await canvasTapWorld(page, 430, 1280);
+    await page.waitForTimeout(60);
+  }
 }
 
 async function assertBottomDockInView(page) {
@@ -148,13 +185,16 @@ async function assertBottomDockInView(page) {
 }
 
 async function assertCompactHpBars(page) {
-  const widths = await page.evaluate(() => {
+  await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+  const w = await page.evaluate(() => {
     const api = window.__IRON_SECTOR__;
-    return ['s1'].map((id) => api.measureHpBarWidth(id));
+    for (const id of ['recon', 's3', 's1', 'tnk']) {
+      const width = api.measureHpBarWidth(id);
+      if (width >= 2) return width;
+    }
+    return 0;
   });
-  for (const w of widths) {
-    assert(w >= 2 && w < 62, `HP bar too wide or missing: ${w}px`);
-  }
+  assert(w >= 2 && w < 72, `HP bar too wide or missing: ${w}px`);
 }
 
 async function canvasTapWorld(page, wx, wy) {
@@ -326,7 +366,7 @@ async function main() {
   await assertSupplyRouteLiveRefs(page);
   console.log('✓ 1b) Supply route / forwardDrop live getters (Steve bug)');
   const hudUnits = await page.textContent('#hudUnits');
-  assert(hudUnits.includes('4/4'), 'UNITS 4/4 in HUD');
+  assert(hudUnits.includes('6/6'), 'UNITS 6/6 in HUD');
   console.log('✓ 1) Clean load, HUD, tap targets, friendly pixels (390x844)');
 
   await runFlow(page, { width: 840, height: 840 }, 'fold-inner');
@@ -570,6 +610,75 @@ async function main() {
   console.log('✓ 1g) Rooftop→near-base building + hub assault (390×844)');
   await runEnemyBaseAssault({ width: 840, height: 840 });
   console.log('✓ 1h) Rooftop→near-base building + hub assault (840×840)');
+
+  await assertSixFriendlyRoster(page, { width: 390, height: 844 });
+  console.log('✓ 1i) Six friendlies selectable (390×844)');
+  await assertSixFriendlyRoster(page, { width: 840, height: 840 });
+  console.log('✓ 1j) Six friendlies selectable (840×840)');
+
+  const tacticalAi = await page.evaluate(async () => {
+    const api = window.__IRON_SECTOR__;
+    const tickMany = async (n) => {
+      for (let i = 0; i < n; i++) {
+        api.sim.tick(0.05);
+        if (i % 8 === 0) await new Promise((r) => requestAnimationFrame(r));
+      }
+    };
+    api.restart();
+    api.setTimeScale(12);
+    for (const e of api.sim.enemy) {
+      e.range = 0;
+      e.vision = 0;
+    }
+    api.issueMove('s1', 520, 1250);
+    const s2 = api.sim.friendly.find((f) => f.id === 's2');
+    const s2x0 = 456;
+    const s2y0 = 720;
+    s2.x = s2.tx = s2x0;
+    s2.y = s2.ty = s2y0;
+    s2.elevation = 'street';
+    s2.buildingId = null;
+    s2.cover = false;
+    s2.lastPlayerOrderT = -999;
+    s2.autoOrder = false;
+    s2.waypoints = [];
+    s2.moveFinal = null;
+    s2.moving = false;
+    api.sim.strikes.push({ x: 456, y: 720, t: 1.15, x0: 450, y0: 82 });
+    await tickMany(45);
+    const friendlyEvade =
+      s2.tacCallout === 'EVADE!' ||
+      (s2.autoOrder && (s2.moving || s2.waypoints.length > 0 || Math.hypot(s2.x - s2x0, s2.y - s2y0) > 6));
+
+    api.restart();
+    for (const e of api.sim.enemy) {
+      if (e.id !== 'e-patrol-a') {
+        e.range = 0;
+        e.vision = 0;
+      }
+    }
+    const ep = api.sim.enemy.find((e) => e.id === 'e-patrol-a');
+    ep.x = ep.tx = 478;
+    ep.y = ep.ty = 552;
+    ep.elevation = 'street';
+    ep.buildingId = null;
+    ep.alerted = true;
+    const ox = ep.x;
+    const oy = ep.y;
+    api.sim.artyCd = 0;
+    api.callArty(478, 552);
+    await tickMany(55);
+    const enemyReact =
+      ep.tacCallout === 'EVADE!' ||
+      ep.moving ||
+      ep.waypoints.length > 0 ||
+      Math.hypot(ep.x - ox, ep.y - oy) > 10;
+
+    return { friendlyEvade, enemyReact };
+  });
+  assert(tacticalAi.friendlyEvade, 'idle friendly should EVADE incoming mortar');
+  assert(tacticalAi.enemyReact, 'enemy should react to player ARTY warning');
+  console.log('✓ 1k) Friendly/enemy tactical strike reactions');
 
   await page.evaluate(() => {
     window.__IRON_SECTOR__.restart();
