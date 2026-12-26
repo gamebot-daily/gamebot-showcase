@@ -1,6 +1,10 @@
 /** Urban Sector — layout aligned to painted Option A map (900×1600) */
 export const WORLD = { w: 900, h: 1600 };
 
+function door(threshold, outside, inside) {
+  return { threshold: { ...threshold }, outside: { ...outside }, inside: { ...inside } };
+}
+
 export function createUrbanMap() {
   const buildings = [
     {
@@ -10,10 +14,14 @@ export function createUrbanMap() {
       y: 165,
       w: 288,
       h: 295,
-      door: { x: 306, y: 310 },
       hp: 90,
       rubble: false,
-      paintedCutaway: false,
+      hasRoof: true,
+      stairs: { x: 158, y: 285 },
+      doors: [
+        door({ x: 306, y: 310 }, { x: 306, y: 318 }, { x: 306, y: 300 }),
+        door({ x: 42, y: 280 }, { x: 34, y: 280 }, { x: 50, y: 280 }),
+      ],
     },
     {
       id: 'n-center',
@@ -22,9 +30,11 @@ export function createUrbanMap() {
       y: 168,
       w: 215,
       h: 268,
-      door: { x: 495, y: 436 },
       hp: 88,
       rubble: false,
+      hasRoof: true,
+      stairs: { x: 496, y: 295 },
+      doors: [door({ x: 495, y: 436 }, { x: 495, y: 446 }, { x: 495, y: 426 })],
     },
     {
       id: 'ne-block',
@@ -33,9 +43,11 @@ export function createUrbanMap() {
       y: 168,
       w: 245,
       h: 292,
-      door: { x: 648, y: 310 },
       hp: 90,
       rubble: false,
+      hasRoof: true,
+      stairs: { x: 722, y: 278 },
+      doors: [door({ x: 648, y: 310 }, { x: 638, y: 310 }, { x: 658, y: 310 })],
     },
     {
       id: 'east-annex',
@@ -44,9 +56,11 @@ export function createUrbanMap() {
       y: 505,
       w: 190,
       h: 165,
-      door: { x: 710, y: 585 },
       hp: 75,
       rubble: false,
+      hasRoof: true,
+      stairs: { x: 798, y: 575 },
+      doors: [door({ x: 710, y: 585 }, { x: 700, y: 585 }, { x: 722, y: 585 })],
     },
     {
       id: 'west-cutaway',
@@ -55,10 +69,15 @@ export function createUrbanMap() {
       y: 805,
       w: 325,
       h: 395,
-      door: { x: 337, y: 1000 },
       hp: 95,
       rubble: false,
+      hasRoof: false,
       paintedCutaway: true,
+      stairs: null,
+      doors: [
+        door({ x: 337, y: 1000 }, { x: 346, y: 1000 }, { x: 328, y: 1000 }),
+        door({ x: 120, y: 1195 }, { x: 120, y: 1204 }, { x: 120, y: 1186 }),
+      ],
     },
     {
       id: 'east-corner',
@@ -67,9 +86,11 @@ export function createUrbanMap() {
       y: 815,
       w: 268,
       h: 375,
-      door: { x: 625, y: 1000 },
       hp: 92,
       rubble: false,
+      hasRoof: true,
+      stairs: { x: 738, y: 960 },
+      doors: [door({ x: 625, y: 1000 }, { x: 615, y: 1000 }, { x: 638, y: 1000 })],
     },
     {
       id: 'sw-apt',
@@ -78,9 +99,11 @@ export function createUrbanMap() {
       y: 1300,
       w: 260,
       h: 270,
-      door: { x: 272, y: 1430 },
       hp: 85,
       rubble: false,
+      hasRoof: true,
+      stairs: { x: 135, y: 1415 },
+      doors: [door({ x: 272, y: 1430 }, { x: 282, y: 1430 }, { x: 262, y: 1430 })],
     },
     {
       id: 'se-apt',
@@ -89,9 +112,11 @@ export function createUrbanMap() {
       y: 1290,
       w: 260,
       h: 275,
-      door: { x: 632, y: 1425 },
       hp: 85,
       rubble: false,
+      hasRoof: true,
+      stairs: { x: 758, y: 1405 },
+      doors: [door({ x: 632, y: 1425 }, { x: 622, y: 1425 }, { x: 642, y: 1425 })],
     },
   ];
 

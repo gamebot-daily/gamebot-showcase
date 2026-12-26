@@ -169,6 +169,15 @@ async function canvasTapWorld(page, wx, wy) {
   await page.mouse.click(pt.x, pt.y);
 }
 
+async function pauseEnemyFire(page) {
+  await page.evaluate(() => {
+    for (const e of window.__IRON_SECTOR__.sim.enemy) {
+      e.range = 0;
+      e.vision = 0;
+    }
+  });
+}
+
 async function canvasTapSquad(page, squadId) {
   const pt = await page.evaluate((squadId) => {
     const from = window.__IRON_SECTOR__.getSquadScreenPos(squadId);
@@ -345,23 +354,128 @@ async function main() {
   assert(Math.hypot(tapMove.tx - 520, tapMove.ty - 1220) < 36, 'tap-to-move orders s2 on 840²');
   console.log('✓ 1c) Pixel Fold inner: tap-select + tap-move + camera clamp');
 
+  await runFlow(page, { width: 390, height: 844 }, 'building-mechanics');
+  await page.click('#btnMove');
+  await pauseEnemyFire(page);
+  const ruinRule = await page.evaluate(() => {
+    const api = window.__IRON_SECTOR__;
+    api.restart();
+    api.setTimeScale(14);
+    for (const e of api.sim.enemy) {
+      e.range = 0;
+      e.vision = 0;
+    }
+    const cut = api.sim.map.buildings.find((b) => b.id === 'west-cutaway');
+    if (cut.hasRoof !== false) throw new Error('west-cutaway must be hasRoof:false');
+    api.issueMove('s1', 175, 1002);
+    return true;
+  });
+  assert(ruinRule);
+  for (let i = 0; i < 55; i++) {
+    await page.waitForTimeout(150);
+    const inside = await page.evaluate(
+      () => window.__IRON_SECTOR__.sim.friendly.find((f) => f.id === 's1')?.buildingId === 'west-cutaway'
+    );
+    if (inside) break;
+  }
+  const cutaway = await page.evaluate(() => {
+    const api = window.__IRON_SECTOR__;
+    const s1 = api.sim.friendly.find((f) => f.id === 's1');
+    if (s1.buildingId !== 'west-cutaway') {
+      throw new Error(`s1 should be inside west-cutaway (buildingId=${s1.buildingId})`);
+    }
+    const roofHidden = document.getElementById('btnRoof')?.hidden !== false;
+    const climbed = api.setElevation('s1', 'rooftop');
+    const afterEl = api.sim.friendly.find((f) => f.id === 's1')?.elevation;
+    return { roofHidden, climbed, elevation: afterEl };
+  });
+  assert(cutaway.roofHidden, 'ROOF ↑ hidden in roofless ruin');
+  assert(!cutaway.climbed, 'cannot climb to ROOFTOP in cutaway ruin');
+  assert(cutaway.elevation !== 'rooftop', 'cutaway squad never reaches ROOFTOP');
+  await page.evaluate(() => window.__IRON_SECTOR__.setTimeScale(1));
+  console.log('✓ 1d) Roofless cutaway ruin (hasRoof:false, no ROOF ↑)');
+
+  const doorRoute = await page.evaluate(() => {
+    const api = window.__IRON_SECTOR__;
+    api.restart();
+    api.setTimeScale(1);
+    for (const e of api.sim.enemy) {
+      e.range = 0;
+      e.vision = 0;
+    }
+    api.issueMove('s1', 165, 275);
+    const move = api.getSquadMove('s1');
+    const b = api.sim.map.buildings.find((x) => x.id === 'nw-block');
+    const viaDoor = move.waypoints.some((w) =>
+      b.doors.some((d) => Math.hypot(w.x - d.outside.x, w.y - d.outside.y) < 30)
+    );
+    if (!viaDoor) throw new Error('enter building must route through door.outside waypoint');
+    return move.waypoints.length;
+  });
+  assert(doorRoute >= 2, 'door waypoint chain for building entry');
+  console.log('✓ 1e2) Door routing for outside → inside');
+
   await page.evaluate(() => {
     const api = window.__IRON_SECTOR__;
     api.restart();
-    api.issueMove('s1', 175, 1002);
+    api.setTimeScale(14);
+    for (const e of api.sim.enemy) {
+      e.range = 0;
+      e.vision = 0;
+    }
+    api.issueMove('s1', 496, 300);
   });
-  await page.waitForTimeout(700);
+  for (let i = 0; i < 55; i++) {
+    await page.waitForTimeout(150);
+    const ok = await page.evaluate(
+      () =>
+        window.__IRON_SECTOR__.sim.friendly.find((f) => f.id === 's1')?.buildingId === 'n-center'
+    );
+    if (ok) break;
+  }
   await page.evaluate(() => {
     const api = window.__IRON_SECTOR__;
-    api.setElevation('s1', 'rooftop');
+    if (!api.setElevation('s1', 'rooftop')) throw new Error('ROOF ↑ failed on n-center');
+  });
+  for (let i = 0; i < 50; i++) {
+    await page.waitForTimeout(100);
+    const roof = await page.evaluate(
+      () => window.__IRON_SECTOR__.sim.friendly.find((f) => f.id === 's1')?.elevation === 'rooftop'
+    );
+    if (roof) break;
+  }
+  const roofExitPlan = await page.evaluate(() => {
+    const api = window.__IRON_SECTOR__;
     api.issueMove('s1', 450, 1180);
     const s1 = api.sim.friendly.find((f) => f.id === 's1');
-    if (s1.elevation !== 'street') throw new Error(`expected street after rooftop move, got ${s1.elevation}`);
-    if (Math.hypot(s1.tx - 450, s1.ty - 1180) > 32) {
-      throw new Error(`rooftop descend target wrong (${s1.tx},${s1.ty})`);
-    }
+    if (s1.elevation !== 'rooftop') throw new Error('must stay ROOFTOP until stairs/door path runs');
+    const b = api.sim.map.buildings.find((x) => x.id === 'n-center');
+    const path = api.getSquadMove('s1').orderPath;
+    const stairsVisit = path.some((p) => Math.hypot(p.x - b.stairs.x, p.y - (b.y + 22)) < 40);
+  const doorVisit = path.some((p) =>
+      b.doors.some((d) => Math.hypot(p.x - d.outside.x, p.y - d.outside.y) < 36)
+    );
+    if (!stairsVisit || !doorVisit) throw new Error('rooftop exit must path stairs → door');
+    return true;
   });
-  console.log('✓ 1d) Rooftop squad auto-descends on off-building move');
+  assert(roofExitPlan);
+  await page.evaluate(() => window.__IRON_SECTOR__.setTimeScale(14));
+  for (let i = 0; i < 70; i++) {
+    await page.waitForTimeout(200);
+    const st = await page.evaluate(() => {
+      const s1 = window.__IRON_SECTOR__.sim.friendly.find((f) => f.id === 's1');
+      return { elevation: s1?.elevation, x: s1?.x, y: s1?.y };
+    });
+    if (st.elevation === 'street' && st.y > 1150) break;
+  }
+  const onStreet = await page.evaluate(() => {
+    const s1 = window.__IRON_SECTOR__.sim.friendly.find((f) => f.id === 's1');
+    return { elevation: s1.elevation, y: s1.y };
+  });
+  assert(onStreet.elevation === 'street', 'rooftop squad reaches street via stairs+door');
+  assert(onStreet.y > 1100, 'street destination south of hub lane');
+  await page.evaluate(() => window.__IRON_SECTOR__.setTimeScale(1));
+  console.log('✓ 1f) Rooftop exit via stairs + doorway (no roof jump)');
 
   await page.evaluate(() => {
     window.__IRON_SECTOR__.restart();
@@ -385,17 +499,43 @@ async function main() {
   assert(Math.hypot(dragAfter.tx - dragBefore.tx, dragAfter.ty - dragBefore.ty) > 8, 'drag should change move order');
   console.log('✓ 1e) Stale pointer cancel + drag-to-move (390x844)');
 
-  await squadDrag(page, 's1', 175, 1002);
-  await page.waitForTimeout(1400);
+  await runFlow(page, { width: 390, height: 844 }, '390-rooftop-vision');
+  await page.click('#btnMove');
+  await page.evaluate(() => {
+    const api = window.__IRON_SECTOR__;
+    api.restart();
+    api.setTimeScale(14);
+    for (const e of api.sim.enemy) {
+      e.range = 0;
+      e.vision = 0;
+    }
+    api.issueMove('s1', 165, 275);
+    for (let i = 0; i < 900; i++) api.sim.tick(0.05);
+  });
+  const enteredNw = await page.evaluate(() => {
+    const s1 = window.__IRON_SECTOR__.sim.friendly.find((f) => f.id === 's1');
+    return s1?.buildingId === 'nw-block' && s1?.elevation === 'indoors';
+  });
   let st = await page.evaluate(() => window.__IRON_SECTOR__.getState());
   const s1 = st.friendly.find((f) => f.id === 's1');
-  assert(s1?.elevation === 'indoors', 's1 should enter building INDOORS');
+  const moveDbg = await page.evaluate(() => window.__IRON_SECTOR__.getSquadMove('s1'));
+  assert(
+    enteredNw,
+    `s1 INDOORS in nw-block (elev=${s1?.elevation}, bld=${s1?.buildingId}, wps=${moveDbg?.waypoints?.length})`
+  );
   await page.evaluate(() => {
-    window.__IRON_SECTOR__.setElevation('s1', 'rooftop');
+    if (!window.__IRON_SECTOR__.setElevation('s1', 'rooftop')) throw new Error('ROOF ↑ failed');
   });
-  await page.waitForTimeout(400);
+  for (let i = 0; i < 50; i++) {
+    await page.waitForTimeout(100);
+    const roof = await page.evaluate(
+      () => window.__IRON_SECTOR__.sim.friendly.find((f) => f.id === 's1')?.elevation === 'rooftop'
+    );
+    if (roof) break;
+  }
   st = await page.evaluate(() => window.__IRON_SECTOR__.getState());
   assert(st.friendly.find((f) => f.id === 's1')?.elevation === 'rooftop', 's1 ROOFTOP');
+  await page.evaluate(() => window.__IRON_SECTOR__.setTimeScale(1));
   const vision = await page.evaluate(() => {
     const api = window.__IRON_SECTOR__;
     const sq = api.sim.friendly.find((f) => f.id === 's1');

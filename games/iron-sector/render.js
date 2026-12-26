@@ -402,6 +402,59 @@ export function createRenderer(canvas) {
       ctx.setLineDash([]);
     }
     for (const tr of sim.trenches) drawTrenchSandbags(tf, tr);
+    drawBuildingAccessories(map, tf);
+  }
+
+  function drawBuildingAccessories(map, tf) {
+    for (const b of map.buildings) {
+      if (b.rubble) continue;
+      for (const d of b.doors || []) {
+        const th = toScreen(d.threshold.x, d.threshold.y, tf);
+        const w = 6 * tf.s;
+        ctx.strokeStyle = 'rgba(255, 235, 200, 0.82)';
+        ctx.lineWidth = Math.max(1, 1.5 * tf.s);
+        ctx.beginPath();
+        ctx.moveTo(th.x - w, th.y - w * 0.6);
+        ctx.lineTo(th.x - w, th.y + w * 0.6);
+        ctx.moveTo(th.x + w, th.y - w * 0.6);
+        ctx.lineTo(th.x + w, th.y + w * 0.6);
+        ctx.stroke();
+        ctx.fillStyle = 'rgba(255, 210, 140, 0.32)';
+        ctx.fillRect(th.x - w * 0.45, th.y - 2 * tf.s, w * 0.9, 4 * tf.s);
+      }
+      if (b.hasRoof && b.stairs) {
+        const p = toScreen(b.stairs.x, b.stairs.y, tf);
+        ctx.fillStyle = 'rgba(210, 225, 240, 0.92)';
+        for (let i = 0; i < 4; i++) {
+          ctx.fillRect(
+            p.x - 7 * tf.s + i * 2 * tf.s,
+            p.y - 5 * tf.s + i * 3 * tf.s,
+            11 * tf.s,
+            2.5 * tf.s
+          );
+        }
+        ctx.strokeStyle = 'rgba(140, 160, 180, 0.6)';
+        ctx.strokeRect(p.x - 8 * tf.s, p.y - 6 * tf.s, 12 * tf.s, 14 * tf.s);
+      }
+    }
+  }
+
+  function drawOrderPaths(sim, tf) {
+    for (const f of sim.friendly) {
+      if (!sim.squadAlive(f) || !f.orderPath?.length || f.orderPath.length < 2) continue;
+      ctx.strokeStyle = 'rgba(140, 200, 255, 0.72)';
+      ctx.setLineDash([6 * tf.s, 5 * tf.s]);
+      ctx.lineWidth = Math.max(1, 1.6 * tf.s);
+      ctx.beginPath();
+      const a = toScreen(f.orderPath[0].x, f.orderPath[0].y, tf);
+      ctx.moveTo(a.x, a.y);
+      for (let i = 1; i < f.orderPath.length; i++) {
+        const p = toScreen(f.orderPath[i].x, f.orderPath[i].y, tf);
+        ctx.lineTo(p.x, p.y);
+      }
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
   }
 
   function drawHQ(sim, tf) {
@@ -652,7 +705,8 @@ export function createRenderer(canvas) {
       ctx.fill();
     }
     if (showPill && team === 'friendly') {
-      if (sq.elevation === 'rooftop') drawPill(center.x, center.y - 28 * tf.s, 'ROOFTOP', '#9ad0ff');
+      if (sq.stairTimer > 0) drawPill(center.x, center.y - 28 * tf.s, 'STAIRS', '#c9e4ff');
+      else if (sq.elevation === 'rooftop') drawPill(center.x, center.y - 28 * tf.s, 'ROOFTOP', '#9ad0ff');
       else if (sq.cover) drawPill(center.x, center.y - 26 * tf.s, 'COVER', '#6fcf97');
       else if (sq.pinned) drawPill(center.x, center.y - 26 * tf.s, 'PINNED', '#e9c46a');
     }
@@ -1001,6 +1055,7 @@ export function createRenderer(canvas) {
 
     if (ui.trenchPts?.length) drawTrenchPreview(tf, ui.trenchScreen);
     if (ui.supplyScreen?.length >= 2) drawTrenchPreview(tf, ui.supplyScreen);
+    drawOrderPaths(sim, tf);
     drawDrag(sim, tf, ui.drag);
     drawStrikePreviews(sim, tf, ui);
 

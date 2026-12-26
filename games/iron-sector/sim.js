@@ -6,6 +6,12 @@ import {
   buildingCenter,
   nearestStreetPoint,
 } from './urban-map.js';
+import {
+  planInfantryMove,
+  planAscendToRoof,
+  planDescendToGround,
+  WAYPOINT_ARRIVE,
+} from './building-routes.js';
 
 export { WORLD };
 
@@ -65,6 +71,11 @@ function makeTank(cfg) {
     label: cfg.label,
     elevation: 'street',
     buildingId: null,
+    waypoints: [],
+    orderPath: [],
+    stairTimer: 0,
+    stairAction: null,
+    moveFinal: null,
   };
 }
 
@@ -95,6 +106,11 @@ function makeSquad(cfg) {
     label: cfg.label,
     elevation: 'street',
     buildingId: null,
+    waypoints: [],
+    orderPath: [],
+    stairTimer: 0,
+    stairAction: null,
+    moveFinal: null,
   };
 }
 
@@ -570,26 +586,100 @@ export function createSim() {
     return true;
   }
 
+  function applyMovePlan(sq, plan) {
+    sq.waypoints = plan.waypoints.map((w) => ({ ...w }));
+    sq.moveFinal = {
+      elevation: plan.finalElevation,
+      buildingId: plan.finalBuildingId,
+      x: plan.finalX,
+      y: plan.finalY,
+    };
+    sq.stairTimer = 0;
+    sq.stairAction = null;
+    sq.orderPath = [{ x: sq.x, y: sq.y }, ...plan.waypoints.map((w) => ({ x: w.x, y: w.y }))];
+    if (sq.waypoints.length) {
+      sq.tx = sq.waypoints[0].x;
+      sq.ty = sq.waypoints[0].y;
+    } else {
+      sq.tx = plan.finalX;
+      sq.ty = plan.finalY;
+      finishSquadMove(sq);
+    }
+  }
+
+  function finishSquadMove(sq) {
+    if (!sq.moveFinal) return;
+    sq.elevation = sq.moveFinal.elevation;
+    sq.buildingId = sq.moveFinal.buildingId;
+    sq.x = sq.tx = sq.moveFinal.x;
+    sq.y = sq.ty = sq.moveFinal.y;
+    sq.waypoints = [];
+    sq.orderPath = [];
+    sq.moveFinal = null;
+    sq.stairTimer = 0;
+    sq.stairAction = null;
+  }
+
+  function advanceSquadWaypoint(sq) {
+    if (sq.waypoints.length) {
+      sq.tx = sq.waypoints[0].x;
+      sq.ty = sq.waypoints[0].y;
+    } else if (sq.moveFinal) {
+      sq.tx = sq.moveFinal.x;
+      sq.ty = sq.moveFinal.y;
+    }
+  }
+
+  function onSquadWaypointReached(sq) {
+    const head = sq.waypoints.shift();
+    if (!head) return;
+    const kind = head.kind;
+    if (kind === 'stairs-up') {
+      sq.stairTimer = 0.8;
+      sq.stairAction = 'ascend';
+      return;
+    }
+    if (kind === 'stairs-down') {
+      sq.stairTimer = 0.8;
+      sq.stairAction = 'descend';
+      return;
+    }
+    if (kind === 'enter-indoors') {
+      sq.elevation = 'indoors';
+      sq.buildingId = head.buildingId;
+    }
+    if (kind === 'exit-street') {
+      sq.elevation = 'street';
+      sq.buildingId = null;
+    }
+    advanceSquadWaypoint(sq);
+  }
+
   function setElevation(squadId, elevation) {
     const sq = friendly.find((f) => f.id === squadId);
     if (!sq || sq.isTank || !squadAlive(sq) || !sq.buildingId) return false;
     const b = map.buildings.find((x) => x.id === sq.buildingId);
     if (!b || b.rubble) return false;
-    const c = buildingCenter(b);
     if (elevation === 'rooftop') {
-      sq.elevation = 'rooftop';
-      sq.x = c.x;
-      sq.y = c.y;
-      sq.tx = c.x;
-      sq.ty = c.y;
-    } else if (elevation === 'indoors') {
-      sq.elevation = 'indoors';
-      sq.x = c.x;
-      sq.y = c.y;
-      sq.tx = c.x;
-      sq.ty = c.y;
+      if (!b.hasRoof) return false;
+      const plan = planAscendToRoof(map, sq);
+      if (!plan) return false;
+      applyMovePlan(sq, plan);
+      commandsIssued++;
+      return true;
     }
-    return true;
+    if (elevation === 'indoors' && sq.elevation === 'rooftop') {
+      if (!b.hasRoof) return false;
+      const plan = planDescendToGround(map, sq);
+      if (!plan) return false;
+      applyMovePlan(sq, plan);
+      commandsIssued++;
+      return true;
+    }
+    if (elevation === 'indoors' && sq.elevation === 'indoors') {
+      return true;
+    }
+    return false;
   }
 
   function squadVision(sq) {
@@ -1028,8 +1118,32 @@ export function createSim() {
   function moveSquads(dt) {
     for (const sq of friendly) {
       if (!squadAlive(sq)) continue;
+      if (sq.stairTimer > 0) {
+        sq.stairTimer -= dt;
+        sq.moving = true;
+        if (sq.stairTimer <= 0) {
+          const b = map.buildings.find((x) => x.id === sq.buildingId);
+          if (sq.stairAction === 'ascend' && b?.stairs) {
+            sq.elevation = 'rooftop';
+            sq.x = sq.tx = b.stairs.x;
+            sq.y = sq.ty = b.y + 24;
+          } else if (sq.stairAction === 'descend' && b?.stairs) {
+            sq.elevation = 'indoors';
+            sq.x = sq.tx = b.stairs.x;
+            sq.y = sq.ty = b.stairs.y;
+          }
+          sq.stairAction = null;
+          advanceSquadWaypoint(sq);
+        }
+        continue;
+      }
       const d = dist(sq.x, sq.y, sq.tx, sq.ty);
-      if (d < 2) {
+      if (d < WAYPOINT_ARRIVE) {
+        if (sq.waypoints.length) {
+          onSquadWaypointReached(sq);
+          continue;
+        }
+        if (sq.moveFinal) finishSquadMove(sq);
         sq.moving = false;
         continue;
       }
@@ -1038,6 +1152,7 @@ export function createSim() {
       const t = Math.min(1, step / d);
       sq.x += (sq.tx - sq.x) * t;
       sq.y += (sq.ty - sq.y) * t;
+      sq.facing = Math.atan2(sq.ty - sq.y, sq.tx - sq.x);
     }
   }
 
@@ -1102,6 +1217,8 @@ export function createSim() {
     if (!sq || !squadAlive(sq)) return;
     let tx = clamp(wx, 20, WORLD.w - 20);
     let ty = clamp(wy, 20, WORLD.h - 20);
+    sq.stairTimer = 0;
+    sq.stairAction = null;
     if (sq.isTank) {
       const b = buildingAt(map, tx, ty);
       if (b && !b.rubble) {
@@ -1111,47 +1228,30 @@ export function createSim() {
       }
       sq.buildingId = null;
       sq.elevation = 'street';
-    } else if (sq.elevation === 'rooftop') {
-      const targetB = buildingAt(map, tx, ty);
-      const sameBuilding =
-        targetB && !targetB.rubble && sq.buildingId && targetB.id === sq.buildingId;
-      if (sameBuilding) {
-        const c = buildingCenter(targetB);
-        tx = c.x;
-        ty = c.y;
+      sq.waypoints = [];
+      sq.orderPath = [];
+      sq.moveFinal = null;
+      const snap = snapCover(tx, ty);
+      if (snap) {
+        sq.tx = snap.x;
+        sq.ty = snap.y;
       } else {
-        const b = targetB && !targetB.rubble ? targetB : null;
-        if (b) {
-          const c = buildingCenter(b);
-          tx = c.x;
-          ty = c.y;
-          sq.buildingId = b.id;
-          sq.elevation = 'indoors';
-        } else {
-          sq.buildingId = null;
-          sq.elevation = 'street';
-        }
+        sq.tx = tx;
+        sq.ty = ty;
       }
-    } else {
-      const b = buildingAt(map, tx, ty);
-      if (b && !b.rubble) {
-        const c = buildingCenter(b);
-        tx = c.x;
-        ty = c.y;
-        sq.buildingId = b.id;
-        sq.elevation = 'indoors';
-      } else {
-        sq.buildingId = null;
-        sq.elevation = 'street';
-      }
+      commandsIssued++;
+      return;
     }
-    const snap = snapCover(tx, ty);
-    if (snap && sq.elevation === 'street') {
-      sq.tx = snap.x;
-      sq.ty = snap.y;
-    } else {
-      sq.tx = tx;
-      sq.ty = ty;
+    const plan = planInfantryMove(map, sq, tx, ty);
+    applyMovePlan(sq, plan);
+    if (plan.finalElevation === 'street') {
+      const snap = snapCover(plan.finalX, plan.finalY);
+      if (snap && !sq.waypoints.length) {
+        sq.tx = snap.x;
+        sq.ty = snap.y;
+        sq.moveFinal.x = snap.x;
+        sq.moveFinal.y = snap.y;
+      }
     }
     commandsIssued++;
   }
@@ -1173,6 +1273,9 @@ export function createSim() {
       if (src) {
         b.hp = src.hp;
         b.rubble = false;
+        b.hasRoof = src.hasRoof;
+        b.doors = src.doors;
+        b.stairs = src.stairs;
       }
     }
     elapsed = 0;

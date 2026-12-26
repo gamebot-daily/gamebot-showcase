@@ -96,9 +96,11 @@ function selectedSquad() {
 function updateFloorBtns() {
   const sq = selectedSquad();
   const inf = sq && sim.squadAlive(sq) && !sq.isTank;
+  const b = sq?.buildingId ? sim.map.buildings.find((x) => x.id === sq.buildingId) : null;
   const indoors = inf && sq.elevation === 'indoors' && sq.buildingId;
   const roof = inf && sq.elevation === 'rooftop' && sq.buildingId;
-  if (els.btnRoof) els.btnRoof.hidden = !indoors;
+  const canRoof = indoors && b?.hasRoof;
+  if (els.btnRoof) els.btnRoof.hidden = !canRoof;
   if (els.btnGround) els.btnGround.hidden = !roof;
 }
 
@@ -617,7 +619,11 @@ window.__IRON_SECTOR__ = {
   deploySmoke: (x, y) => sim.deploySmoke(x, y),
   setSupplyRoute: (pts) => sim.setSupplyRoute(pts),
   setForwardDrop: (x, y) => sim.setForwardDrop(x, y),
-  setElevation: (id, el) => sim.setElevation(id, el),
+  setElevation: (id, el) => {
+    const ok = sim.setElevation(id, el);
+    updateHud();
+    return ok;
+  },
   setSupplyHold: (v) => {
     sim.supplyTrucksHold = v;
   },
@@ -679,6 +685,19 @@ window.__IRON_SECTOR__ = {
   restart,
   WORLD,
   mapImageReady: () => renderer.isMapReady(),
+  getSquadMove: (id) => {
+    const sq = sim.friendly.find((f) => f.id === id);
+    if (!sq) return null;
+    return {
+      waypoints: sq.waypoints.map((w) => ({ x: w.x, y: w.y, kind: w.kind })),
+      orderPath: sq.orderPath.map((p) => ({ ...p })),
+      elevation: sq.elevation,
+      buildingId: sq.buildingId,
+      stairTimer: sq.stairTimer,
+      tx: sq.tx,
+      ty: sq.ty,
+    };
+  },
 };
 
 requestAnimationFrame(loop);
