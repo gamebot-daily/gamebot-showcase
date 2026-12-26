@@ -603,10 +603,21 @@ export function createSim() {
   }
 
   function blockedByWoods(x0, y0, x1, y1) {
+    if (dist(x0, y0, x1, y1) <= 95) return false;
     for (const w of map.woodZones || []) {
       if (segIntersectsRect(x0, y0, x1, y1, w.x, w.y, w.w, w.h)) return true;
     }
     return false;
+  }
+
+  function pointInRect(px, py, b) {
+    return px >= b.x && px <= b.x + b.w && py >= b.y && py <= b.y + b.h;
+  }
+
+  function distPointToRect(px, py, b) {
+    const cx = clamp(px, b.x, b.x + b.w);
+    const cy = clamp(py, b.y, b.y + b.h);
+    return dist(px, py, cx, cy);
   }
 
   function hasLOS(x0, y0, x1, y1, elev0 = 'street', elev1 = 'street') {
@@ -1295,14 +1306,33 @@ export function createSim() {
   function blockedByBuildings(x0, y0, x1, y1, viewerElev, targetElev) {
     for (const b of map.buildings) {
       if (b.rubble) continue;
-      if (
-        segIntersectsRect(x0, y0, x1, y1, b.x, b.y, b.w, b.h) &&
-        !(viewerElev === 'rooftop' && targetElev === 'street' && y1 > b.y + b.h * 0.5)
-      ) {
-        return true;
+      if (!segIntersectsRect(x0, y0, x1, y1, b.x, b.y, b.w, b.h)) continue;
+      if (viewerElev === 'rooftop' && targetElev === 'street' && y1 > b.y + b.h * 0.5) continue;
+
+      const in0 = pointInRect(x0, y0, b);
+      const in1 = pointInRect(x1, y1, b);
+      if (in0 && in1) continue;
+
+      if (in0 !== in1) {
+        const ox = in0 ? x1 : x0;
+        const oy = in0 ? y1 : y0;
+        const oElev = in0 ? targetElev : viewerElev;
+        if (
+          distPointToRect(ox, oy, b) <= 75 ||
+          oElev === 'rooftop' ||
+          viewerElev === 'rooftop' ||
+          targetElev === 'rooftop'
+        ) {
+          continue;
+        }
       }
+      return true;
     }
     return false;
+  }
+
+  function stragglerIntelActive() {
+    return hub.hp <= 0 || enemyAliveCount() <= 4;
   }
 
   function blockedBySmoke(x0, y0, x1, y1) {
@@ -1907,6 +1937,14 @@ export function createSim() {
     }
   }
 
+  function maybeEnterExtractPhase() {
+    if (hub.hp <= 0 && phase === 'destroy') {
+      hub.hp = 0;
+      phase = 'extract';
+      if (enemyAlive().length === 0) endState = 'win';
+    }
+  }
+
   function checkEnd() {
     if (endState) return;
     if (friendlyAlive().length === 0) {
@@ -1969,6 +2007,7 @@ export function createSim() {
     for (let i = explosions.length - 1; i >= 0; i--) explosions[i].t -= scaled;
     explosions.splice(0, explosions.length, ...explosions.filter((e) => e.t > 0));
 
+    maybeEnterExtractPhase();
     checkEnd();
   }
 
@@ -2319,6 +2358,9 @@ export function createSim() {
     snapCover,
     visibleEnemyToFriendly,
     hasLOS,
+    stragglerIntelActive,
+    pointInRect,
+    distPointToRect,
     isEnemyTruckVisible,
     squadAlive,
     squadVision,

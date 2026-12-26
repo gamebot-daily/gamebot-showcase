@@ -422,38 +422,82 @@ export function createRenderer(canvas) {
   function drawObjectiveMarkers(sim, tf) {
     const { hq, hub } = sim.map;
     const hp = toScreen(hq.x, hq.y, tf);
-  const pulse = 0.55 + 0.2 * Math.sin(performance.now() / 280);
-    if (sim.phase === 'extract' && sim.hub.hp <= 0) {
+    const pulse = 0.55 + 0.25 * Math.sin(performance.now() / 280);
+    if (sim.hub.hp <= 0) {
       ctx.strokeStyle = `rgba(90,240,140,${pulse})`;
       ctx.lineWidth = 3;
       ctx.beginPath();
-      ctx.arc(hp.x, hp.y, (hq.r + 12) * tf.s, 0, Math.PI * 2);
+      ctx.arc(hp.x, hp.y, (hq.r + 14) * tf.s, 0, Math.PI * 2);
       ctx.stroke();
-      ctx.fillStyle = 'rgba(60,200,100,0.14)';
+      ctx.fillStyle = 'rgba(60,200,100,0.16)';
       ctx.fill();
     } else {
-      ctx.strokeStyle = 'rgba(90,170,255,0.55)';
+      ctx.strokeStyle = 'rgba(90,170,255,0.45)';
       ctx.lineWidth = 2;
       ctx.beginPath();
       ctx.arc(hp.x, hp.y, hq.r * tf.s, 0, Math.PI * 2);
       ctx.stroke();
-      ctx.fillStyle = 'rgba(70,140,220,0.12)';
-      ctx.fill();
     }
-    const hubp = toScreen(hub.x, hub.y, tf);
-    const hubPulse = sim.enemyAliveCount() === 0 && sim.hub.hp > 0 ? pulse : 0.55;
-    ctx.strokeStyle = `rgba(255,110,100,${hubPulse})`;
-    ctx.lineWidth = sim.enemyAliveCount() === 0 && sim.hub.hp > 0 ? 3 : 2;
-    ctx.beginPath();
-    ctx.arc(hubp.x, hubp.y, hub.r * tf.s, 0, Math.PI * 2);
-    ctx.stroke();
-    ctx.fillStyle = 'rgba(200,60,50,0.12)';
-    ctx.fill();
-    if (sim.enemyAliveCount() === 0 && sim.hub.hp > 0) {
+    if (sim.hub.hp > 0) {
+      const hubp = toScreen(hub.x, hub.y, tf);
+      const hubPulse = 0.5 + 0.35 * Math.sin(performance.now() / 240);
+      ctx.strokeStyle = `rgba(255,75,65,${hubPulse})`;
+      ctx.lineWidth = 2.5 + hubPulse;
+      ctx.beginPath();
+      ctx.arc(hubp.x, hubp.y, (hub.r + 6) * tf.s, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.fillStyle = `rgba(220,50,45,${0.1 + hubPulse * 0.08})`;
+      ctx.beginPath();
+      ctx.arc(hubp.x, hubp.y, hub.r * tf.s, 0, Math.PI * 2);
+      ctx.fill();
       ctx.font = `bold ${Math.max(8, 9 * tf.s)}px system-ui`;
-      ctx.fillStyle = 'rgba(255,140,120,0.95)';
+      ctx.fillStyle = 'rgba(255,150,130,0.95)';
       ctx.textAlign = 'center';
-      ctx.fillText('DESTROY HUB', hubp.x, hubp.y - hub.r * 0.7 * tf.s);
+      ctx.fillText('NORTH HUB', hubp.x, hubp.y - (hub.r + 10) * tf.s);
+    }
+  }
+
+  function drawExtractSouthBand(sim, tf) {
+    if (sim.hub.hp > 0) return;
+    const { map } = sim;
+    const pulse = 0.55 + 0.3 * Math.sin(performance.now() / 300);
+    const exY = tf.oy + map.extractY * tf.s;
+    const top = exY - 22 * tf.s;
+    ctx.fillStyle = `rgba(50,200,110,${0.06 + pulse * 0.06})`;
+    ctx.fillRect(tf.ox, top, WORLD.w * tf.s, tf.oy + WORLD.h * tf.s - top);
+    ctx.strokeStyle = `rgba(80,245,150,${0.65 + pulse * 0.25})`;
+    ctx.setLineDash([10 * tf.s, 7 * tf.s]);
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.moveTo(tf.ox, exY);
+    ctx.lineTo(tf.ox + WORLD.w * tf.s, exY);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.font = `bold ${Math.max(8, 9 * tf.s)}px system-ui`;
+    ctx.fillStyle = `rgba(130,255,175,${0.85 + pulse * 0.15})`;
+    ctx.textAlign = 'center';
+    ctx.fillText('EXTRACT ZONE', tf.ox + WORLD.w * 0.5 * tf.s, exY - 10 * tf.s);
+  }
+
+  function drawStragglerIntel(sim, tf) {
+    if (!sim.stragglerIntelActive?.()) return;
+    const pulse = 0.4 + 0.35 * Math.sin(performance.now() / 200);
+    for (const e of sim.enemy) {
+      if (!sim.squadAlive(e)) continue;
+      const p = toScreen(e.x, e.y, tf);
+      const r = (18 + 6 * pulse) * tf.s;
+      ctx.strokeStyle = `rgba(255,65,55,${pulse})`;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, r * 0.55, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.font = 'bold 8px system-ui';
+      ctx.fillStyle = `rgba(255,170,155,${0.75 + pulse * 0.2})`;
+      ctx.textAlign = 'center';
+      ctx.fillText('INTEL', p.x, p.y - r - 6);
     }
   }
 
@@ -462,21 +506,7 @@ export function createRenderer(canvas) {
     drawPaintedMap(tf);
     drawBuildingTacticalOverlays(sim, tf, ui);
     drawObjectiveMarkers(sim, tf);
-    if (sim.phase === 'extract') {
-      const exY = tf.oy + map.extractY * tf.s;
-      ctx.strokeStyle = 'rgba(100,220,140,0.75)';
-      ctx.setLineDash([8 * tf.s, 6 * tf.s]);
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.moveTo(tf.ox, exY);
-      ctx.lineTo(tf.ox + WORLD.w * tf.s, exY);
-      ctx.stroke();
-      ctx.setLineDash([]);
-      ctx.font = `bold ${8 * tf.s}px system-ui`;
-      ctx.fillStyle = 'rgba(120,240,160,0.9)';
-      ctx.textAlign = 'center';
-      ctx.fillText('EXTRACT ZONE', tf.ox + WORLD.w * 0.5 * tf.s, exY - 8 * tf.s);
-    }
+    drawExtractSouthBand(sim, tf);
     for (const tr of sim.trenches) drawTrenchSandbags(tf, tr);
     drawBuildingAccessories(map, tf);
   }
@@ -1274,6 +1304,7 @@ export function createRenderer(canvas) {
     drawFX(sim, tf, 'tracers');
     drawFX(sim, tf, 'ghosts');
     drawLastKnown(sim, tf, vis);
+    drawStragglerIntel(sim, tf);
 
     if (ui.trenchPts?.length) drawTrenchPreview(tf, ui.trenchScreen);
     if (ui.supplyScreen?.length >= 2) drawTrenchPreview(tf, ui.supplyScreen);

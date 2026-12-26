@@ -9,6 +9,7 @@ const cam = createCamera();
 
 const els = {
   obj: document.getElementById('hudObjective'),
+  objBanner: document.getElementById('objBanner'),
   units: document.getElementById('hudUnits'),
   trucks: document.getElementById('hudTrucks'),
   esup: document.getElementById('hudEsup'),
@@ -72,10 +73,12 @@ function layout() {
   const w = window.innerWidth;
   const h = window.innerHeight;
   const topH = Math.min(44, Math.max(36, Math.floor(h * 0.052)));
+  const objH = Math.min(24, Math.max(20, Math.floor(h * 0.026)));
   const botH = Math.min(96, Math.max(92, Math.floor(h * 0.105)));
-  const playH = h - topH - botH;
+  const playH = h - topH - objH - botH;
   const play = { x: 0, y: 0, w, h: playH };
   document.documentElement.style.setProperty('--top-hud', `${topH}px`);
+  document.documentElement.style.setProperty('--obj-banner', `${objH}px`);
   document.documentElement.style.setProperty('--bot-hud', `${botH}px`);
   return { w, h: playH, topH, botH, play, fullH: h };
 }
@@ -109,9 +112,17 @@ function updateFloorBtns() {
 function updateHud() {
   const hubHp = Math.max(0, Math.ceil(sim.hub.hp));
   const enm = sim.enemyAliveCount();
-  if (hubHp <= 0) els.obj.textContent = `EXTRACT TO HQ · HUB DOWN | ENM ${enm}`;
-  else if (enm === 0) els.obj.textContent = `DESTROY HUB · HUB ${hubHp} | ENM 0`;
-  else els.obj.textContent = `HUB ${hubHp} | ENM ${enm}`;
+  if (hubHp <= 0) els.obj.textContent = `HUB DOWN · ENM ${enm}`;
+  else els.obj.textContent = `HUB ${hubHp} · ENM ${enm}`;
+  if (els.objBanner) {
+    if (hubHp > 0) {
+      els.objBanner.textContent = 'OBJ: DESTROY NORTH HUB';
+      els.objBanner.classList.remove('extract-phase');
+    } else {
+      els.objBanner.textContent = `OBJ: CLEAR ENEMIES (${enm} LEFT) OR EXTRACT SOUTH`;
+      els.objBanner.classList.add('extract-phase');
+    }
+  }
   els.units.textContent = `UNITS ${sim.livingFriendlyCount()}/7`;
   if (els.esup) els.esup.textContent = sim.enemySupplyDeniedT > 0 ? 'E-SUP: CUT' : 'E-SUP: LIVE';
   els.trucks.textContent = `TRK ${sim.supplyTrucks.filter((t) => t.alive && t.hp > 0).length}/2`;
@@ -607,9 +618,13 @@ function loop(now) {
     loopFrameCount++;
     const dt = Math.min(0.05, (now - last) / 1000);
     last = now;
-    layoutCache = layout();
-    lastPlayW = layoutCache.play.w;
-    lastPlayH = layoutCache.play.h;
+    const lay = layout();
+    if (lay.play.w !== lastPlayW || lay.play.h !== lastPlayH) {
+      fitCamera(cam, lay.play);
+      lastPlayW = lay.play.w;
+      lastPlayH = lay.play.h;
+    }
+    layoutCache = lay;
     const prevEnd = sim.endState;
     sim.tick(dt);
     if (sim.endState && !prevEnd) showEnd();
@@ -646,6 +661,7 @@ function worldToScreen(wx, wy) {
 }
 
 window.__IRON_SECTOR__ = {
+  refreshHud: () => updateHud(),
   getState: () => sim.snapshot(),
   issueMove: (id, x, y) => {
     sim.issueMove(id, x, y);

@@ -361,13 +361,15 @@ async function main() {
   const hudOverlap = await page.evaluate(() => {
     const canvas = document.getElementById('game');
     const top = document.getElementById('topHud');
+    const banner = document.getElementById('objBanner');
     const bot = document.getElementById('bottomHud');
     const cr = canvas.getBoundingClientRect();
     const tr = top.getBoundingClientRect();
-    const br = bot.getBoundingClientRect();
-    return cr.top >= tr.bottom - 1 && cr.bottom <= br.top + 1;
+    const br = banner?.getBoundingClientRect();
+    const bb = bot.getBoundingClientRect();
+    return cr.top >= (br?.bottom ?? tr.bottom) - 1 && cr.bottom <= bb.top + 1;
   });
-  assert(hudOverlap, 'HUD overlaps playfield');
+  assert(hudOverlap, 'HUD + objective banner clear playfield');
   await page.screenshot({ path: `${ARTIFACTS}/initial-390x844.png`, fullPage: true });
   await assertFriendlyPixels(page);
   await assertBrightMapReadable(page);
@@ -795,6 +797,83 @@ async function main() {
   await page.screenshot({ path: `${ARTIFACTS}/sprites-390x844.png`, fullPage: true });
   console.log('✓ 1l7) Sprite screenshots (390×844 + 840×840)');
 
+  const losRegression = await page.evaluate(() => {
+    const api = window.__IRON_SECTOR__;
+    api.restart();
+    const sim = api.sim;
+    const b = sim.map.buildings.find((x) => x.id === 'west-cutaway');
+    const insideA = { x: 120, y: 880, elev: 'indoors' };
+    const insideB = { x: 200, y: 920, elev: 'indoors' };
+    const sameBuildingLos = sim.hasLOS(insideA.x, insideA.y, insideB.x, insideB.y, insideA.elev, insideB.elev);
+
+    const garrison = sim.enemy.find((e) => e.id === 'e-cutaway');
+    garrison.x = garrison.tx = 140;
+    garrison.y = garrison.ty = 900;
+    garrison.elevation = 'indoors';
+    garrison.buildingId = 'west-cutaway';
+    const street = { x: 268, y: 922, elev: 'street' };
+    const s1 = sim.friendly.find((f) => f.id === 's1');
+    s1.x = s1.tx = street.x;
+    s1.y = s1.ty = street.y;
+    s1.elevation = 'street';
+    s1.buildingId = null;
+    const nearBuildingLos = sim.hasLOS(street.x, street.y, garrison.x, garrison.y, street.elev, garrison.elevation);
+    const nearDist = sim.distPointToRect(street.x, street.y, b);
+    const visGarrison = sim.visibleEnemyToFriendly().has('e-cutaway');
+
+    const woodX = 850;
+    const woodY = 700;
+    const f1 = { x: woodX - 30, y: woodY };
+    const f2 = { x: woodX + 25, y: woodY + 10 };
+    const woodLos = sim.hasLOS(f1.x, f1.y, f2.x, f2.y, 'street', 'street');
+    const woodDist = Math.hypot(f1.x - f2.x, f1.y - f2.y);
+    sim.enemy.find((e) => e.id === 'e-woods-patrol').x = f2.x;
+    sim.enemy.find((e) => e.id === 'e-woods-patrol').y = f2.y;
+    s1.x = s1.tx = f1.x;
+    s1.y = s1.ty = f1.y;
+    s1.elevation = 'street';
+    const ew = sim.enemy.find((e) => e.id === 'e-woods-patrol');
+    ew.x = ew.tx = f2.x;
+    ew.y = ew.ty = f2.y;
+    ew.elevation = 'street';
+    const woodSpotted = sim.visibleEnemyToFriendly().has('e-woods-patrol');
+
+    sim.hub.hp = 0;
+    api.refreshHud();
+    const bannerAfterHub = document.getElementById('objBanner')?.textContent || '';
+    const intelHubDown = sim.stragglerIntelActive();
+    let alive = sim.enemy.filter((e) => sim.squadAlive(e)).length;
+    while (alive > 4) {
+      const e = sim.enemy.find((x) => sim.squadAlive(x));
+      for (const s of e.soldiers) s.hp = 0;
+      e.dead = true;
+      alive = sim.enemy.filter((x) => sim.squadAlive(x)).length;
+    }
+    const intelStragglers = sim.stragglerIntelActive();
+    return {
+      sameBuildingLos,
+      nearBuildingLos,
+      nearDist,
+      visGarrison,
+      woodLos,
+      woodDist,
+      woodSpotted,
+      bannerAfterHub,
+      intelHubDown,
+      intelStragglers,
+      alive,
+    };
+  });
+  assert(losRegression.sameBuildingLos, 'same-building room clearing LOS');
+  assert(losRegression.nearBuildingLos && losRegression.nearDist <= 70, 'street unit spots nearby garrison');
+  assert(losRegression.visGarrison, 'garrison visible within doorway range');
+  assert(losRegression.woodLos && losRegression.woodDist <= 95, 'close woods LOS');
+  assert(losRegression.woodSpotted, 'woods proximity spots enemy');
+  assert(losRegression.bannerAfterHub.includes('CLEAR ENEMIES'), 'objective banner after hub down');
+  assert(losRegression.intelHubDown, 'straggler intel when hub down');
+  assert(losRegression.intelStragglers && losRegression.alive <= 4, 'straggler intel at <=4 enemies');
+  console.log('✓ 1l8) LOS regression + objective banner + straggler intel');
+
   const tacticalAi = await page.evaluate(async () => {
     const api = window.__IRON_SECTOR__;
     const tickMany = async (n) => {
@@ -1142,8 +1221,16 @@ async function main() {
     api.issueMove('recon', 450, 130);
     api.issueMove('tnk', 450, 200);
   });
-  for (let i = 0; i < 100; i++) {
+  for (let i = 0; i < 120; i++) {
     await page.waitForTimeout(300);
+    if (i % 4 === 0) {
+      await page.evaluate(() => {
+        const api = window.__IRON_SECTOR__;
+        const hub = api.sim.map.hub;
+        if (api.sim.artyCd <= 0) api.callArty(hub.x, hub.y);
+        if (api.sim.airCd <= 0) api.callAir(hub.x - 40, hub.y - 20, hub.x + 60, hub.y + 40);
+      });
+    }
     st = await page.evaluate(() => window.__IRON_SECTOR__.getState());
     if (st.phase === 'extract' || st.hubHp <= 0) break;
   }
@@ -1153,8 +1240,8 @@ async function main() {
     st = await page.evaluate(() => window.__IRON_SECTOR__.getState());
   }
   assert(st.phase === 'extract', 'EXTRACT phase after hub destroyed');
-  const objText = await page.textContent('#hudObjective');
-  assert(objText.includes('EXTRACT'), 'HUD shows EXTRACT objective');
+  const objBanner = await page.textContent('#objBanner');
+  assert(objBanner.includes('CLEAR ENEMIES') && objBanner.includes('EXTRACT SOUTH'), 'banner shows extract objective');
   await page.evaluate(() => {
     const api = window.__IRON_SECTOR__;
     for (const f of api.sim.friendly) {
