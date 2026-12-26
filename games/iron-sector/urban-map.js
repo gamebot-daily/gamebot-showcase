@@ -173,6 +173,27 @@ export function createUrbanMap() {
   };
 }
 
+/** Liang–Barsky segment vs axis-aligned rectangle (true only on real intersection). */
+export function segIntersectsRect(x0, y0, x1, y1, rx, ry, rw, rh) {
+  const dx = x1 - x0;
+  const dy = y1 - y0;
+  let t0 = 0;
+  let t1 = 1;
+  const p = [-dx, dx, -dy, dy];
+  const q = [x0 - rx, rx + rw - x0, y0 - ry, ry + rh - y0];
+  for (let i = 0; i < 4; i++) {
+    if (Math.abs(p[i]) < 1e-9) {
+      if (q[i] < 0) return false;
+    } else {
+      const r = q[i] / p[i];
+      if (p[i] < 0) t0 = Math.max(t0, r);
+      else t1 = Math.min(t1, r);
+      if (t0 > t1) return false;
+    }
+  }
+  return true;
+}
+
 export function inWoodZone(map, x, y) {
   for (const z of map.woodZones || []) {
     if (x >= z.x && x <= z.x + z.w && y >= z.y && y <= z.y + z.h) return true;

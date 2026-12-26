@@ -17,6 +17,7 @@ function mime(p) {
   if (p.endsWith('.html')) return 'text/html; charset=utf-8';
   if (p.endsWith('.js')) return 'text/javascript; charset=utf-8';
   if (p.endsWith('.jpg') || p.endsWith('.jpeg')) return 'image/jpeg';
+  if (p.endsWith('.png')) return 'image/png';
   return 'application/octet-stream';
 }
 
@@ -52,9 +53,16 @@ async function assertFriendlyPixels(page) {
   const hits = await page.evaluate(() => {
     const api = window.__IRON_SECTOR__;
     const ids = ['s1', 's2', 'recon'];
-    const cyanAt = (sx, sy) => {
+    const paintedSprites = api.spritesReady?.() === true;
+    const unitAt = (sx, sy) => {
       const p = api.samplePlayfieldPixel(sx, sy);
-      return p && (p.b >= 85 && p.b > p.r + 8) || (p.g >= 100 && p.r < 120);
+      if (!p || p.a === 0) return false;
+      if (!paintedSprites) {
+        return (p.b >= 85 && p.b > p.r + 8) || (p.g >= 100 && p.r < 120);
+      }
+      const lum = (p.r + p.g + p.b) / 3;
+      const chroma = Math.max(p.r, p.g, p.b) - Math.min(p.r, p.g, p.b);
+      return lum > 38 && lum < 215 && chroma > 8;
     };
     return ids.map((id) => {
       if (!api.sim.squadAlive(api.sim.friendly.find((f) => f.id === id))) {
@@ -70,14 +78,14 @@ async function assertFriendlyPixels(page) {
         [-4, -4],
         [4, 4],
       ];
-      const ok = offsets.some(([dx, dy]) => cyanAt(pos.x + dx, pos.y + dy));
+      const ok = offsets.some(([dx, dy]) => unitAt(pos.x + dx, pos.y + dy));
       const center = api.samplePlayfieldPixel(pos.x, pos.y);
       return { id, ok, r: center?.r, g: center?.g, b: center?.b };
     });
   });
   for (const h of hits) {
     if (h.skipped) continue;
-    assert(h.ok, `friendly squad ${h.id} missing cyan dots near (${h.r},${h.g},${h.b})`);
+    assert(h.ok, `friendly squad ${h.id} not visible on canvas near (${h.r},${h.g},${h.b})`);
   }
 }
 
@@ -665,6 +673,127 @@ async function main() {
   });
   assert(atgmBurst.isAtgm && atgmBurst.hpDrop >= 18, `ATGM heavy damage vs E-TNK (drop=${atgmBurst.hpDrop})`);
   console.log('✓ 1l) 1200×1600 woods cover + highway cut + ATGM vs tank');
+
+  await page.waitForFunction(() => window.__IRON_SECTOR__?.spritesReady?.() === true, { timeout: 15000 });
+  const spriteCheck = await page.evaluate(() => window.__IRON_SECTOR__.spritesReady());
+  assert(spriteCheck, 'all six unit sprite PNGs loaded');
+  console.log('✓ 1l2) Painted unit sprites preload');
+
+  const losExact = await page.evaluate(() => {
+    const seg = window.__IRON_SECTOR__.segIntersectsRect;
+    const miss = seg(120, 640, 880, 680, 720, 120, 90, 70);
+    const hit = seg(120, 640, 880, 680, 480, 655, 80, 30);
+    const diagMiss = seg(200, 500, 700, 520, 450, 80, 60, 50);
+    const diagOpen = !seg(200, 400, 800, 900, 600, 500, 80, 80);
+    return { miss, hit, diagMiss, diagOpen };
+  });
+  assert(!losExact.miss && losExact.hit && !losExact.diagMiss, 'exact segment vs AABB intersection');
+  assert(losExact.diagOpen, 'diagonal LOS not blocked by building only in segment bbox');
+  console.log('✓ 1l3) Exact line-segment LOS');
+
+  const atgmTruck = await page.evaluate(async () => {
+    const api = window.__IRON_SECTOR__;
+    api.restart();
+    api.setTimeScale(22);
+    for (const e of api.sim.enemy) {
+      e.range = 0;
+      e.vision = 0;
+    }
+    const atgm = api.sim.friendly.find((f) => f.id === 'atgm');
+    const route = [
+      { x: 945, y: 1260 },
+      { x: 1045, y: 1260 },
+    ];
+    api.sim.trucks.length = 0;
+    api.sim.trucks.push({
+      team: 'enemy',
+      path: route,
+      seg: 0,
+      t: 1,
+      speed: 0,
+      hp: 35,
+    });
+    const tr = api.sim.trucks[0];
+    const p = api.sim.truckPos(tr);
+    atgm.x = atgm.tx = 945;
+    atgm.y = atgm.ty = 1260;
+    atgm.elevation = 'street';
+    atgm.fireCd = 0;
+    for (const s of atgm.soldiers) s.ammo = s.ammoMax;
+    let destroyed = false;
+    for (let i = 0; i < 260; i++) {
+      api.sim.tick(0.05);
+      if (tr.hp <= 0 || !api.sim.trucks.includes(tr)) {
+        destroyed = true;
+        break;
+      }
+    }
+    return {
+      destroyed,
+      ambushes: api.getState().trucksAmbushed,
+      range: atgm.range,
+      dist: Math.hypot(atgm.x - p.x, atgm.y - p.y),
+    };
+  });
+  assert(atgmTruck.destroyed || atgmTruck.ambushes >= 1, 'ATGM overwatch destroys enemy supply truck');
+  assert(atgmTruck.range >= 168, 'ATGM standoff range');
+  console.log('✓ 1l4) ATGM convoy hunter');
+
+  const enemyDensity = await page.evaluate(() => {
+    const api = window.__IRON_SECTOR__;
+    api.restart();
+    const alive = api.sim.enemy.filter((e) => api.sim.squadAlive(e));
+    const eastern = alive.filter((e) =>
+      ['e-bridge', 'e-woods-patrol', 'e-hwy-escort'].includes(e.id)
+    );
+    return { n: alive.length, eastern: eastern.length };
+  });
+  assert(enemyDensity.n >= 13, `enemy density (got ${enemyDensity.n})`);
+  assert(enemyDensity.eastern >= 3, 'eastern woods/highway enemies deployed');
+  console.log('✓ 1l5) Expanded eastern flank enemy roster');
+
+  const labelOverlap = await page.evaluate(() => {
+    const api = window.__IRON_SECTOR__;
+    api.restart();
+    api.setCamera({ x: 360, y: 1320, zoom: 0.45 });
+    const s1 = api.sim.friendly.find((f) => f.id === 's1');
+    s1.cover = true;
+    s1.inWoods = false;
+    s1.elevation = 'street';
+    return new Promise((resolve) => {
+      requestAnimationFrame(() => {
+        requestAnimationFrame(() => {
+          const m = api.measureUnitLabelY(s1.x, s1.y);
+          if (!m) {
+            resolve({ ok: false, reason: 'no metrics' });
+            return;
+          }
+          resolve({
+            ok: m.pillY < m.nameY - 10,
+            pillY: m.pillY,
+            nameY: m.nameY,
+          });
+        });
+      });
+    });
+  });
+  assert(labelOverlap.ok, `status pill above name (pill=${labelOverlap.pillY}, name=${labelOverlap.nameY})`);
+  console.log('✓ 1l6) Status pill / name Y separation');
+
+  await runFlow(page, { width: 840, height: 840 }, 'sprites-fold');
+  await page.waitForFunction(() => window.__IRON_SECTOR__?.spritesReady?.() === true, { timeout: 15000 });
+  await page.evaluate(() => {
+    window.__IRON_SECTOR__.setCamera({ x: 380, y: 1340, zoom: 0.52 });
+  });
+  await page.waitForTimeout(500);
+  await page.screenshot({ path: `${ARTIFACTS}/sprites-840x840.png`, fullPage: true });
+  await runFlow(page, { width: 390, height: 844 }, 'sprites-phone');
+  await page.evaluate(() => {
+    window.__IRON_SECTOR__.setCamera({ x: 380, y: 1340, zoom: 0.48 });
+  });
+  await page.waitForTimeout(500);
+  await page.screenshot({ path: `${ARTIFACTS}/sprites-390x844.png`, fullPage: true });
+  console.log('✓ 1l7) Sprite screenshots (390×844 + 840×840)');
 
   const tacticalAi = await page.evaluate(async () => {
     const api = window.__IRON_SECTOR__;

@@ -1,4 +1,4 @@
-import { createSim, WORLD } from './sim.js';
+import { createSim, WORLD, segIntersectsRect } from './sim.js';
 import { createRenderer } from './render.js';
 import { createCamera, fitCamera, clampCamera } from './camera.js';
 
@@ -723,6 +723,13 @@ window.__IRON_SECTOR__ = {
   restart,
   WORLD,
   mapImageReady: () => renderer.isMapReady(),
+  spritesReady: () => renderer.spritesReady(),
+  segIntersectsRect,
+  measureUnitLabelY: (wx, wy) => {
+    if (!lastTf) return null;
+    const center = renderer.toScreen(wx, wy, lastTf);
+    return renderer.unitLabelLayout(center, lastTf);
+  },
   getLoopFrames: () => loopFrameCount,
   getSquadMove: (id) => {
     const sq = sim.friendly.find((f) => f.id === id);

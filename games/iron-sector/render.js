@@ -18,6 +18,58 @@ export function createRenderer(canvas) {
   mapImg.src = new URL('./assets/urban-woods-map-bg.jpg', import.meta.url).href;
   if (mapImg.complete && mapImg.naturalWidth > 0) mapImgLoaded = true;
 
+  const SPRITE_FILES = {
+    friendlyInf: 'unit-friendly-infantry.png',
+    enemyInf: 'unit-enemy-infantry.png',
+    friendlyTank: 'unit-friendly-tank.png',
+    enemyTank: 'unit-enemy-tank.png',
+    atgm: 'unit-atgm-striker.png',
+    truck: 'unit-supply-truck.png',
+  };
+  const spriteImgs = {};
+  for (const [key, file] of Object.entries(SPRITE_FILES)) {
+    const img = new Image();
+    img.onload = () => {
+      spriteImgs[key] = img;
+    };
+    img.onerror = () => {};
+    img.src = new URL(`./assets/sprites/${file}`, import.meta.url).href;
+    if (img.complete && img.naturalWidth > 0) spriteImgs[key] = img;
+  }
+
+  function spritesReady() {
+    return Object.keys(SPRITE_FILES).every(
+      (k) => spriteImgs[k]?.complete && spriteImgs[k].naturalWidth > 0
+    );
+  }
+
+  function unitLabelLayout(center, tf) {
+    const nameY = center.y - Math.max(14, 14 * tf.s);
+    const pillY = nameY - 16;
+    return { nameY, pillY };
+  }
+
+  function drawRotatedSprite(img, cx, cy, facing, sizeW, tf) {
+    if (!img?.complete || !img.naturalWidth) return false;
+    const sz = sizeW * tf.s;
+    const sh = shadowOffset(tf);
+    ctx.save();
+    ctx.globalAlpha = SHADOW.alpha;
+    ctx.translate(cx + sh.x, cy + sh.y);
+    ctx.rotate(facing + Math.PI / 2);
+    ctx.fillStyle = '#000';
+    ctx.beginPath();
+    ctx.ellipse(0, sz * 0.22, sz * 0.38, sz * 0.16, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.rotate(facing + Math.PI / 2);
+    ctx.drawImage(img, -sz / 2, -sz / 2, sz, sz);
+    ctx.restore();
+    return true;
+  }
+
   function resize(layout) {
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
     canvas.width = layout.w * dpr;
@@ -501,6 +553,25 @@ export function createRenderer(canvas) {
   }
 
   function drawMilCargoTruck(s, tf, team, ang) {
+    const truckImg = spriteImgs.truck;
+    if (drawRotatedSprite(truckImg, s.x, s.y, ang - Math.PI / 2, 34, tf)) {
+      if (team !== 'friendly') {
+        ctx.save();
+        ctx.translate(s.x, s.y);
+        ctx.rotate(ang);
+        ctx.strokeStyle = '#e04a4a';
+        ctx.lineWidth = Math.max(2, 2.4 * tf.s);
+        ctx.beginPath();
+        ctx.moveTo(0, -10 * tf.s);
+        ctx.lineTo(0, -18 * tf.s);
+        ctx.moveTo(-5 * tf.s, -14 * tf.s);
+        ctx.lineTo(0, -18 * tf.s);
+        ctx.lineTo(5 * tf.s, -14 * tf.s);
+        ctx.stroke();
+        ctx.restore();
+      }
+      return;
+    }
     const sh = shadowOffset(tf);
     ctx.fillStyle = `rgba(0,0,0,${SHADOW.alpha})`;
     ctx.save();
@@ -568,7 +639,12 @@ export function createRenderer(canvas) {
     if (sq.id === 'tnk') return 'TNK';
     if (sq.id === 'atgm' || sq.atgm) return 'ATGM';
     if (sq.id === 'e-tnk') return 'E-TNK';
-    return sq.label?.slice(0, 3).toUpperCase() || 'SQD';
+    if (sq.id === 'e-tnk-2') return 'E-T2';
+    return sq.label?.slice(0, 4).toUpperCase() || 'SQD';
+  }
+
+  function enemySeen(sq, vis) {
+    return vis.has(sq.id) || sq.revealedT > 0 || (sq.guard && vis.has('hub'));
   }
 
   function drawSelectionRing(cx, cy, tf, isTank) {
@@ -595,6 +671,8 @@ export function createRenderer(canvas) {
 
   function drawSoldier(px, py, facing, team, tf) {
     const col = team === 'friendly' ? 'rgba(70,150,220,0.55)' : 'rgba(220,80,70,0.5)';
+    const img = team === 'friendly' ? spriteImgs.friendlyInf : spriteImgs.enemyInf;
+    if (drawRotatedSprite(img, px, py, facing, 14, tf)) return;
     drawTacRing(px, py, 9, col, tf);
     ctx.save();
     ctx.translate(px, py);
@@ -642,57 +720,63 @@ export function createRenderer(canvas) {
 
   function drawTank(sq, sim, tf, team, vis, showPill, selectedId) {
     if (!sim.squadAlive(sq) || !sq.isTank) return;
-    if (team === 'enemy' && !vis.has(sq.id)) return;
+    if (team === 'enemy' && !enemySeen(sq, vis)) return;
     const center = toScreen(sq.x, sq.y, tf);
+    const { nameY, pillY } = unitLabelLayout(center, tf);
     const ringCol = team === 'friendly' ? 'rgba(70,160,255,0.65)' : 'rgba(255,90,80,0.6)';
     drawTacRing(center.x, center.y, 18, ringCol, tf);
-    const sh = shadowOffset(tf);
-    ctx.fillStyle = `rgba(0,0,0,${SHADOW.alpha})`;
-    ctx.save();
-    ctx.translate(center.x + sh.x, center.y + sh.y);
-    ctx.rotate(sq.facing + Math.PI / 2);
-    ctx.fillRect(-15 * tf.s, -11 * tf.s, 30 * tf.s, 22 * tf.s);
-    ctx.restore();
-    ctx.save();
-    ctx.translate(center.x, center.y);
-    ctx.rotate(sq.facing + Math.PI / 2);
-    if (sq.atgm && team === 'friendly') {
-      ctx.fillStyle = '#3d4a52';
-      ctx.fillRect(-11 * tf.s, -7 * tf.s, 22 * tf.s, 14 * tf.s);
-      ctx.fillStyle = '#556068';
-      ctx.fillRect(-8 * tf.s, -5 * tf.s, 16 * tf.s, 10 * tf.s);
-      ctx.fillStyle = '#7a858c';
-      ctx.fillRect(-4 * tf.s, -3 * tf.s, 6 * tf.s, 6 * tf.s);
-      ctx.fillStyle = '#ff9a4a';
-      ctx.fillRect(2 * tf.s, -2 * tf.s, 12 * tf.s, 4 * tf.s);
-      ctx.fillRect(8 * tf.s, -4 * tf.s, 5 * tf.s, 8 * tf.s);
-    } else {
-      ctx.fillStyle = team === 'friendly' ? '#3a4a58' : '#4a3030';
-      ctx.fillRect(-14 * tf.s, -10 * tf.s, 8 * tf.s, 20 * tf.s);
-      ctx.fillRect(6 * tf.s, -10 * tf.s, 8 * tf.s, 20 * tf.s);
-      ctx.fillStyle = team === 'friendly' ? '#4a5a68' : '#5a3838';
-      ctx.fillRect(-10 * tf.s, -9 * tf.s, 20 * tf.s, 18 * tf.s);
-      ctx.fillStyle = team === 'friendly' ? '#5a6a78' : '#6a4040';
-      ctx.fillRect(-7 * tf.s, -8 * tf.s, 14 * tf.s, 12 * tf.s);
-      ctx.fillStyle = '#2a3038';
-      ctx.fillRect(6 * tf.s, -2 * tf.s, 18 * tf.s, 4 * tf.s);
+    const spriteKey = sq.atgm && team === 'friendly' ? 'atgm' : team === 'friendly' ? 'friendlyTank' : 'enemyTank';
+    const sizeW = sq.atgm ? 26 : 30;
+    if (!drawRotatedSprite(spriteImgs[spriteKey], center.x, center.y, sq.facing, sizeW, tf)) {
+      const sh = shadowOffset(tf);
+      ctx.fillStyle = `rgba(0,0,0,${SHADOW.alpha})`;
+      ctx.save();
+      ctx.translate(center.x + sh.x, center.y + sh.y);
+      ctx.rotate(sq.facing + Math.PI / 2);
+      ctx.fillRect(-15 * tf.s, -11 * tf.s, 30 * tf.s, 22 * tf.s);
+      ctx.restore();
+      ctx.save();
+      ctx.translate(center.x, center.y);
+      ctx.rotate(sq.facing + Math.PI / 2);
+      if (sq.atgm && team === 'friendly') {
+        ctx.fillStyle = '#3d4a52';
+        ctx.fillRect(-11 * tf.s, -7 * tf.s, 22 * tf.s, 14 * tf.s);
+        ctx.fillStyle = '#556068';
+        ctx.fillRect(-8 * tf.s, -5 * tf.s, 16 * tf.s, 10 * tf.s);
+        ctx.fillStyle = '#7a858c';
+        ctx.fillRect(-4 * tf.s, -3 * tf.s, 6 * tf.s, 6 * tf.s);
+        ctx.fillStyle = '#ff9a4a';
+        ctx.fillRect(2 * tf.s, -2 * tf.s, 12 * tf.s, 4 * tf.s);
+        ctx.fillRect(8 * tf.s, -4 * tf.s, 5 * tf.s, 8 * tf.s);
+      } else {
+        ctx.fillStyle = team === 'friendly' ? '#3a4a58' : '#4a3030';
+        ctx.fillRect(-14 * tf.s, -10 * tf.s, 8 * tf.s, 20 * tf.s);
+        ctx.fillRect(6 * tf.s, -10 * tf.s, 8 * tf.s, 20 * tf.s);
+        ctx.fillStyle = team === 'friendly' ? '#4a5a68' : '#5a3838';
+        ctx.fillRect(-10 * tf.s, -9 * tf.s, 20 * tf.s, 18 * tf.s);
+        ctx.fillStyle = team === 'friendly' ? '#5a6a78' : '#6a4040';
+        ctx.fillRect(-7 * tf.s, -8 * tf.s, 14 * tf.s, 12 * tf.s);
+        ctx.fillStyle = '#2a3038';
+        ctx.fillRect(6 * tf.s, -2 * tf.s, 18 * tf.s, 4 * tf.s);
+      }
+      ctx.restore();
     }
-    ctx.restore();
     ctx.font = `bold ${Math.max(7, 8 * tf.s)}px system-ui`;
     ctx.textAlign = 'center';
     ctx.fillStyle = team === 'friendly' ? '#d8eeff' : '#ffd4cc';
-    ctx.fillText(squadTag(sq), center.x, center.y - 22 * tf.s);
+    ctx.fillText(squadTag(sq), center.x, nameY);
     microBars(center, sq, tf, team);
-    if (team === 'enemy' && sq.tacCallout && vis.has(sq.id)) {
-      drawPill(center.x, center.y - 30 * tf.s, sq.tacCallout, '#ffb4a8');
+    if (team === 'enemy' && sq.tacCallout && enemySeen(sq, vis)) {
+      drawPill(center.x, pillY, sq.tacCallout, '#ffb4a8');
     }
     if (showPill && team === 'friendly') {
-      if (sq.tacCallout) drawPill(center.x, center.y - 30 * tf.s, sq.tacCallout, tacCalloutColor(sq.tacCallout));
-      else if (sq.hullDown) drawPill(center.x, center.y - 30 * tf.s, 'HULL-DOWN', '#6fcf97');
-      else if (sq.cover) drawPill(center.x, center.y - 30 * tf.s, 'COVER', '#6fcf97');
-      else if (sq.pinned) drawPill(center.x, center.y - 30 * tf.s, 'PINNED', '#e9c46a');
+      if (sq.tacCallout) drawPill(center.x, pillY, sq.tacCallout, tacCalloutColor(sq.tacCallout));
+      else if (sq.hullDown) drawPill(center.x, pillY, 'HULL-DOWN', '#6fcf97');
+      else if (sq.inWoods) drawPill(center.x, pillY, 'WOODS', '#8faa6e');
+      else if (sq.cover) drawPill(center.x, pillY, 'COVER', '#6fcf97');
+      else if (sq.pinned) drawPill(center.x, pillY, 'PINNED', '#e9c46a');
     }
-    if (team === 'enemy' && sq.noAmmo) drawPill(center.x, center.y - 30 * tf.s, 'NO AMMO', '#888');
+    if (team === 'enemy' && sq.noAmmo) drawPill(center.x, pillY, 'NO AMMO', '#888');
     if (team === 'friendly' && sq.id === selectedId) drawSelectionRing(center.x, center.y, tf, true);
   }
 
@@ -702,12 +786,10 @@ export function createRenderer(canvas) {
       drawTank(sq, sim, tf, team, vis, showPill, selectedId);
       return;
     }
-    if (team === 'enemy') {
-      const seen = vis.has(sq.id) || (sq.guard && vis.has('hub'));
-      if (!seen) return;
-    }
+    if (team === 'enemy' && !enemySeen(sq, vis)) return;
+    const center = toScreen(sq.x, sq.y, tf);
+    const { nameY, pillY } = unitLabelLayout(center, tf);
     if (sq.elevation === 'indoors' && team === 'friendly') {
-      const center = toScreen(sq.x, sq.y, tf);
       const living = sim.livingSoldiers(sq);
       const offsets = sim.soldierOffsets(living.length, 1, 0, sim.SOLDIER_SPREAD);
       living.forEach((_, i) => {
@@ -717,14 +799,12 @@ export function createRenderer(canvas) {
       ctx.font = `bold ${Math.max(7, 8 * tf.s)}px system-ui`;
       ctx.textAlign = 'center';
       ctx.fillStyle = '#d8eeff';
-      ctx.fillText(squadTag(sq), center.x, center.y - 10 * tf.s);
+      ctx.fillText(squadTag(sq), center.x, nameY);
       microBars(center, sq, tf, team);
-      if (showPill) drawPill(center.x, center.y - 22 * tf.s, 'INDOORS', '#6fcf97');
+      if (showPill) drawPill(center.x, pillY, 'INDOORS', '#6fcf97');
       if (sq.id === selectedId) drawSelectionRing(center.x, center.y, tf, false);
       return;
     }
-
-    const center = toScreen(sq.x, sq.y, tf);
     const living = sim.livingSoldiers(sq);
     const offsets = sim.soldierOffsets(living.length, 1, 0, sim.SOLDIER_SPREAD);
     living.forEach((_, i) => {
@@ -735,7 +815,7 @@ export function createRenderer(canvas) {
     ctx.font = `bold ${Math.max(7, 8 * tf.s)}px system-ui`;
     ctx.textAlign = 'center';
     ctx.fillStyle = team === 'friendly' ? '#d8eeff' : '#ffd4cc';
-    ctx.fillText(squadTag(sq), center.x, center.y - 14 * tf.s);
+    ctx.fillText(squadTag(sq), center.x, nameY);
     microBars(center, sq, tf, team);
 
     if (sq.elevation === 'rooftop') {
@@ -745,18 +825,19 @@ export function createRenderer(canvas) {
       ctx.ellipse(center.x + sh.x, center.y + 16 * tf.s + sh.y, 14 * tf.s, 5 * tf.s, 0, 0, Math.PI * 2);
       ctx.fill();
     }
-    if (team === 'enemy' && sq.tacCallout && (vis.has(sq.id) || (sq.guard && vis.has('hub')))) {
-      drawPill(center.x, center.y - 28 * tf.s, sq.tacCallout, '#ffb4a8');
+    if (team === 'enemy' && sq.tacCallout && enemySeen(sq, vis)) {
+      drawPill(center.x, pillY, sq.tacCallout, '#ffb4a8');
     }
     if (showPill && team === 'friendly') {
-      if (sq.tacCallout) drawPill(center.x, center.y - 28 * tf.s, sq.tacCallout, tacCalloutColor(sq.tacCallout));
-      else if (sq.stairTimer > 0) drawPill(center.x, center.y - 28 * tf.s, 'STAIRS', '#c9e4ff');
-      else if (sq.elevation === 'rooftop') drawPill(center.x, center.y - 28 * tf.s, 'ROOFTOP', '#9ad0ff');
-      else if (sq.cover) drawPill(center.x, center.y - 26 * tf.s, 'COVER', '#6fcf97');
-      else if (sq.pinned) drawPill(center.x, center.y - 26 * tf.s, 'PINNED', '#e9c46a');
+      if (sq.tacCallout) drawPill(center.x, pillY, sq.tacCallout, tacCalloutColor(sq.tacCallout));
+      else if (sq.stairTimer > 0) drawPill(center.x, pillY, 'STAIRS', '#c9e4ff');
+      else if (sq.elevation === 'rooftop') drawPill(center.x, pillY, 'ROOFTOP', '#9ad0ff');
+      else if (sq.inWoods) drawPill(center.x, pillY, 'WOODS', '#8faa6e');
+      else if (sq.cover) drawPill(center.x, pillY, 'COVER', '#6fcf97');
+      else if (sq.pinned) drawPill(center.x, pillY, 'PINNED', '#e9c46a');
     }
-    if (team === 'enemy' && sq.lowAmmo && !sq.tacCallout) drawPill(center.x, center.y - 26 * tf.s, 'LOW AMMO', '#888');
-    if (team === 'enemy' && sq.noAmmo && !sq.tacCallout && !sq.lowAmmo) drawPill(center.x, center.y - 26 * tf.s, 'NO AMMO', '#888');
+    if (team === 'enemy' && sq.lowAmmo && !sq.tacCallout) drawPill(center.x, pillY, 'LOW AMMO', '#888');
+    if (team === 'enemy' && sq.noAmmo && !sq.tacCallout && !sq.lowAmmo) drawPill(center.x, pillY, 'NO AMMO', '#888');
     if (team === 'friendly' && sq.id === selectedId) drawSelectionRing(center.x, center.y, tf, false);
   }
 
@@ -1215,5 +1296,15 @@ export function createRenderer(canvas) {
     return mapImgLoaded && mapImg.naturalWidth > 0;
   }
 
-  return { frame, toWorld, toScreen, worldTransform, resize, samplePixel, isMapReady };
+  return {
+    frame,
+    toWorld,
+    toScreen,
+    worldTransform,
+    resize,
+    samplePixel,
+    isMapReady,
+    spritesReady,
+    unitLabelLayout,
+  };
 }

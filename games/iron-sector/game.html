@@ -37,9 +37,16 @@ html, body {
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
   color: #b8c8d8;
 }
-#hudUnits, #hudTrucks, #hudTimer {
+#hudUnits, #hudTrucks, #hudTimer, #hudEsup {
   font-size: 8px; font-weight: 800; font-variant-numeric: tabular-nums;
   white-space: nowrap; color: #9aabb8; letter-spacing: 0.04em;
+}
+#hudEsup {
+  flex-shrink: 0;
+  padding: 2px 6px;
+  border-radius: 10px;
+  background: rgba(0, 0, 0, 0.22);
+  border: 1px solid rgba(90, 120, 150, 0.35);
 }
 #btnRestart {
   min-width: 44px; min-height: 44px; border: 1px solid var(--steel-edge);

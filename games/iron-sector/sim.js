@@ -7,7 +7,10 @@ import {
   nearestStreetPoint,
   inWoodZone,
   distToEnemySupplyRoute,
+  segIntersectsRect,
 } from './urban-map.js';
+
+export { segIntersectsRect };
 import {
   planInfantryMove,
   planAscendToRoof,
@@ -85,6 +88,7 @@ function makeTank(cfg) {
     tacCalloutT: 0,
     alerted: false,
     lastHitT: -999,
+    revealedT: 0,
   };
 }
 
@@ -126,6 +130,8 @@ function makeSquad(cfg) {
     tacCalloutT: 0,
     alerted: false,
     lastHitT: -999,
+    revealedT: 0,
+    inWoods: false,
   };
 }
 
@@ -267,10 +273,10 @@ export function createSim() {
       x: 428,
       y: 1305,
       speed: 52,
-      vision: 132,
-      range: 118,
-      ammoMax: 28,
-      fireRate: 0.72,
+      vision: 165,
+      range: 168,
+      ammoMax: 48,
+      fireRate: 0.68,
       maxHp: 48,
     }),
   ];
@@ -432,6 +438,106 @@ export function createSim() {
       ],
       patrolI: 0,
     }),
+    makeSquad({
+      id: 'e-bridge',
+      label: 'E-Br',
+      count: 4,
+      x: 1025,
+      y: 900,
+      speed: 38,
+      vision: 115,
+      range: 92,
+      ammoMax: 140,
+      fireRate: 0.4,
+      enemy: true,
+      patrol: [
+        { x: 1025, y: 900 },
+        { x: 1075, y: 860 },
+        { x: 1015, y: 820 },
+        { x: 965, y: 880 },
+      ],
+      patrolI: 0,
+    }),
+    makeSquad({
+      id: 'e-woods-patrol',
+      label: 'E-Wd',
+      count: 4,
+      x: 820,
+      y: 680,
+      speed: 44,
+      vision: 118,
+      range: 88,
+      ammoMax: 140,
+      fireRate: 0.39,
+      enemy: true,
+      patrol: [
+        { x: 820, y: 680 },
+        { x: 860, y: 580 },
+        { x: 780, y: 520 },
+        { x: 800, y: 720 },
+      ],
+      patrolI: 0,
+    }),
+    makeSquad({
+      id: 'e-hwy-escort',
+      label: 'E-Esc',
+      count: 5,
+      x: 1055,
+      y: 420,
+      speed: 40,
+      vision: 112,
+      range: 90,
+      ammoMax: 142,
+      fireRate: 0.37,
+      enemy: true,
+      patrol: [
+        { x: 1055, y: 420 },
+        { x: 1050, y: 320 },
+        { x: 980, y: 260 },
+        { x: 1060, y: 480 },
+      ],
+      patrolI: 0,
+    }),
+    makeSquad({
+      id: 'e-park',
+      label: 'E-Pk',
+      count: 4,
+      x: 380,
+      y: 480,
+      speed: 41,
+      vision: 110,
+      range: 90,
+      ammoMax: 140,
+      fireRate: 0.38,
+      enemy: true,
+      patrol: [
+        { x: 380, y: 480 },
+        { x: 340, y: 520 },
+        { x: 420, y: 540 },
+        { x: 400, y: 460 },
+      ],
+      patrolI: 0,
+    }),
+    makeTank({
+      id: 'e-tnk-2',
+      label: 'E-T2',
+      enemy: true,
+      x: 920,
+      y: 280,
+      speed: 26,
+      vision: 120,
+      range: 102,
+      ammoMax: 38,
+      fireRate: 0.65,
+      maxHp: 52,
+      patrol: [
+        { x: 920, y: 280 },
+        { x: 850, y: 220 },
+        { x: 760, y: 200 },
+        { x: 980, y: 340 },
+      ],
+      patrolI: 0,
+    }),
   ];
 
   const enemySpawn = new Map(
@@ -496,18 +602,11 @@ export function createSim() {
     return true;
   }
 
-  function segIntersectsRect(x0, y0, x1, y1, rx, ry, rw, rh) {
-    return (
-      Math.max(x0, x1) >= rx &&
-      Math.min(x0, x1) <= rx + rw &&
-      Math.max(y0, y1) >= ry &&
-      Math.min(y0, y1) <= ry + rh
-    );
-  }
-
   function blockedByWoods(x0, y0, x1, y1) {
-    const w = map.woods;
-    return segIntersectsRect(x0, y0, x1, y1, w.x, w.y, w.w, w.h);
+    for (const w of map.woodZones || []) {
+      if (segIntersectsRect(x0, y0, x1, y1, w.x, w.y, w.w, w.h)) return true;
+    }
+    return false;
   }
 
   function hasLOS(x0, y0, x1, y1, elev0 = 'street', elev1 = 'street') {
@@ -918,6 +1017,9 @@ export function createSim() {
 
   function visibleEnemyToFriendly() {
     const vis = new Set();
+    for (const e of enemy) {
+      if (squadAlive(e) && e.revealedT > 0) vis.add(e.id);
+    }
     for (const f of friendly) {
       if (!squadAlive(f)) continue;
       for (const e of enemy) {
@@ -1322,6 +1424,9 @@ export function createSim() {
   }
 
   function combat(dt) {
+    for (const e of enemy) {
+      if (e.revealedT > 0) e.revealedT = Math.max(0, e.revealedT - dt);
+    }
     const vis = visibleEnemyToFriendly();
     const enemySees = new Set();
     for (const e of enemy) {
@@ -1340,6 +1445,7 @@ export function createSim() {
     for (const sq of [...friendly, ...enemy]) {
       if (!squadAlive(sq)) continue;
       sq.cover = squadInCover(sq);
+      sq.inWoods = pointInWoods(sq.x, sq.y) && sq.elevation === 'street';
       sq.hullDown = tankHullDown(sq);
       if (sq.hullDown) sq.cover = true;
       const living = livingSoldiers(sq);
@@ -1354,7 +1460,7 @@ export function createSim() {
 
       const targets = sq.enemy ? friendly.filter(squadAlive) : enemy.filter(squadAlive);
       let best = null;
-      let bestD = sq.range + 1;
+      let bestScore = Infinity;
       for (const t of targets) {
         const d = dist(sq.x, sq.y, t.x, t.y);
         let maxR = sq.range + (sq.isTank ? 25 : 0);
@@ -1367,23 +1473,28 @@ export function createSim() {
               hasLOS(sq.x, sq.y, t.x, t.y, sq.elevation, t.elevation);
         if (!los && !sq.enemy) continue;
         if (sq.enemy && !hasLOS(sq.x, sq.y, t.x, t.y, sq.elevation, t.elevation)) continue;
-        if (d < bestD) {
-          bestD = d;
+        let score = d;
+        if (sq.atgm && t.isTank) score -= 85;
+        if (score < bestScore) {
+          bestScore = score;
           best = t;
         }
       }
 
       let truckTgt = null;
-      if (!sq.enemy && (sq.recon || sq.isTank)) {
+      let truckScore = -1;
+      if (!sq.enemy) {
         for (const tr of trucks) {
           if (tr.team !== 'enemy' || tr.hp <= 0) continue;
           const p = truckPos(tr);
-          if (
-            dist(sq.x, sq.y, p.x, p.y) <= sq.range + 20 &&
-            hasLOS(sq.x, sq.y, p.x, p.y, sq.elevation, 'street')
-          ) {
+          const d = dist(sq.x, sq.y, p.x, p.y);
+          const maxR = sq.range + (sq.atgm ? 35 : sq.isTank ? 22 : 12);
+          if (d > maxR) continue;
+          if (!hasLOS(sq.x, sq.y, p.x, p.y, sq.elevation, 'street')) continue;
+          let score = 900 - d + (sq.atgm ? 420 : sq.isTank ? 140 : 60);
+          if (score > truckScore) {
+            truckScore = score;
             truckTgt = tr;
-            break;
           }
         }
       }
@@ -1391,12 +1502,14 @@ export function createSim() {
       if (truckTgt) {
         const p = truckPos(truckTgt);
         sq.facing = Math.atan2(p.y - sq.y, p.x - sq.x);
-        let tdmg = sq.isTank ? 26 : 18;
-        if (sq.atgm) tdmg *= 2.2;
-        const dmg = fireBullet(sq, p.x, p.y, tdmg, 'friendly', !sq.isTank, sq.atgm);
-        truckTgt.hp -= sq.atgm ? tdmg : sq.isTank ? 26 : dmg;
+        let tdmg = 12;
+        if (sq.atgm) tdmg = 18;
+        else if (sq.isTank) tdmg = 26;
+        fireBullet(sq, p.x, p.y, tdmg, 'friendly', !sq.isTank && !sq.atgm, sq.atgm);
+        truckTgt.hp -= tdmg;
         flashes.push({ x: p.x, y: p.y, t: 0.25, big: true });
-        for (const s of living) s.ammo = Math.max(0, s.ammo - (sq.isTank ? 6 : 4));
+        const ammoCost = sq.atgm ? 4 : sq.isTank ? 6 : 3;
+        for (const s of living) s.ammo = Math.max(0, s.ammo - ammoCost);
         sq.fireCd = rate;
         if (truckTgt.hp <= 0) {
           explosions.push({ x: p.x, y: p.y, t: 0.8 });
@@ -1443,12 +1556,20 @@ export function createSim() {
         }
       }
       flashes.push({ x: best.x, y: best.y, t: 0.18, big: false });
-      for (const s of living) s.ammo = Math.max(0, s.ammo - 3);
+      const sqAmmoCost = sq.atgm ? 4 : sq.isTank ? 6 : 3;
+      for (const s of living) s.ammo = Math.max(0, s.ammo - sqAmmoCost);
       sq.fireCd = rate;
 
-      if (sq.enemy && !vis.has(sq.id)) {
-        ghosts.push({ x: sq.x, y: sq.y, t: 2.5 });
-        flashes.push({ x: sq.x, y: sq.y, t: 0.3, muzzle: true });
+      if (sq.enemy) {
+        const concealed =
+          sq.elevation === 'indoors' ||
+          sq.elevation === 'rooftop' ||
+          inWoodZone(map, sq.x, sq.y);
+        if (concealed) sq.revealedT = Math.max(sq.revealedT || 0, 2.6);
+        if (!vis.has(sq.id) && sq.revealedT <= 0) {
+          ghosts.push({ x: sq.x, y: sq.y, t: 2.5 });
+          flashes.push({ x: sq.x, y: sq.y, t: 0.3, muzzle: true });
+        }
       }
     }
 
@@ -1983,9 +2104,9 @@ export function createSim() {
               x: cfg.x,
               y: cfg.y,
               speed: prev.speed,
-              vision: prev.vision,
-              range: prev.range,
-              ammoMax: 28,
+              vision: 165,
+              range: 168,
+              ammoMax: 48,
               fireRate: prev.fireRate,
               maxHp: 48,
             })
@@ -2038,12 +2159,12 @@ export function createSim() {
         buildingId: e.buildingId,
       };
       const sp = enemySpawn.get(e.id) || { x: e.x, y: e.y, elevation: 'street', buildingId: null, patrolI: 0 };
-      if (e.id === 'e-tnk') {
+      if (e.isTank && e.enemy) {
         Object.assign(
           e,
           makeTank({
-            id: 'e-tnk',
-            label: 'E-TNK',
+            id: e.id,
+            label: e.label,
             enemy: true,
             x: sp.x,
             y: sp.y,
@@ -2052,7 +2173,7 @@ export function createSim() {
             range: e.range,
             ammoMax: e.soldiers[0]?.ammoMax || 41,
             fireRate: e.fireRate,
-            maxHp: 58,
+            maxHp: e.id === 'e-tnk' ? 58 : 52,
             patrol: e.patrol,
             patrolI: 0,
           })
@@ -2197,6 +2318,7 @@ export function createSim() {
     supplyTruckPos,
     snapCover,
     visibleEnemyToFriendly,
+    hasLOS,
     isEnemyTruckVisible,
     squadAlive,
     squadVision,
